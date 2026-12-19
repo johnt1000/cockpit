@@ -1,0 +1,12 @@
+{
+  "name": "cockpit",
+  "description": "Mods for Claude Code by johnt1000.",
+  "owner": { "name": "johnt1000" },
+  "plugins": [
+    {
+      "name": "cockpit",
+      "source": "./cockpit",
+      "description": "A band above the prompt with the current model, effort, plan quota (5-hour, weekly and per-model weekly) and context usage."
+    }
+  ]
+}

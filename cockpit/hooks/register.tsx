@@ -1,0 +1,324 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
+
+import type { ContextUsage, Reading, UsageWindow } from '../types'
+import { MESSAGES, resolveLocale } from './i18n'
+import type { Locale, Messages } from './i18n'
+
+const reading = atom({ plugin: 'cockpit', key: 'reading' } as const, null)
+// animation frame; it only advances while the model is responding, so the band stays still (and cheap) otherwise
+const frame = atom({ plugin: 'cockpit', key: 'frame' } as const, 0)
+const responding = atom({ plugin: 'cockpit', key: 'responding' } as const, false)
+
+const SPINNER = ['◐', '◓', '◑', '◒']
+const CELLS = 5
+const RISE_VISIBLE_MS = 60_000
+
+// "claude-opus-5-5" becomes "Opus 5.5"; an alias ("opus") becomes "Opus"; anything else stays as is.
+export function modelName(id: string | null, t: Messages): string {
+  if (!id) return t.defaultModel
+  const clean = id.replace(/\[.*\]$/, '')
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d+))?/.exec(clean)
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+  if (m) return `${cap(m[1] ?? '')} ${m[2]}${m[3] ? `.${m[3]}` : ''}`
+  if (/^[a-z]+$/.test(clean)) return cap(clean)
+  return clean
+}
+
+// five_hour is "5 h"; seven_day is "week"; seven_day_<model> is "week <Model>"; anything else stays as is.
+export function windowName(kind: string, t: Messages): string {
+  if (kind === 'five_hour') return '5 h'
+  if (kind === 'seven_day') return t.week
+  const m = /^seven_day_(.+)$/.exec(kind)
+  if (m) return `${t.week} ${modelName(m[1] ?? '', t)}`
+  return kind.replace(/_/g, ' ')
+}
+
+export function windowIcon(kind: string): string {
+  if (kind === 'five_hour') return '◷'
+  if (kind === 'seven_day') return '▦'
+  return '✦'
+}
+
+// When it resets: the time (HH:MM) if today, otherwise weekday and time.
+export function resetLabel(iso: string | undefined, now: number, t: Messages): string {
+  if (!iso) return ''
+  const at = Date.parse(iso)
+  if (Number.isNaN(at)) return ''
+  const d = new Date(at)
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  const today = new Date(now)
+  const sameDay = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate()
+  return sameDay ? `${hh}:${mm}` : `${t.days[d.getDay()]} ${hh}:${mm}`
+}
+
+// A 5-cell bar (20% each). While the model is responding, the cell after the filled part blinks: that is where quota is being spent.
+export function bar(percent: number, animate: boolean, f: number): { filled: string; tip: string; empty: string } {
+  const filledCells = Math.max(0, Math.min(CELLS, Math.floor(percent / (100 / CELLS))))
+  const hasTip = filledCells < CELLS
+  const tip = hasTip ? (animate ? (f % 2 === 0 ? '▰' : '▱') : '▱') : ''
+  const emptyCells = Math.max(0, CELLS - filledCells - (hasTip ? 1 : 0))
+  return { filled: '▰'.repeat(filledCells), tip, empty: '▱'.repeat(emptyCells) }
+}
+
+// A one-character pie that fills with the effort level. Unknown: ○.
+const PIE: Record<string, string> = { low: '◔', medium: '◑', high: '◕', xhigh: '●', max: '◉' }
+export function effortIcon(effort: string | null): string {
+  return (effort && PIE[effort]) || '○'
+}
+
+export function effortLabel(effort: string | null, t: Messages): string {
+  if (!effort) return ''
+  return t.effort[effort as keyof Messages['effort']] ?? effort
+}
+
+const usageColor = (p: number) => (p >= 90 ? 'error' : p >= 70 ? 'warning' : 'success')
+
+export function localNumber(n: number, t: Messages): string {
+  return String(n).replace('.', t.decimal)
+}
+
+// 230000 becomes "230k"; 1000000 becomes "1M".
+export function shortTokens(n: number, t: Messages): string {
+  if (n >= 1_000_000) return `${localNumber(Math.round(n / 100_000) / 10, t)}M`
+  if (n >= 1_000) return `${Math.round(n / 1_000)}k`
+  return String(n)
+}
+
+export function toContextUsage(c: { tokens?: number; window: number; percent?: number } | undefined): ContextUsage | null {
+  if (!c || c.tokens === undefined || !c.window) return null
+  return { tokens: c.tokens, window: c.window, percent: c.percent ?? Math.round((c.tokens / c.window) * 100) }
+}
+
+// 5-hour first, then weekly, then the per-model weekly ones in alphabetical order.
+function sortKey(w: UsageWindow): string {
+  if (w.kind === 'five_hour') return '0'
+  if (w.kind === 'seven_day') return '1'
+  return `2${w.kind}`
+}
+
+function toWindows(
+  limits: readonly { kind: string; percentUsed: number; resetsAt?: string }[],
+  previous: UsageWindow[],
+  now: number,
+): UsageWindow[] {
+  return limits
+    .map(l => {
+      const old = previous.find(w => w.kind === l.kind)
+      const delta = old ? Math.round((l.percentUsed - old.percentUsed) * 10) / 10 : 0
+      const base = { kind: l.kind, percentUsed: l.percentUsed, resetsAt: l.resetsAt }
+      return delta > 0 ? { ...base, rise: delta, roseAt: now } : { ...base, rise: old?.rise, roseAt: old?.roseAt }
+    })
+    .sort((a, b) => sortKey(a).localeCompare(sortKey(b)))
+}
+
+async function fromConfig($: EngineInterface, keys: string[]): Promise<string | null> {
+  try {
+    const row = (await $.config.list()).find(r => keys.includes(r.key))
+    return typeof row?.value === 'string' && row.value !== '' ? row.value : null
+  } catch {
+    return null
+  }
+}
+
+async function detectLocale($: EngineInterface, option: unknown): Promise<Locale> {
+  const claudeLanguage = await fromConfig($, ['language'])
+  let system: string | undefined
+  try {
+    system = (await $.env.get('LC_ALL')) || (await $.env.get('LC_MESSAGES')) || (await $.env.get('LANG'))
+  } catch {
+    system = undefined
+  }
+  return resolveLocale(option, claudeLanguage, system)
+}
+
+async function save($: EngineInterface, change: (previous: Reading) => Reading): Promise<void> {
+  await update($, reading, previous => change(previous ?? { windows: [], model: null, effort: null }))
+}
+
+// The animation timer: one per session; it starts empty on every reload of the mod.
+let timer: { cancel: () => void } | null = null
+
+async function stop($: EngineInterface): Promise<void> {
+  timer?.cancel()
+  timer = null
+  await update($, responding, () => false)
+}
+
+async function start($: EngineInterface): Promise<void> {
+  if (timer !== null) return
+  await update($, responding, () => true)
+  timer = $.clock.every(350, () => {
+    void update($, frame, f => (f + 1) % 1000)
+  })
+}
+
+export const register: Register = (on, options) => {
+  on('session.start', async ($, e, next) => {
+    const r = await next(e)
+    const model = await fromConfig($, ['model'])
+    const effort = await fromConfig($, ['effortLevel', 'effort'])
+    const locale = await detectLocale($, options.language)
+    const now = await $.clock.now()
+    let windows: UsageWindow[] = []
+    let context: ContextUsage | null = null
+    try {
+      const u = await $.session.usage()
+      windows = toWindows(u.rateLimits, [], now)
+      context = toContextUsage(u.context)
+    } catch {
+      windows = []
+    }
+    await save($, previous => ({
+      windows: windows.length ? windows : previous.windows,
+      model: model ?? previous.model,
+      effort: effort ?? previous.effort ?? null,
+      context: context ?? previous.context ?? null,
+      locale,
+    }))
+    return r
+  })
+
+  // A turn of the main conversation starts: turn the animation on.
+  on('turn.start', async ($, e, next) => {
+    if (!e.agentId) await start($)
+    return next(e)
+  })
+
+  // Each model request carries the model and effort actually sent (after any adjustment).
+  // turn.step streams the response: the hook is a generator that only observes and passes everything on.
+  on('turn.step', async function* ($, e, next) {
+    if (!e.agentId) {
+      const effort = typeof e.effort === 'string' ? e.effort : typeof e.effort === 'number' ? String(e.effort) : null
+      await save($, previous => ({ ...previous, model: e.model || previous.model, effort: effort ?? previous.effort }))
+    }
+    return yield* next(e)
+  })
+
+  // Quota windows arrive with each API response and when one of them moves a whole point.
+  // Context usage comes in the same event; it is missing right after a compaction, until the next response.
+  on('session.measure', async ($, e, next) => {
+    const now = await $.clock.now()
+    const context = toContextUsage(e.context)
+    let rose = false
+    await save($, previous => {
+      const windows = e.rateLimits.length ? toWindows(e.rateLimits, previous.windows, now) : previous.windows
+      rose = windows.some(w => w.roseAt === now)
+      return { ...previous, windows, context }
+    })
+    // Nothing else redraws an idle band, so drop the "↑" from the state once its minute is over.
+    if (rose) {
+      $.clock.after(RISE_VISIBLE_MS, () => {
+        void save($, previous => ({
+          ...previous,
+          windows: previous.windows.map(w => (w.roseAt === now ? { ...w, rise: undefined, roseAt: undefined } : w)),
+        }))
+      })
+    }
+    return next(e)
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    const r = await next(e)
+    if (!e.agentId) {
+      await stop($)
+      const model = e.usage?.model
+      if (model) await save($, previous => ({ ...previous, model }))
+    }
+    return r
+  })
+
+  on('session.end', async ($, e, next) => {
+    await stop($)
+    return next(e)
+  })
+
+  // A change through /model, /effort or the settings, before the next response.
+  on('config.set', async ($, e, next) => {
+    const r = await next(e)
+    const value = typeof e.value === 'string' && e.value !== '' ? e.value : null
+    if (e.key === 'model') await save($, previous => ({ ...previous, model: value }))
+    if (e.key === 'effortLevel' || e.key === 'effort') await save($, previous => ({ ...previous, effort: value }))
+    if (e.key === 'language') {
+      const locale = await detectLocale($, options.language)
+      await save($, previous => ({ ...previous, locale }))
+    }
+    return r
+  })
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const data = await read($, reading)
+    if (e.props.hasSurvey || data === null) return next(e)
+
+    const { Box, Text } = $.ui.resolve(e)
+    const now = await $.clock.now()
+    const animate = await read($, responding)
+    const f = await read($, frame)
+    const t = MESSAGES[(data.locale ?? 'en') as Locale] ?? MESSAGES.en
+    const effort = effortLabel(data.effort, t)
+    const context = data.context
+    const contextBar = context ? bar(context.percent, false, 0) : null
+
+    return (
+      <Box flexDirection="column" marginTop={1}>
+        <Box gap="md">
+          <Text color="claude" bold>
+            {animate ? SPINNER[f % SPINNER.length] : '◆'} {modelName(data.model, t)}
+          </Text>
+          {effort ? (
+            <Text color="suggestion">
+              {effortIcon(data.effort)} {effort}
+            </Text>
+          ) : null}
+          {data.windows.length === 0 ? (
+            <Text dimColor>{t.quotaPending}</Text>
+          ) : (
+            data.windows.map(w => {
+              const b = bar(w.percentUsed, animate, f)
+              const reset = resetLabel(w.resetsAt, now, t)
+              const rising = w.rise !== undefined && w.roseAt !== undefined && now - w.roseAt < RISE_VISIBLE_MS
+              return (
+                <Box key={w.kind} gap="xs">
+                  <Text color={usageColor(w.percentUsed)}>
+                    {windowIcon(w.kind)} {windowName(w.kind, t)}
+                  </Text>
+                  {/* the bar is one block: the outer Box's gap would put a space between the filled and empty parts */}
+                  <Box>
+                    <Text color={usageColor(w.percentUsed)}>{b.filled}</Text>
+                    {b.tip ? (
+                      <Text color={animate ? 'claude' : undefined} dimColor={!animate}>
+                        {b.tip}
+                      </Text>
+                    ) : null}
+                    <Text dimColor>{b.empty}</Text>
+                  </Box>
+                  <Text color={usageColor(w.percentUsed)} bold>
+                    {Math.round(w.percentUsed)}%
+                  </Text>
+                  {rising ? <Text color="warning">↑{localNumber(w.rise ?? 0, t)}</Text> : null}
+                  {reset ? <Text dimColor>↺ {reset}</Text> : null}
+                </Box>
+              )
+            })
+          )}
+          {context && contextBar ? (
+            <Box gap="xs">
+              <Text color={usageColor(context.percent)}>◧ {t.context}</Text>
+              <Box>
+                <Text color={usageColor(context.percent)}>{contextBar.filled}</Text>
+                <Text dimColor>{contextBar.tip + contextBar.empty}</Text>
+              </Box>
+              <Text color={usageColor(context.percent)} bold>
+                {context.percent}%
+              </Text>
+              <Text dimColor>
+                {shortTokens(context.tokens, t)}/{shortTokens(context.window, t)}
+              </Text>
+            </Box>
+          ) : null}
+        </Box>
+      </Box>
+    )
+  })
+}
