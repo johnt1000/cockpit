@@ -9,23 +9,25 @@ Mod para o Claude Code que mostra o modelo, o esforço, a cota do plano e o uso 
 Em texto:
 
 ```
-◆ Sonnet 5.5  ◑ médio  ◷ 5 h ▰▱▱▱▱ 7% ↑1 ↺ 23:30  ▦ semana ▰▰▱▱▱ 35% ↺ qui 21:00  ◧ contexto ▱▱▱▱▱ 5% 49k/1M
+◆ Sonnet 5.5  ◑ Médio  5h ▰▱▱▱▱ 10% ↑1 ↺ 23:30  7d ▰▰▱▱▱ 35% ↺ Qui 21:00  Ctx ▰▰▱▱▱ 40% 159k/400k
 ```
 
 ## Como ler a faixa
 
 | Item | Significado |
 | --- | --- |
-| `◆` | Modelo em uso. Gira enquanto o modelo responde. |
+| `◆` | Modelo em uso. Gira enquanto o modelo responde, e o nome se desfaz em partículas quando você troca de modelo. |
 | `◔ ◑ ◕ ● ◉` | Nível de esforço, do baixo ao máximo. |
-| `◷ 5 h` | Uso da janela de cota de 5 horas. |
-| `▦ semana` | Uso da janela de cota semanal. |
-| `✦ semana <modelo>` | Cota semanal de um modelo, quando o plano tem. |
+| `5h` | Uso da janela de cota de 5 horas. |
+| `7d` | Uso da janela de cota semanal. |
+| `7d <modelo>` | Cota semanal de um modelo, quando o plano tem. |
 | `↑1` | A janela subiu 1 ponto percentual na última leitura. Aparece por um minuto. |
 | `↺` | Quando a janela volta, no seu horário local. |
-| `◧ contexto` | Quanto da janela de contexto está ocupado, e a contagem de tokens. |
+| `Ctx` | Quanto da janela de contexto está ocupado, e a contagem de tokens. Usa a janela em que o Claude Code compacta a conversa, como o `/context`, que pode ser menor que a do modelo. |
 
 As cores passam para alerta em 70% e para erro em 90%. A cota aparece depois da primeira resposta da sessão.
+
+Em terminal estreito, a faixa esconde primeiro os tokens, depois os horários e por fim as barras.
 
 ## Instalação
 
@@ -41,6 +43,10 @@ Requer o Claude Code 2.1.287 ou mais recente.
 English, Português (Brasil), Español, Français, Deutsch, 日本語, 简体中文 e 한국어.
 
 O padrão, `auto`, segue o idioma configurado no Claude Code, depois o do sistema e por fim o inglês. Para escolher um, rode `/plugin configure cockpit@cockpit`.
+
+## Animações
+
+Para desligar as partículas, o giro e a barra piscando, rode `/plugin configure cockpit@cockpit` e defina `animations` como false.
 
 ## O que o mod lê e o que não faz
 

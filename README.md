@@ -9,23 +9,25 @@ A Claude Code mod that keeps your model, effort, plan quota and context usage in
 The same band in English:
 
 ```
-◆ Sonnet 5.5  ◑ medium  ◷ 5 h ▰▱▱▱▱ 7% ↑1 ↺ 23:30  ▦ week ▰▰▱▱▱ 35% ↺ Thu 21:00  ◧ context ▱▱▱▱▱ 5% 49k/1M
+◆ Sonnet 5.5  ◑ Medium  5h ▰▱▱▱▱ 10% ↑1 ↺ 23:30  7d ▰▰▱▱▱ 35% ↺ Thu 21:00  Ctx ▰▰▱▱▱ 40% 159k/400k
 ```
 
 ## Reading the band
 
 | Item | Meaning |
 | --- | --- |
-| `◆` | Model in use. It spins while the model is responding. |
+| `◆` | Model in use. It spins while the model is responding, and the name breaks into particles when you switch models. |
 | `◔ ◑ ◕ ● ◉` | Effort level, from low to max. |
-| `◷ 5 h` | Usage of the 5-hour quota window. |
-| `▦ week` | Usage of the weekly quota window. |
-| `✦ week <model>` | Weekly quota for one model, when your plan has it. |
+| `5h` | Usage of the 5-hour quota window. |
+| `7d` | Usage of the weekly quota window. |
+| `7d <model>` | Weekly quota for one model, when your plan has it. |
 | `↑1` | The window went up 1 percentage point in the last reading. Shown for one minute. |
 | `↺` | When the window resets, in your local time. |
-| `◧ context` | How full the context window is, and the token count. |
+| `Ctx` | How full the context window is, and the token count. It measures against the window Claude Code compacts at, as `/context` does, which can be smaller than the model's. |
 
 Colors turn to warning at 70% and to error at 90%. Quota figures appear after the first response of a session.
+
+When the terminal is narrow, the band drops the token counts first, then the reset times, then the bars.
 
 ## Install
 
@@ -41,6 +43,10 @@ Requires Claude Code 2.1.287 or later.
 English, Português (Brasil), Español, Français, Deutsch, 日本語, 简体中文 and 한국어.
 
 The default, `auto`, follows the Claude Code language setting, then your system locale, then English. To pick one, run `/plugin configure cockpit@cockpit`.
+
+## Animations
+
+To turn off the particles, the spinner and the blinking bar, run `/plugin configure cockpit@cockpit` and set `animations` to false.
 
 ## What it reads, and what it does not do
 

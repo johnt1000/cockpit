@@ -1,6 +1,6 @@
 {
   "name": "cockpit",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A band above the prompt with the current model, effort, plan quota (5-hour, weekly and per-model weekly) and context usage.",
   "author": { "name": "johnt1000" },
   "license": "MIT",
@@ -12,6 +12,12 @@
       "description": "Language of the band. \"auto\" follows the Claude Code language setting, then the system locale.",
       "options": ["auto", "en", "pt-BR", "es", "fr", "de", "ja", "zh-CN", "ko"],
       "default": "auto"
+    },
+    "animations": {
+      "type": "boolean",
+      "title": "Animations",
+      "description": "Particles when the model changes, and the spinner and blinking bar while it responds.",
+      "default": true
     }
   }
 }

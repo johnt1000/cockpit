@@ -4,7 +4,6 @@ export type Locale = (typeof LOCALES)[number]
 
 export type Messages = {
   defaultModel: string
-  week: string
   context: string
   quotaPending: string
   decimal: string
@@ -15,53 +14,47 @@ export type Messages = {
 
 export const MESSAGES: Record<Locale, Messages> = {
   en: {
-    defaultModel: 'default',
-    week: 'week',
-    context: 'context',
-    quotaPending: 'quota: shows up after the first response',
+    defaultModel: 'Default',
+    context: 'Ctx',
+    quotaPending: 'Quota: shows up after the first response',
     decimal: '.',
     days: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
-    effort: { low: 'low', medium: 'medium', high: 'high', xhigh: 'very high', max: 'max' },
+    effort: { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Max' },
   },
   'pt-BR': {
-    defaultModel: 'padrão',
-    week: 'semana',
-    context: 'contexto',
-    quotaPending: 'cota: aparece depois da primeira resposta',
+    defaultModel: 'Padrão',
+    context: 'Ctx',
+    quotaPending: 'Cota: aparece depois da primeira resposta',
     decimal: ',',
-    days: ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'],
-    effort: { low: 'baixo', medium: 'médio', high: 'alto', xhigh: 'muito alto', max: 'máximo' },
+    days: ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
+    effort: { low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Muito alto', max: 'Máximo' },
   },
   es: {
-    defaultModel: 'predeterminado',
-    week: 'semana',
-    context: 'contexto',
-    quotaPending: 'cuota: aparece tras la primera respuesta',
+    defaultModel: 'Predeterminado',
+    context: 'Ctx',
+    quotaPending: 'Cuota: aparece tras la primera respuesta',
     decimal: ',',
-    days: ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'],
-    effort: { low: 'bajo', medium: 'medio', high: 'alto', xhigh: 'muy alto', max: 'máximo' },
+    days: ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'],
+    effort: { low: 'Bajo', medium: 'Medio', high: 'Alto', xhigh: 'Muy alto', max: 'Máximo' },
   },
   fr: {
-    defaultModel: 'par défaut',
-    week: 'semaine',
-    context: 'contexte',
-    quotaPending: 'quota : s’affiche après la première réponse',
+    defaultModel: 'Par défaut',
+    context: 'Ctx',
+    quotaPending: 'Quota : s’affiche après la première réponse',
     decimal: ',',
-    days: ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'],
-    effort: { low: 'faible', medium: 'moyen', high: 'élevé', xhigh: 'très élevé', max: 'maximal' },
+    days: ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'],
+    effort: { low: 'Faible', medium: 'Moyen', high: 'Élevé', xhigh: 'Très élevé', max: 'Maximal' },
   },
   de: {
     defaultModel: 'Standard',
-    week: 'Woche',
-    context: 'Kontext',
+    context: 'Ctx',
     quotaPending: 'Kontingent: erscheint nach der ersten Antwort',
     decimal: ',',
     days: ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'],
-    effort: { low: 'niedrig', medium: 'mittel', high: 'hoch', xhigh: 'sehr hoch', max: 'maximal' },
+    effort: { low: 'Niedrig', medium: 'Mittel', high: 'Hoch', xhigh: 'Sehr hoch', max: 'Maximal' },
   },
   ja: {
     defaultModel: 'デフォルト',
-    week: '週',
     context: 'コンテキスト',
     quotaPending: '使用量：最初の応答後に表示されます',
     decimal: '.',
@@ -70,7 +63,6 @@ export const MESSAGES: Record<Locale, Messages> = {
   },
   'zh-CN': {
     defaultModel: '默认',
-    week: '本周',
     context: '上下文',
     quotaPending: '配额：首次回复后显示',
     decimal: '.',
@@ -79,7 +71,6 @@ export const MESSAGES: Record<Locale, Messages> = {
   },
   ko: {
     defaultModel: '기본값',
-    week: '주간',
     context: '컨텍스트',
     quotaPending: '사용량: 첫 응답 후 표시됩니다',
     decimal: '.',

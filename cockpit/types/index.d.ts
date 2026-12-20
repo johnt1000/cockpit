@@ -15,11 +15,16 @@ export type Reading = {
   model: string | null
   effort: string | null
   context?: ContextUsage | null
+  // the window Claude Code compacts at, as /context measures it; it can be smaller than the model's
+  contextLimit?: number | null
   locale?: string
 }
 
+// the model name turning into another one; step counts animation ticks
+export type Morph = { from: string; to: string; step: number }
+
 declare module 'claude-code' {
   interface PluginState {
-    cockpit: { reading: Reading | null; frame: number; responding: boolean }
+    cockpit: { reading: Reading | null; frame: number; responding: boolean; morph: Morph | null }
   }
 }
