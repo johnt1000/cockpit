@@ -22,6 +22,7 @@ A Claude Code mod that keeps your model, effort, plan quota and context usage in
 | `◆1` | Other sessions of this machine stopped until you answer a question or a permission. It takes a few seconds to show. Open the rows of [what is at work](#what-is-at-work) to see which. |
 | `↺` | When the window resets, in your local time. |
 | `⚠ out Wed 13:00` | At the current pace, the window runs out at that time, before it resets. It replaces `↺` while that holds. More than a day ahead it gives only the weekday. The weekly window warns later than the 5-hour one, since nights and days off slow the pace down. |
+| `◌ will leave ~45%` | At the current pace, that much of the weekly quota will still be unused when the window resets, and it does not carry over. Shown in the last day and a half, from 25% up. |
 | `✦` | The window has just reset. Shown for a few seconds. |
 | `◷ cache 0:45` | The prompt cache expires in 45 seconds. Shown in its last minute only: a request after it expires costs more quota. With 50k tokens or more at stake, it says how many: `0:45 · 152k`. |
 | `❄ 152k` | The prompt cache has expired: your next message caches those tokens again. Shown from 50k tokens, in a session left open, until you send a message. |
@@ -49,16 +50,16 @@ There are up to seven rows, or ten for what is at work, and fewer in a short ter
 ### What is at work
 
 ```
-✻ Opus 5.5 ×3 ✗1  ◑ Medium  5h ▰▱▱▱▱ 23% ↑3 ↺ 04:30  7d ▰▰▱▱▱ 40% ↺ Thu 21:00  Ctx ▰▰▱▱▱ 40% 159.4k/400k
+✻ Opus 5.5 ×3 ✗1  ◑ Medium  5h ▰▱▱▱▱ 23% ↑3 ↺ 04:30  7d ▰▰▱▱▱ 40% ↺ Thu 21:00  Ctx ▰▰▱▱▱ 40%
 
   3 agents · 1 shell · 177k tokens
 
-  ✗ check:api         Haiku 5.5   failed 14:32                  2m    12k
-  ● review:types      Opus 5.5    Bash  Run unit tests · 6m     9m    84k
-  ● review:tests      Haiku 5.5   thinking                      9m    52k
-  ● find callers      Haiku 5.5   Read  band.ts +2              3m    41k
+  ✗ Check:api         Haiku 5.5   failed 14:32                  2m    12k
+  ✻ Review:types      Opus 5.5    Bash  Run unit tests · 6m     9m    84k
+  ✶ Review:tests      Haiku 5.5   thinking                      9m    52k
+  ✶ Find callers      Haiku 5.5   Read  band.ts +2              3m    41k
   ▪ Local dev server              shell                        22m
-  ✓ read the API      Haiku 5.5   finished 14:33                1m    18k
+  ✓ Read the API      Haiku 5.5   finished 14:33                1m    18k
 
   other sessions
   ◆ storefront        Opus 5.5    waiting for you              12m
@@ -66,8 +67,8 @@ There are up to seven rows, or ten for what is at work, and fewer in a short ter
 ```
 
 - The first row adds up what is at work now.
-- `●` an agent: its model, the tool it is using, how long it has been at work, and its tokens. `+2` means it asked for two more tools at once.
-- `· 6m`: how long it has been on that same step, shown from one minute. From five it takes the warning color and moves up, since the agent may be stuck, or waiting for you.
+- `✶` an agent at work: the icon breathes with the one on the band. Then its model, in the color of the band, the tool it is using, how long it has been at work, and its tokens. `+2` means it asked for two more tools at once.
+- `· 6m`: how long it has been on that same step, shown from one minute. From five it stops breathing, takes the warning color as `✻`, and moves up, since the agent may be stuck, or waiting for you.
 - `▪` a background shell or a monitor. Claude Code moves a command that runs past its time limit to the background, so one can be there without you asking.
 - `✗` what failed since your last message.
 - `✓` what finished well in the last minute.

@@ -146,6 +146,17 @@ export function paceEta(w: UsageWindow, now: number): number | null {
   return eta < reset - duration * margin ? eta : null
 }
 
+// Near its reset, the share of the week that will go unused at this pace, when it is worth a word. To the nearest 5 below:
+// it is a projection. The 5-hour window always leaves some, so it says nothing.
+const UNUSED = { ahead: 36 * HOUR_MS, min: 25 }
+export function unusedShare(w: UsageWindow, now: number): number | null {
+  const left = resetTime(w) - now
+  if (w.kind !== 'seven_day' || !(left > 0 && left <= UNUSED.ahead)) return null
+  const duration = 168 * HOUR_MS
+  const share = 100 - (w.percentUsed * duration) / (duration - left)
+  return share >= UNUSED.min ? Math.floor(share / 5) * 5 : null
+}
+
 // With no more usage the projection moves away by itself. This is when the warning on screen stops being true:
 // the moment it names has come, or the window now lasts until the reset.
 export function paceStaleAt(w: UsageWindow, now: number): number | null {
@@ -358,6 +369,8 @@ export function squeezedBar(percent: number, activity: Activity, now: number): {
 // The icon breathes while the model responds or compacts, blooms once when it is done, and rests.
 const BREATH = ['·', '✢', '✶', '✻', '✽', '✽', '✻', '✶', '✢', '·']
 export const REST_ICON = '✻'
+// The same breath, for one agent at work.
+export const breath = (now: number): string => BREATH[Math.floor(now / TICK_MS) % BREATH.length] ?? REST_ICON
 export function icon(activity: Activity, now: number): string {
   const elapsed = Math.max(0, now - activity.since)
   if (activity.phase === 'working' || activity.phase === 'compacting') return BREATH[Math.floor(elapsed / TICK_MS) % BREATH.length] ?? REST_ICON

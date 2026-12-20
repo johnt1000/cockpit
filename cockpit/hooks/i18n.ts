@@ -11,6 +11,8 @@ export type Messages = {
   alertReset: string
   // before the moment a window runs out at the current pace
   runsOut: string
+  // what the week is on course to leave unused at its reset
+  unused: string
   // in place of the token count while the conversation is compacted
   compacting: string
   // the prompt cache countdown
@@ -40,6 +42,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     alert: '{label} at {percent}%',
     alertReset: '{label} at {percent}%, resets {time}',
     runsOut: 'out',
+    unused: 'will leave ~{n}%',
     compacting: 'compacting',
     cache: 'cache',
     quotaPending: 'Quota: shows up after the first response',
@@ -59,6 +62,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     alert: '{label} em {percent}%',
     alertReset: '{label} em {percent}%, renova {time}',
     runsOut: 'acaba',
+    unused: 'vão sobrar ~{n}%',
     compacting: 'compactando',
     cache: 'cache',
     quotaPending: 'Cota: aparece depois da primeira resposta',
@@ -78,6 +82,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     alert: '{label} al {percent}%',
     alertReset: '{label} al {percent}%, se renueva {time}',
     runsOut: 'se agota',
+    unused: 'sobrarán ~{n}%',
     compacting: 'compactando',
     cache: 'caché',
     quotaPending: 'Cuota: aparece tras la primera respuesta',
@@ -97,6 +102,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     alert: '{label} à {percent} %',
     alertReset: '{label} à {percent} %, réinitialisation {time}',
     runsOut: 'épuisé',
+    unused: 'restera ~{n}%',
     compacting: 'compactage',
     cache: 'cache',
     quotaPending: 'Quota : s’affiche après la première réponse',
@@ -116,6 +122,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     alert: '{label} bei {percent} %',
     alertReset: '{label} bei {percent} %, Zurücksetzung {time}',
     runsOut: 'leer',
+    unused: 'bleiben ~{n}%',
     compacting: 'komprimiert',
     cache: 'Cache',
     quotaPending: 'Kontingent: erscheint nach der ersten Antwort',
@@ -135,6 +142,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     alert: '{label} が {percent}% に到達',
     alertReset: '{label} が {percent}% に到達、リセット {time}',
     runsOut: '枯渇',
+    unused: '余る見込み ~{n}%',
     compacting: '圧縮中',
     cache: 'キャッシュ',
     quotaPending: '使用量：最初の応答後に表示されます',
@@ -154,6 +162,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     alert: '{label} 已达 {percent}%',
     alertReset: '{label} 已达 {percent}%，{time} 重置',
     runsOut: '耗尽',
+    unused: '预计剩余 ~{n}%',
     compacting: '压缩中',
     cache: '缓存',
     quotaPending: '配额：首次回复后显示',
@@ -173,6 +182,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     alert: '{label} {percent}% 도달',
     alertReset: '{label} {percent}% 도달, 초기화 {time}',
     runsOut: '소진',
+    unused: '남을 예상 ~{n}%',
     compacting: '압축 중',
     cache: '캐시',
     quotaPending: '사용량: 첫 응답 후 표시됩니다',

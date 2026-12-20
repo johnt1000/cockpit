@@ -52,6 +52,8 @@ import {
   toShared,
   toWindows,
   topLevel,
+  breath,
+  unusedShare,
   windowName,
   withLimit,
 } from './band'
@@ -1276,6 +1278,7 @@ export const register: Register = (on, options) => {
         rise: '',
         warning: '',
         warningWord: '',
+        unused: '',
         reset: '',
         isFresh: running.some(one => one.kind === 'fresh' && one.id === id),
         tokens: '',
@@ -1289,6 +1292,7 @@ export const register: Register = (on, options) => {
         const base = item(id, windowName(id, t), percent)
         if (!w) return base
         const eta = paceEta(w, now)
+        const unused = unusedShare(w, now)
         // while agents work, all they added; otherwise the last step, for a minute
         const rise = crewRise(jobs, w) || (w.roseAt !== undefined && now - w.roseAt < RISE_VISIBLE_MS ? (w.rise ?? 0) : 0)
         const resetAt = w.resetsAt ? timeLabel(Date.parse(w.resetsAt), now, t) : ''
@@ -1298,6 +1302,7 @@ export const register: Register = (on, options) => {
           // on pace to run out before the reset: say when, in place of the reset
           warning: eta !== null ? runsOutLabel(eta, now, t) : '',
           warningWord: t.runsOut,
+          unused: unused !== null ? `◌ ${t.unused.replace('{n}', String(unused))}` : '',
           reset: eta === null && resetAt ? `↺ ${resetAt}` : '',
         }
       })
@@ -1335,7 +1340,7 @@ export const register: Register = (on, options) => {
       const tail = cache ? 2 + cellWidth(cache) : 0
       return items.reduce((n, one) => {
         const time = one.isFresh ? '✦' : d.resets ? one.reset : ''
-        const parts = [one.label, one.percent, one.rise, warningText(one, d.tokens), time, d.tokens || one.isTight ? one.tokens : '']
+        const parts = [one.label, one.percent, one.rise, warningText(one, d.tokens), d.resets ? one.unused : '', time, d.tokens || one.isTight ? one.tokens : '']
         return n + 1 + (d.bars ? CELLS + 1 : 0) + parts.reduce((m, part) => m + (part ? cellWidth(part) + 1 : 0), 0)
       }, head + pending + tail)
     })
@@ -1372,6 +1377,7 @@ export const register: Register = (on, options) => {
         ],
         one.rise ? [<Text key="rise" color="warning">{one.rise}</Text>] : [],
         one.warning ? [<Text key="warning" color="warning">{warningText(one, shape.tokens)}</Text>] : [],
+        shape.resets && one.unused ? [<Text key="unused" color="suggestion">{one.unused}</Text>] : [],
         one.isFresh ? [<Text key="fresh" color="success">✦</Text>] : [],
         !one.isFresh && shape.resets && one.reset ? [<Text key="reset" dimColor>{one.reset}</Text>] : [],
         one.isTight
@@ -1403,7 +1409,7 @@ export const register: Register = (on, options) => {
     const room = Math.min(open?.kind === 'work' ? WORK_ROWS : DETAIL_ROWS, maxRows - 1)
     const columns = e.props.bodyColumns ?? 80
     const under = (): View => {
-      if (open?.kind === 'work') return workRows(jobs, pulse, open.peers, t, now, columns, room)
+      if (open?.kind === 'work') return workRows(jobs, pulse, open.peers, t, now, columns, room, isAnimated ? breath(now) : '●')
       if (open?.kind === 'spend') return { rows: spendRows(open.spend, t, now, columns, room), breaks: HEADED }
       return { rows: open?.kind === 'context' && context ? lensRows(open.lens, t, columns, room) : [], breaks: HEADED }
     }

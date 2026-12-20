@@ -22,6 +22,7 @@ Mod para o Claude Code que mostra o modelo, o esforço, a cota do plano e o uso 
 | `◆1` | Outras sessões desta máquina paradas até você responder a uma pergunta ou a um pedido de permissão. Leva alguns segundos para aparecer. Abra as linhas de [o que está rodando](#o-que-está-rodando) para ver quais. |
 | `↺` | Quando a janela volta, no seu horário local. |
 | `⚠ acaba Qua 13:00` | No ritmo atual, a janela acaba nesse horário, antes de renovar. Substitui o `↺` enquanto isso valer. A mais de um dia de distância, mostra só o dia da semana. A janela semanal avisa mais tarde que a de 5 horas, porque noites e folgas diminuem o ritmo. |
+| `◌ vão sobrar ~45%` | No ritmo atual, essa parte da cota semanal ainda estará sem uso quando a janela renovar, e ela não acumula. Aparece no último dia e meio, a partir de 25%. |
 | `✦` | A janela acabou de renovar. Aparece por alguns segundos. |
 | `◷ cache 0:45` | O cache do prompt expira em 45 segundos. Aparece só no último minuto: um pedido feito depois que ele expira gasta mais cota. Com 50k tokens ou mais em jogo, mostra quantos: `0:45 · 152k`. |
 | `❄ 152k` | O cache do prompt expirou: a sua próxima mensagem grava esses tokens de novo no cache. Aparece a partir de 50k tokens, em uma sessão que ficou aberta, até você enviar uma mensagem. |
@@ -49,16 +50,16 @@ São até sete linhas, ou dez para o que está rodando, e menos em um terminal b
 ### O que está rodando
 
 ```
-✻ Opus 5.5 ×3 ✗1  ◑ Médio  5h ▰▱▱▱▱ 23% ↑3 ↺ 04:30  7d ▰▰▱▱▱ 40% ↺ Qui 21:00  Ctx ▰▰▱▱▱ 40% 159,4k/400k
+✻ Opus 5.5 ×3 ✗1  ◑ Médio  5h ▰▱▱▱▱ 23% ↑3 ↺ 04:30  7d ▰▰▱▱▱ 40% ↺ Qui 21:00  Ctx ▰▰▱▱▱ 40%
 
   3 agentes · 1 shell · 177k tokens
 
-  ✗ check:api         Haiku 5.5   falhou 14:32                  2m    12k
-  ● review:types      Opus 5.5    Bash  Run unit tests · 6m     9m    84k
-  ● review:tests      Haiku 5.5   pensando                      9m    52k
-  ● find callers      Haiku 5.5   Read  band.ts +2              3m    41k
+  ✗ Check:api         Haiku 5.5   falhou 14:32                  2m    12k
+  ✻ Review:types      Opus 5.5    Bash  Run unit tests · 6m     9m    84k
+  ✶ Review:tests      Haiku 5.5   pensando                      9m    52k
+  ✶ Find callers      Haiku 5.5   Read  band.ts +2              3m    41k
   ▪ Local dev server              shell                        22m
-  ✓ read the API      Haiku 5.5   terminou 14:33                1m    18k
+  ✓ Read the API      Haiku 5.5   terminou 14:33                1m    18k
 
   outras sessões
   ◆ storefront        Opus 5.5    esperando você               12m
@@ -66,8 +67,8 @@ São até sete linhas, ou dez para o que está rodando, e menos em um terminal b
 ```
 
 - A primeira linha soma o que está rodando agora.
-- `●` um agente: o modelo, a ferramenta que ele está usando, há quanto tempo trabalha e os seus tokens. `+2` quer dizer que ele pediu mais duas ferramentas de uma vez.
-- `· 6m`: há quanto tempo ele está nesse mesmo passo, a partir de um minuto. Aos cinco, fica na cor de alerta e sobe na lista, porque o agente pode estar travado ou esperando por você.
+- `✶` um agente trabalhando: o ícone respira junto com o da faixa. Depois, o modelo, na cor da faixa, a ferramenta que ele está usando, há quanto tempo trabalha e os seus tokens. `+2` quer dizer que ele pediu mais duas ferramentas de uma vez.
+- `· 6m`: há quanto tempo ele está nesse mesmo passo, a partir de um minuto. Aos cinco, o ícone para de respirar, fica na cor de alerta como `✻` e sobe na lista, porque o agente pode estar travado ou esperando por você.
 - `▪` um shell em segundo plano ou um monitor. O Claude Code passa para segundo plano o comando que estoura o tempo limite, então pode haver um ali sem você ter pedido.
 - `✗` o que falhou desde a sua última mensagem.
 - `✓` o que terminou bem no último minuto.

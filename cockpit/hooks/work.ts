@@ -1,5 +1,5 @@
 import type { Activity, Doing, Ended, Job, JobKind, Peer, UsageWindow, Work } from '../types'
-import { cellWidth, isActive, isSameWindow, modelName, shortTokens, timeLabel } from './band'
+import { REST_ICON, cellWidth, isActive, isSameWindow, modelName, shortTokens, timeLabel } from './band'
 import type { Messages } from './i18n'
 import { fit, toolName } from './lens'
 import type { Span, View } from './lens'
@@ -155,7 +155,8 @@ const HEAVY = 1.5
 const MARKS: Record<JobKind, Span> = { agent: { text: '●', color: 'claude' }, shell: { text: '▪', color: 'inactive' }, monitor: { text: '▪', color: 'inactive' } }
 
 // `tool` has a column of its own, with `words` beside it; with no tool, the words take both
-type Row = { mark: Span; label: string; model: string; tool: string; words: string; suffix: string; color?: Span['color']; time: string; tokens: number }
+// `isName`: a folder's name, written as it is
+type Row = { mark: Span; isName?: boolean; label: string; model: string; tool: string; words: string; suffix: string; color?: Span['color']; time: string; tokens: number }
 const BLANK: Omit<Row, 'mark' | 'label'> = { model: '', tool: '', words: '', suffix: '', time: '', tokens: 0 }
 
 function endedRow(one: Ended, hasFailed: boolean, t: Messages, now: number): Row {
@@ -172,10 +173,11 @@ function endedRow(one: Ended, hasFailed: boolean, t: Messages, now: number): Row
   }
 }
 
-function jobRow(job: Job, one: Pulse | undefined, isQuiet: boolean, t: Messages, now: number): Row {
+// An agent at work breathes with the band; one still for long stops, in the warning color.
+function jobRow(job: Job, one: Pulse | undefined, isQuiet: boolean, beat: string, t: Messages, now: number): Row {
   const still = one ? now - one.since : 0
   return {
-    mark: MARKS[job.kind],
+    mark: job.kind !== 'agent' ? MARKS[job.kind] : isQuiet ? { text: REST_ICON, color: 'warning' } : { text: beat, color: 'claude' },
     label: job.label,
     model: job.model ? modelName(job.model, t) : '',
     tool: one?.doing?.tool ?? '',
@@ -191,13 +193,16 @@ const countOf = (kind: JobKind, n: number, t: Messages) => t.counts[kind][n === 
 
 function peerRow(one: Peer, t: Messages, now: number): Row {
   const isWaiting = one.status === 'waiting'
-  const row = { ...BLANK, label: one.name, model: one.model ? modelName(one.model, t) : '', time: age(now - one.since) }
+  const row = { ...BLANK, isName: true, label: one.name, model: one.model ? modelName(one.model, t) : '', time: age(now - one.since) }
   if (isWaiting) return { ...row, mark: { text: '◆', color: 'warning' }, words: t.work.waiting, color: 'warning' }
   const mark: Span = { text: '●', color: 'suggestion' }
   // its agents go on by themselves
   if (!one.isInTurn) return { ...row, mark, words: one.agents ? countOf('agent', one.agents, t) : '' }
   return { ...row, mark, tool: one.doing?.tool ?? '', words: one.doing ? one.doing.target : t.work.thinking, suffix: one.agents ? ` ×${one.agents}` : '' }
 }
+
+// Each row starts with a capital, as a line of text does.
+const capital = (text: string) => text.charAt(0).toLocaleUpperCase() + text.slice(1)
 
 const cut = (text: string, columns: number) => fit([{ text }], columns).map(one => one.text).join('')
 
@@ -209,7 +214,7 @@ function padded(text: string, columns: number): string {
 // The rows of one table, in columns as wide as what they hold. A narrow band gives up the model first, then the tokens,
 // the time, and what each one is doing.
 function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
-  const widest = (text: (one: Row) => string) => Math.max(0, ...all.map(one => cellWidth(text(one))))
+  const widest = (text: (one: Row) => string): number => Math.max(0, ...all.map(one => cellWidth(text(one))))
   const tool = Math.min(TOOL_MAX, widest(one => one.tool))
   const besideTool = (one: Row) => (one.tool ? tool + (one.words || one.suffix ? 2 : 0) : 0)
   const words = Math.min(DOING.max, Math.max(0, ...all.map(one => besideTool(one) + cellWidth(one.words + one.suffix))))
@@ -228,11 +233,12 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
 
   return all.map((one): Span[] => {
     const head: Span[] = [{ text: '  ' }, one.mark, { text: ' ' }]
-    if (!size) return fit([...head, { text: one.label }], columns)
+    if (!size) return fit([...head, { text: one.isName ? one.label : capital(one.label) }], columns)
     const room = Math.min(doing, left - size.model - size.time - size.tokens)
     const tone: Pick<Span, 'color' | 'isDim'> = one.color ? { color: one.color } : { isDim: true }
-    const spans: Span[] = [...head, { text: padded(one.label, label) }]
-    if (size.model) spans.push({ text: `  ${padded(one.model, size.model - 2)}`, isDim: true })
+    const spans: Span[] = [...head, { text: padded(one.isName ? one.label : capital(one.label), label) }]
+    // in the color the band gives the model
+    if (size.model) spans.push({ text: `  ${padded(one.model, size.model - 2)}`, color: 'claude' })
     spans.push({ text: '  ' })
     const inTool = Math.min(room, besideTool(one))
     if (inTool) spans.push({ text: padded(one.tool, inTool), ...(one.color ? { color: one.color } : {}) })
@@ -261,7 +267,7 @@ function title(w: Work, pulse: ReadonlyMap<string, Pulse>, t: Messages, now: num
 // A title, then one row for each thing at work: failures first, then what has been still for long, and at the end what has just
 // finished. The other sessions come under them, and keep two rows when there is much to show.
 // At most `rows` rows, none wider than `columns`. A single one goes to the first thing: the band itself has the count.
-export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: readonly Peer[], t: Messages, now: number, columns: number, rows: number): View {
+export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: readonly Peer[], t: Messages, now: number, columns: number, rows: number, beat = '●'): View {
   if (rows < 1) return { rows: [], breaks: [] }
   const dim = (text: string) => fit([{ text: `  ${text}`, isDim: true }], columns)
   const parents = new Set(agentsOf(w).map(j => j.parentId))
@@ -271,7 +277,7 @@ export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: read
   const total = w.failed.length + jobs.length
   const own = [
     ...w.failed.slice(0, FAILED_MAX).map(one => endedRow(one, true, t, now)),
-    ...jobs.map(j => jobRow(j, pulse.get(j.id), isQuiet(j), t, now)),
+    ...jobs.map(j => jobRow(j, pulse.get(j.id), isQuiet(j), beat, t, now)),
     // news of what is over never takes the place of what goes on
     ...doneOf(w, now).map(one => endedRow(one, false, t, now)),
   ]

@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { MESSAGES, resolveLocale } from './i18n'
-import { alertLevel, bar, barParts, cellWidth, coldCache, contextCount, estimateTokens, fullerModel, icon, isSameAccount, isTipOn, loadedContext, morphFrame, paceEta, readShared, runsOutLabel, timeLabel, topLevel } from './band'
+import { alertLevel, bar, barParts, cellWidth, coldCache, contextCount, estimateTokens, fullerModel, icon, isSameAccount, isTipOn, loadedContext, morphFrame, paceEta, readShared, runsOutLabel, timeLabel, topLevel, unusedShare } from './band'
 import { imageExcess, lensCells, lensOf, lensRows, rowGaps, spanWidth, toolName } from './lens'
 import type { Span } from './lens'
 import { isSamePeer, livePeers, readPeer } from './peers'
@@ -1124,12 +1124,12 @@ test('the work rows: a title, failures, the quiet ones, the rest, and what has j
   const at = (ms: number) => timeLabel(ms, NOW, MESSAGES.en)
   expect(plain(view.rows)).toEqual([
     '  3 agents · 1 shell · 114k tokens',
-    `  ✗ check:api     Haiku 5.5  failed ${at(NOW)}                       1m     9k`,
-    '  ● review:types  Opus 5.5   Bash   Run unit tests · 6m         9m    84k',
-    '  ● parent                   Agent  inner · 8m                 12m    12k',
-    '  ● inner         Haiku 5.5  thinking                           2m    18k',
+    `  ✗ Check:api     Haiku 5.5  failed ${at(NOW)}                       1m     9k`,
+    '  ✻ Review:types  Opus 5.5   Bash   Run unit tests · 6m         9m    84k',
+    '  ● Parent                   Agent  inner · 8m                 12m    12k',
+    '  ● Inner         Haiku 5.5  thinking                           2m    18k',
     '  ▪ Dev server               shell                             22m',
-    `  ✓ read the API  Haiku 5.5  finished ${at(NOW - 30_000)}                     1m    18k`,
+    `  ✓ Read the API  Haiku 5.5  finished ${at(NOW - 30_000)}                     1m    18k`,
   ])
   expect(view.breaks).toEqual([0, 1])
   const { rows } = view
@@ -1143,7 +1143,7 @@ test('the work rows: a title, failures, the quiet ones, the rest, and what has j
   expect(plain(workRows(NONE, BUSY_PULSE, [], MESSAGES.en, NOW, 90, 7).rows)).toEqual(['  nothing running'])
   // the model is the first to go
   const narrow = plain(workRows(BUSY, BUSY_PULSE, [], MESSAGES.en, NOW, 64, 10).rows)
-  expect(narrow[2]).toBe('  ● review:types  Bash   Run unit tests · 6m         9m    84k')
+  expect(narrow[2]).toBe('  ✻ Review:types  Bash   Run unit tests · 6m         9m    84k')
 })
 
 const PEERS = [
@@ -1188,7 +1188,7 @@ const CROWD_PULSE = new Map(CROWD.jobs.map((j, i) => [j.id, doing(i % 3 ? `Bash 
 test('twenty at once give seven rows, and neither view is ever wider or taller than its room', { timeoutMs: SLOW_MS }, () => {
   expect(plain(workRows(CROWD, CROWD_PULSE, [], MESSAGES.en, NOW, 120, 7).rows).length).toBe(7)
   expect(plain(workRows(CROWD, CROWD_PULSE, [], MESSAGES.en, NOW, 120, 7).rows)[6]).toBe('  +15')
-  expect(plain(workRows(CROWD, CROWD_PULSE, [], MESSAGES.en, NOW, 120, 1).rows)).toEqual([`  ✗ audit:失敗0  failed ${timeLabel(NOW, NOW, MESSAGES.en)}`])
+  expect(plain(workRows(CROWD, CROWD_PULSE, [], MESSAGES.en, NOW, 120, 1).rows)).toEqual([`  ✗ Audit:失敗0  failed ${timeLabel(NOW, NOW, MESSAGES.en)}`])
   expect(workRows(CROWD, CROWD_PULSE, [], MESSAGES.en, NOW, 120, 0).rows).toEqual([])
   const lens = lensOf(FULL)
   if (!lens) throw new Error('no lens')
@@ -1283,7 +1283,7 @@ test('the work rows open with a click, follow what runs, and give way to the con
   await $.tool.run({ tool: 'Bash', tool_use_id: 'u1', command: 'npm run dev', description: 'Local dev server', run_in_background: true } as never)
   expect(await text(/×/)).toBe('×1')
   await click('work')
-  expect(await text(/^work a1/)).toBe('work a1         ')
+  expect(await text(/^Work a1/)).toBe('Work a1         ')
   expect(await text(/^Local dev/)).toBe('Local dev server')
   for await (const _ of $.turn.step({ turnId: 'a1', agentId: 'a1', index: 0, model: 'haiku', messageCount: 1 } as never)) {
     // just drain the stream
@@ -1293,7 +1293,7 @@ test('the work rows open with a click, follow what runs, and give way to the con
   expect(await text(/^ +22k$/)).toBe('    22k')
 
   await click('context')
-  expect(await text(/^work a1/)).toBe(undefined)
+  expect(await text(/^Work a1/)).toBe(undefined)
   expect(await text(/tools/)).toBe(' tools        ~150k')
   await click('work')
   expect(await text(/tools/)).toBe(undefined)
@@ -1304,10 +1304,10 @@ test('the work rows open with a click, follow what runs, and give way to the con
   // the shell is still there; the agent stays for a minute, as finished
   expect(await text(/×|✓1|▪1/)).toBe(undefined)
   expect(await text(/^ +22k$/)).toBe('    22k')
-  expect(await text(/^work a1/)).toBe('work a1         ')
+  expect(await text(/^Work a1/)).toBe('Work a1         ')
   expect(await text(/^finished/)).toMatch(/^finished /)
   await clock.advance(61_000)
-  expect(await text(/^work a1/)).toBe(undefined)
+  expect(await text(/^Work a1/)).toBe(undefined)
   expect(await text(/^Local dev/)).toBe('Local dev server')
   await $.session.append({ door: 'queue', origin: { kind: 'engine' }, uuid: 'q1', message: { type: 'user', role: 'user', content: [{ type: 'text', text: '<task-notification>\n<task-id>sh1</task-id>\n<status>completed</status>' }] } } as never)
   await clock.advance(1)
@@ -1330,8 +1330,8 @@ test('a short terminal gives the rows less room, and they never ask for more', a
   await ui.unmount()
   // the least a terminal of 24 rows was seen to give
   const least = await $.ui.mount({ ...BAND, surface: 'terminal', props: { hasSurvey: false, maxRows: 2, bodyColumns: 80 } as never })
-  expect((await least.find({ type: 'Text', text: /^work a0/ }))?.text).toBe('work a0')
-  expect(await least.find({ type: 'Text', text: /^work a1|^ {2}\+/ })).toBeFalsy()
+  expect((await least.find({ type: 'Text', text: /^Work a0/ }))?.text).toBe('Work a0')
+  expect(await least.find({ type: 'Text', text: /^Work a1|^ {2}\+/ })).toBeFalsy()
   await least.unmount()
 })
 
@@ -1717,4 +1717,38 @@ test('the name of the model opens the rows with nothing at work, and closes them
     expect(await nothing()).toBe(shown)
   }
   await ui.unmount()
+})
+
+test('near its reset, the week says how much of it will go unused', async ($, on) => {
+  const week = (percentUsed: number, hours: number, kind = 'seven_day') => unusedShare({ kind, percentUsed, resetsAt: new Date(NOW + hours * HOUR).toISOString() }, NOW)
+  // 43% in 132 of 168 hours ends at 54.7%
+  expect(week(43, 36)).toBe(45)
+  expect(week(43, 37)).toBe(null)
+  expect(week(43, 0)).toBe(null)
+  expect(week(0, 10)).toBe(100)
+  // 59% ends at 75.09%
+  expect(week(58, 36)).toBe(25)
+  expect(week(59, 36)).toBe(null)
+  expect(week(10, 1, 'five_hour')).toBe(null)
+  expect(unusedShare({ kind: 'seven_day', percentUsed: 10 }, NOW)).toBe(null)
+
+  const resetsAt = new Date(NOW + 30 * HOUR).toISOString()
+  const { text } = await open($, on, { context: { tokens: 80_000, window: 400_000, percent: 20 }, rateLimits: [{ kind: 'five_hour', percentUsed: 10 }, { kind: 'seven_day', percentUsed: 43, resetsAt }] })
+  expect(await text(/◌/)).toBe('◌ will leave ~45%')
+  // the deadline stays beside it
+  expect(await text(/↺/)).toBe(`↺ ${timeLabel(NOW + 30 * HOUR, NOW, MESSAGES.en)}`)
+  const narrow = await $.ui.mount({ ...BAND, surface: 'terminal', props: { hasSurvey: false, maxRows: 20, bodyColumns: 60 } as never })
+  expect(await narrow.find({ type: 'Text', text: /◌/ })).toBeFalsy()
+  await narrow.unmount()
+})
+
+test('an agent at work breathes with the band, one still for long stops, and the model takes the color of the band', () => {
+  const view = workRows(BUSY, BUSY_PULSE, [], MESSAGES.en, NOW, 100, 10, '✶')
+  const marks = view.rows.map(row => row[1])
+  expect(marks.map(one => one?.text)).toEqual([undefined, '✗', '✻', '✶', '✶', '▪', '✓'])
+  expect(marks[2]?.color).toBe('warning')
+  expect(marks[3]?.color).toBe('claude')
+  expect(view.rows[2]?.find(one => one.text.includes('Opus'))?.color).toBe('claude')
+  // a folder keeps its name as it is
+  expect(plain(workRows(NONE, new Map(), [peer('cms')], MESSAGES.en, NOW, 100, 10).rows)[1]).toMatch(/^ {2}● cms /)
 })
