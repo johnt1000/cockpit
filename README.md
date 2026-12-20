@@ -137,6 +137,8 @@ The default, `auto`, follows the Claude Code language setting, then your system 
 
 `/cockpit off` hides the band, its notices and its shortcuts. `/cockpit on` brings it back, and `/cockpit` alone switches. The choice is kept for your next sessions, and the open ones follow within 30 seconds.
 
+`/cockpit demo` plays about a minute of made-up figures on the band, to show what it says and when: a response streaming, the quota climbing through its levels, the pace warning, a window that resets, the quota that would go unused, the cache, the context near compaction, agents at work and a model change. `▶ demo 0:42` stays on the band meanwhile. It ends by itself, with `Esc`, with `/cockpit demo` again, or when you send a message. Nothing of it is saved or told to other sessions, and the session's own figures are kept and come back as they are.
+
 ## Alerts
 
 When a quota window or the context crosses 70% or its error level, Claude Code shows a short notice and the item blinks for a few seconds, once per level. To turn this off, run `/plugin configure cockpit@cockpit` and set `alerts` to false.

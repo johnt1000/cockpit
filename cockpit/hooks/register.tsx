@@ -1,6 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionState } from 'claude-code'
 
+import { DEMO_MS, demoFrame } from './demo'
+import type { Scene } from './demo'
 import type { Activity, ContextUsage, Detail, Doing, Effect, Job, Lens, Peer, Reading, SharedQuota, Spend, UsageWindow, Work } from '../types'
 import {
   CACHE_COUNTDOWN_MS,
@@ -438,6 +440,41 @@ async function refreshDetail($: EngineInterface): Promise<void> {
   const next = await measureDetail($, kind)
   // of two measurements under way, the one asked for last is the one to keep
   if (next && turn === detailTurn && mine === refreshTurn) await update($, detail, () => next)
+}
+
+// ---------- the demo ----------
+
+// A minute of made-up figures, kept apart from everything the session holds: nothing of it is saved or told to others.
+let demoSince: number | null = null
+let demoTimer: { cancel(): void } | null = null
+
+async function startDemo($: EngineInterface, isAnimated: boolean): Promise<void> {
+  demoSince = await $.clock.now()
+  demoTimer?.cancel()
+  // with animations off the scenes still follow one another, a second at a time
+  demoTimer = $.clock.every(isAnimated ? TICK_MS : 1_000, () => {
+    void (async () => {
+      if (demoSince !== null && (await $.clock.now()) - demoSince >= DEMO_MS) await stopDemo($)
+      else await update($, tick, n => n + 1)
+    })()
+  })
+  await update($, tick, n => n + 1)
+}
+
+async function stopDemo($: EngineInterface): Promise<void> {
+  if (demoSince === null) return
+  demoSince = null
+  demoTimer?.cancel()
+  demoTimer = null
+  await update($, tick, n => n + 1)
+}
+
+async function demoScene($: EngineInterface, held: Reading | null): Promise<Scene | null> {
+  if (demoSince === null) return null
+  const elapsed = (await $.clock.now()) - demoSince
+  if (elapsed < 0 || elapsed >= DEMO_MS) return null
+  const locale = held?.locale ?? 'en'
+  return demoFrame(elapsed, demoSince, MESSAGES[locale as Locale] ?? MESSAGES.en, locale)
 }
 
 // ---------- what the sessions tell each other ----------
@@ -955,7 +992,7 @@ export const register: Register = (on, options) => {
         })
       }
       const { description } = MESSAGES[locale].command
-      await $.command.register({ name: 'cockpit', description, argumentHint: '[on|off]', immediate: true })
+      await $.command.register({ name: 'cockpit', description, argumentHint: '[on|off|demo]', immediate: true })
     } catch {
       // the band does without
     }
@@ -973,6 +1010,11 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'cockpit' }, async ($, e) => {
     const t = MESSAGES[((await read($, reading))?.locale ?? 'en') as Locale] ?? MESSAGES.en
     const word = e.args.trim().toLowerCase()
+    if (word === 'demo') {
+      const wasOn = demoSince !== null
+      await (wasOn ? stopDemo($) : startDemo($, isAnimated))
+      return { text: wasOn ? t.command.demoOver : t.command.demo, isTextDisplayOnly: true }
+    }
     if (word !== '' && word !== 'on' && word !== 'off') return { text: t.command.usage, isTextDisplayOnly: true }
     let current = await read($, isOff)
     try {
@@ -1055,12 +1097,15 @@ export const register: Register = (on, options) => {
   // The person writes: what failed has been seen. A notice, an agent's report or a schedule is not the person.
   on('prompt.submit', async ($, e, next) => {
     if (['composer', 'bridge', 'sdk'].includes(e.origin.kind)) await update($, work, forgiven)
+    // the person is back at work: the band is theirs again
+    if (!e.text.startsWith('/')) await stopDemo($)
     return next(e)
   })
 
   // A turn of the main conversation starts: the icon comes alive, and the count knows where it climbs from.
   on('turn.start', async ($, e, next) => {
     if (!e.agentId) {
+      await stopDemo($)
       isInTurn = true
       mainDoing = null
       announce($)
@@ -1235,6 +1280,7 @@ export const register: Register = (on, options) => {
 
   // A /clear ends the conversation and no session.start follows it: forget what belonged to it, keep the quota.
   on('session.end', async ($, e, next) => {
+    await stopDemo($)
     sleep()
     stopWaits()
     await saveSpent($)
@@ -1303,28 +1349,40 @@ export const register: Register = (on, options) => {
     return {}
   })
 
+  // Esc ends the demo, and does what it always does otherwise.
+  on('ui.key', { component: 'Prompt', key: 'escape' }, async ($, e, next) => {
+    if (demoSince === null) return next(e)
+    await stopDemo($)
+    return {}
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const data = await read($, reading)
-    if (e.props.hasSurvey || data === null || (await read($, isOff))) return next(e)
+    const held = await read($, reading)
+    // a demo draws its scene in place of what the session holds, off or not, and leaves all of it as it is
+    const scene = e.props.hasSurvey ? null : await demoScene($, held)
+    const data = scene ? scene.data : held
+    if (e.props.hasSurvey || data === null || (!scene && (await read($, isOff)))) return next(e)
 
     const { Box, Button, Text } = $.ui.resolve(e)
-    // elsewhere a Button is drawn as a native one
-    const isClickable = e.surface === 'terminal'
+    // elsewhere a Button is drawn as a native one; in a demo nothing opens
+    const isClickable = e.surface === 'terminal' && !scene
     await read($, tick)
     const now = await $.clock.now()
-    const state = await read($, activity)
-    const running = (await read($, effects)).filter(one => isRunning(one, now))
+    const state = scene ? scene.state : await read($, activity)
+    const running = (scene ? scene.effects : await read($, effects)).filter(one => isRunning(one, now))
     const t = messagesFor(data)
     const isWorking = state.phase === 'working'
     const isCompacting = state.phase === 'compacting'
-    const jobs: Work = await read($, work)
+    const jobs: Work = scene ? scene.jobs : await read($, work)
     const open = isClickable ? await read($, detail) : null
     const shownState = shownActivity(state, jobs, now)
     const atWork = agentsOf(jobs).length
     const failures = jobs.failed.filter(one => one.kind === 'agent').length
     const failCount = failures ? `✗${failures}` : ''
     const agentCount = atWork ? `×${atWork}` : ''
-    const waitCount = (await read($, waiting)) ? `◆${await read($, waiting)}` : ''
+    const waitingNow = scene ? scene.waiting : await read($, waiting)
+    const waitCount = waitingNow ? `◆${waitingNow}` : ''
+    const mark = scene ? scene.mark : ''
     const marks = [agentCount, failCount, waitCount].filter(Boolean).join(' ')
     // agents spend the quota, not this conversation's context
     const hasTip = (id: string) => isTipOn(id === 'context' ? state : shownState, now)
@@ -1384,9 +1442,9 @@ export const register: Register = (on, options) => {
           reset: eta === null && resetAt ? `↺ ${resetAt}` : '',
         }
       })
-    const shownLive = await read($, live)
+    const shownLive = scene ? scene.live : await read($, live)
     // the total a request reported is exact; what is counted from the text coming in is not
-    const context = liveContext(data, shownLive, isMeasured && streamed === 0 && shownLive === anchor)
+    const context = liveContext(data, shownLive, !scene && isMeasured && streamed === 0 && shownLive === anchor)
     if (context) {
       const count = contextCount(context, data, t)
       const base = item('context', t.context, context.percent, true)
@@ -1414,7 +1472,7 @@ export const register: Register = (on, options) => {
 
     // 2 cells between groups, 1 inside a group
     const shape = pickFit(e.props.bodyColumns, d => {
-      const head = 2 + cellWidth(nameParts.map(p => p.text).join('')) + (marks ? 1 + cellWidth(marks) : 0) + (effort ? 4 + cellWidth(effort) : 0)
+      const head = (mark ? cellWidth(mark) + 2 : 0) + 2 + cellWidth(nameParts.map(p => p.text).join('')) + (marks ? 1 + cellWidth(marks) : 0) + (effort ? 4 + cellWidth(effort) : 0)
       const pending = isPending ? 2 + cellWidth(t.quotaPending) : 0
       const cache = cacheText(d.tokens)
       const tail = cache ? 2 + cellWidth(cache) : 0
@@ -1501,6 +1559,7 @@ export const register: Register = (on, options) => {
     return (
       <Box flexDirection="column" marginTop={rows.length > 0 && rows.length + 2 > maxRows ? 0 : 1}>
         <Box gap="md">
+          {mark ? <Text color="suggestion">{mark}</Text> : null}
           <Box gap="xs">
             <Text color={hasFailed ? 'error' : 'claude'} bold>
               {icon(shownState, now)}

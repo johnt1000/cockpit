@@ -10,6 +10,8 @@ import type { Spent } from './spend'
 import { NONE, age, clean, crewRise, doingOf, ended, forgiven, noticeEnd, rejoined, settled, started, workRows } from './work'
 import type { Pulse } from './work'
 import type { Job, Peer, Work } from '../types'
+import { DEMO_MS, SCENES, sceneAt, sceneTime } from './demo'
+import type { SceneName } from './demo'
 
 // for the tests that play a whole minute of animation, frame by frame
 const SLOW_MS = 20_000
@@ -1393,7 +1395,7 @@ test('/cockpit turns the band off and on, silently, and the choice is kept', asy
   expect(held.isOff).toBe(false)
   await clock.advance(2_000)
   expect(await text(/^75%$/)).toBe('75%')
-  expect(await run('maybe')).toBe('Usage: /cockpit [on|off]')
+  expect(await run('maybe')).toBe('Usage: /cockpit [on|off|demo]')
   expect(await text(/^5h$/)).toBe('5h')
 })
 
@@ -1794,4 +1796,61 @@ test('a session that could not be gathered keeps its key, and an older reading o
   expect(held['spend:gone']).toEqual(old)
   expect(held['spend:past']).toBeUndefined()
   expect(held.quota).toEqual(newer)
+})
+
+test('/cockpit demo plays every scene on the band, and leaves what the session holds as it was', async ($, on) => {
+  const held = storing(on)
+  const { text, clock } = await open($, on, { context: ROOM, rateLimits: [{ kind: 'five_hour', percentUsed: 50 }] })
+  const run = async (args: string) => (await $.command.run({ command: 'cockpit', args } as never)).text
+  const before = JSON.stringify(held)
+  expect(sceneAt(0)).toBe(0)
+  expect(sceneAt(DEMO_MS - 1)).toBe(SCENES.length - 1)
+
+  expect(await run('demo')).toBe(MESSAGES.en.command.demo)
+  const shows: Record<SceneName, RegExp[]> = {
+    rest: [/^▶ demo 0:\d\d$/, /^34%$/, /^45%$/],
+    response: [/^~\d\d\.\dk\/400k$/],
+    rise: [/^48%$/, /^↑14$/],
+    pace: [/^62%$/, /^⚠ /],
+    seventy: [/^72%$/],
+    ninety: [/^91%$/],
+    fresh: [/^✦$/, /^3%$/],
+    unused: [/^◌ ~45% will go unused$/],
+    cache: [/^◷ cache 0:0\d · 152k$/],
+    cold: [/^❄ cache 152k$/],
+    tight: [/^↓8/, /^83%$/],
+    compacting: [new RegExp(`^${MESSAGES.en.compacting}$`)],
+    compacted: [/^~56\.0k\/400k$/],
+    agents: [/^×3$/, /^✗1$/, /^◆1$/],
+    model: [/^Sonnet 5\.5$/],
+  }
+  let at = 0
+  const missing: string[] = []
+  for (const name of SCENES) {
+    await clock.advance(sceneTime(name) - at)
+    at = sceneTime(name)
+    for (const pattern of shows[name]) if ((await text(pattern)) === undefined) missing.push(`${name} ${pattern}`)
+  }
+  expect(missing).toEqual([])
+
+  // it ends by itself, and the session is on the band again; nothing of it went to the other sessions
+  await clock.advance(DEMO_MS - at + 500)
+  expect(await text(/^▶ demo/)).toBe(undefined)
+  expect(await text(/^50%$/)).toBe('50%')
+  expect(JSON.stringify(held)).toBe(before)
+
+  // asked for again, a message of the person or a turn ends it at once
+  await run('demo')
+  expect(await text(/^34%$/)).toBe('34%')
+  expect(await run('demo')).toBe(MESSAGES.en.command.demoOver)
+  expect(await text(/^50%$/)).toBe('50%')
+  await run('demo')
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  expect(await text(/^▶ demo/)).toBe(undefined)
+  // and it plays over a band that is off
+  await run('off')
+  await run('demo')
+  expect(await text(/^34%$/)).toBe('34%')
+  await run('demo')
+  expect(await text(/^34%$/)).toBe(undefined)
 })

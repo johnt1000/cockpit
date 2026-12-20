@@ -137,6 +137,8 @@ O padrão, `auto`, segue o idioma configurado no Claude Code, depois o do sistem
 
 `/cockpit off` esconde a faixa, os avisos e os atalhos. `/cockpit on` traz tudo de volta, e `/cockpit` sozinho alterna. A escolha fica guardada para as próximas sessões, e as abertas acompanham em até 30 segundos.
 
+`/cockpit demo` mostra na faixa cerca de um minuto de números de exemplo, para você ver o que ela diz e quando: uma resposta chegando, a cota subindo pelos níveis de alerta, o aviso de ritmo, uma janela que renova, a cota que sobraria, o cache, o contexto perto da compactação, agentes trabalhando e uma troca de modelo. `▶ demo 0:42` fica na faixa enquanto isso. Termina sozinho, com `Esc`, com `/cockpit demo` de novo ou quando você envia uma mensagem. Nada do demo é gravado nem mostrado às outras sessões, e os números da sua sessão continuam guardados e voltam como estavam.
+
 ## Alertas
 
 Quando uma janela de cota ou o contexto passa de 70% ou do seu nível de erro, o Claude Code mostra um aviso curto e o item pisca por alguns segundos, uma vez por nível. Para desligar, rode `/plugin configure cockpit@cockpit` e defina `alerts` como false.
