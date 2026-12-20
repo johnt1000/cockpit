@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { resolveLocale } from './i18n'
-import { alertLevel, bar, cellWidth, estimateTokens, icon, morphFrame, paceEta } from './band'
+import { MESSAGES, resolveLocale } from './i18n'
+import { alertLevel, bar, cellWidth, estimateTokens, icon, morphFrame, paceEta, timeLabel } from './band'
 
 const BAND = { plugin: 'cockpit', component: 'AbovePrompt', props: { hasSurvey: false } as never } as const
 const CONFIG_ROWS: never = [
@@ -348,7 +348,9 @@ for (const alerts of [true, false]) {
     await measure(75)
     await measure(91)
     await measure(95)
-    expect(toasts).toEqual(alerts ? ['5h em 71%, renova 23:30', '5h em 91%, renova 23:30'] : [])
+    // the notice gives the reset in the time zone of whoever runs the test
+    const reset = timeLabel(Date.parse('2026-12-19T23:30:00-03:00'), NOW, MESSAGES['pt-BR'])
+    expect(toasts).toEqual(alerts ? [`5h em 71%, renova ${reset}`, `5h em 91%, renova ${reset}`] : [])
   })
 }
 
