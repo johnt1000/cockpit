@@ -20,7 +20,8 @@ Em texto:
 | `◔ ◑ ◕ ● ◉` | Nível de esforço, do baixo ao máximo. |
 | `5h` | Uso da janela de cota de 5 horas. |
 | `7d` | Uso da janela de cota semanal. |
-| `↑1` | A janela subiu 1 ponto percentual na última leitura. Aparece por um minuto. |
+| `↑1` | A janela subiu 1 ponto percentual na última leitura. Aparece por um minuto; enquanto houver agentes trabalhando, soma desde que eles começaram. A cota é da conta inteira, então outras sessões abertas também contam. |
+| `×2` | Agentes trabalhando agora, de um workflow ou da ferramenta Agent. O ícone se move enquanto houver algum. |
 | `↺` | Quando a janela volta, no seu horário local. |
 | `⚠ acaba Qua 13:00` | No ritmo atual, a janela acaba nesse horário, antes de renovar. Substitui o `↺` enquanto isso valer. A mais de um dia de distância, mostra só o dia da semana. A janela semanal avisa mais tarde que a de 5 horas, porque noites e folgas diminuem o ritmo. |
 | `✦` | A janela acabou de renovar. Aparece por alguns segundos. |

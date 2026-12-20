@@ -20,7 +20,8 @@ The same band in English:
 | `◔ ◑ ◕ ● ◉` | Effort level, from low to max. |
 | `5h` | Usage of the 5-hour quota window. |
 | `7d` | Usage of the weekly quota window. |
-| `↑1` | The window went up 1 percentage point in the last reading. Shown for one minute. |
+| `↑1` | The window went up 1 percentage point in the last reading. Shown for one minute; while agents work, it adds up from when they started. The quota is the whole account's, so other open sessions count too. |
+| `×2` | Agents working now, from a workflow or the Agent tool. The icon moves while there are any. |
 | `↺` | When the window resets, in your local time. |
 | `⚠ out Wed 13:00` | At the current pace, the window runs out at that time, before it resets. It replaces `↺` while that holds. More than a day ahead it gives only the weekday. The weekly window warns later than the 5-hour one, since nights and days off slow the pace down. |
 | `✦` | The window has just reset. Shown for a few seconds. |

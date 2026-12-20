@@ -1,4 +1,4 @@
-import type { Activity, ContextUsage, Effect, Reading, UsageWindow } from '../types'
+import type { Activity, ContextUsage, Crew, Effect, Reading, UsageWindow } from '../types'
 import type { Messages } from './i18n'
 
 // Pure logic of the band: names, figures and animation frames. Nothing here touches the session.
@@ -171,6 +171,38 @@ export function toWindows(
       return delta > 0 ? { ...base, rise: delta, roseAt: now } : { ...base, rise: old.rise, roseAt: old.roseAt }
     })
     .sort((a, b) => sortKey(a).localeCompare(sortKey(b)))
+}
+
+// ---------- agents ----------
+
+// An agent began a turn. One it has not heard of joins only when `isNew`: the engine's own forks run as agents too.
+export function withAgent(crew: Crew | null, id: string, start: { now: number; windows: UsageWindow[]; isNew: boolean }): Crew | null {
+  if (!start.isNew && !crew?.known.includes(id)) return crew
+  const { since, known, running, from } = crew ?? { since: start.now, known: [], running: [], from: start.windows }
+  return {
+    since: running.length ? since : start.now,
+    known: known.includes(id) ? known : [...known, id],
+    running: running.includes(id) ? running : [...running, id],
+    from,
+  }
+}
+
+export function withoutAgent(crew: Crew | null, id: string): Crew | null {
+  return crew?.running.includes(id) ? { ...crew, running: crew.running.filter(one => one !== id) } : crew
+}
+
+// How much a window went up since the agents began; after a reset, all of it.
+export function crewRise(crew: Crew | null, w: UsageWindow): number {
+  const from = crew?.from.find(one => one.kind === w.kind)
+  if (!from) return 0
+  const start = isSameWindow(from, w) ? from.percentUsed : 0
+  return Math.max(0, Math.round((w.percentUsed - start) * 10) / 10)
+}
+
+// What the icon shows: the main conversation, or its agents while it rests.
+export function shownActivity(activity: Activity, crew: Crew | null, now: number): Activity {
+  if (!crew?.running.length || (activity.phase !== 'done' && isActive(activity, now))) return activity
+  return { phase: 'working', since: crew.since }
 }
 
 // ---------- context ----------

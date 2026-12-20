@@ -12,6 +12,7 @@ import {
   barParts,
   cellWidth,
   compactedContext,
+  crewRise,
   effortIcon,
   effortLabel,
   estimateTokens,
@@ -40,12 +41,15 @@ import {
   pickDetail,
   runsOutLabel,
   shortTokens,
+  shownActivity,
   squeezedBar,
   timeLabel,
   toContextUsage,
   toWindows,
   windowName,
+  withAgent,
   withLimit,
+  withoutAgent,
 } from './band'
 import { MESSAGES, resolveLocale } from './i18n'
 import type { Locale, Messages } from './i18n'
@@ -55,6 +59,7 @@ const IDLE: Activity = { phase: 'idle', since: 0 }
 const reading = atom({ plugin: 'cockpit', key: 'reading' } as const, null)
 const activity = atom({ plugin: 'cockpit', key: 'activity' } as const, IDLE)
 const effects = atom({ plugin: 'cockpit', key: 'effects' } as const, [])
+const crew = atom({ plugin: 'cockpit', key: 'crew' } as const, null)
 const live = atom({ plugin: 'cockpit', key: 'live' } as const, null)
 const tick = atom({ plugin: 'cockpit', key: 'tick' } as const, 0)
 
@@ -139,7 +144,8 @@ async function advance($: EngineInterface): Promise<void> {
     if (!isBusy && state.phase !== 'idle') await update($, activity, one => (one.since === state.since ? IDLE : one))
     await update($, tick, n => (n + 1) % 1_000_000)
     // a wake that came meanwhile has something new to play
-    if (!isBusy && !isClimbing && running.length === 0 && seen === wakes) sleep()
+    const hasAgents = Boolean((await read($, crew))?.running.length)
+    if (!isBusy && !hasAgents && !isClimbing && running.length === 0 && seen === wakes) sleep()
   } finally {
     isAdvancing = false
   }
@@ -154,6 +160,44 @@ async function enter($: EngineInterface, phase: Activity['phase']): Promise<void
   const since = await $.clock.now()
   await update($, activity, () => ({ phase, since }))
   if (phase !== 'idle') wake($)
+}
+
+// ---------- agents ----------
+
+async function agentStarted($: EngineInterface, id: string, flags: { isNew: boolean; isAnimated: boolean }): Promise<void> {
+  const now = await $.clock.now()
+  const windows = (await read($, reading))?.windows ?? []
+  await update($, crew, one => withAgent(one, id, { now, windows, isNew: flags.isNew }))
+  if (flags.isAnimated && (await read($, crew))?.running.length) wake($)
+}
+
+// The session rests: no agent is left. What the quota went up by stays one more minute, as any rise does.
+async function dismissCrew($: EngineInterface): Promise<void> {
+  const past = await read($, crew)
+  if (!past) return
+  const now = await $.clock.now()
+  await update($, crew, () => null)
+  await save($, previous => ({
+    ...previous,
+    windows: previous.windows.map(w => {
+      const rise = crewRise(past, w)
+      return rise > 0 ? { ...w, rise, roseAt: now } : w
+    }),
+  }))
+  armRise($)
+}
+
+// After a reload the agents of before may still be at work; in a session at rest there are none.
+async function resumeCrew($: EngineInterface, isAnimated: boolean): Promise<void> {
+  if (!(await read($, crew))) return
+  let isBusy = false
+  try {
+    isBusy = (await $.session.info()).state?.status !== 'idle'
+  } catch {
+    isBusy = false
+  }
+  if (!isBusy) await update($, crew, () => null)
+  else if (isAnimated) wake($)
 }
 
 // ---------- the context count, live ----------
@@ -430,7 +474,21 @@ export const register: Register = (on, options) => {
     if (loaded) await syncAlerts($, null, loaded, now, { hasAlerts: false, isAnimated })
     await armExpiry($, false)
     await armCache($)
+    await resumeCrew($, isAnimated)
     return r
+  })
+
+  // An agent starts, from the Agent tool or a workflow. Its id comes with the answer.
+  on('agent.spawn', async ($, e, next) => {
+    const r = await next(e)
+    if (r.agentId) await agentStarted($, r.agentId, { isNew: true, isAnimated })
+    return r
+  })
+
+  // At rest, the session has no turn and no background agent left.
+  on('session.state', async ($, e, next) => {
+    if (e.status === 'idle') await dismissCrew($)
+    return next(e)
   })
 
   // A turn of the main conversation starts: the icon comes alive, and the count knows where it climbs from.
@@ -441,6 +499,9 @@ export const register: Register = (on, options) => {
         if (tokens > 0) anchor = tokens
       }
       if (isAnimated) await enter($, 'working')
+    } else {
+      // one that had ended its turn can be sent back to work
+      await agentStarted($, e.agentId, { isNew: false, isAnimated })
     }
     return next(e)
   })
@@ -521,7 +582,10 @@ export const register: Register = (on, options) => {
 
   on('turn.complete', async ($, e, next) => {
     const r = await next(e)
-    if (!e.agentId) {
+    if (e.agentId) {
+      const { agentId } = e
+      await update($, crew, one => withoutAgent(one, agentId))
+    } else {
       await settleLive($, isAnimated)
       if (e.reason === 'answer') await save($, previous => ({ ...previous, hasNoQuota: previous.windows.length === 0 }))
       const hasFailed = e.reason === 'error' || e.reason === 'refusal'
@@ -563,6 +627,7 @@ export const register: Register = (on, options) => {
       await update($, effects, () => [])
       await update($, activity, () => IDLE)
       await update($, live, () => null)
+      await update($, crew, () => null)
       await save($, previous => ({ ...previous, context: null, cacheExpiresAt: null }))
       if (e.reason === 'clear' || e.reason === 'resume') await armExpiry($, isAnimated)
     }
@@ -596,7 +661,11 @@ export const register: Register = (on, options) => {
     const t = messagesFor(data)
     const isWorking = state.phase === 'working'
     const isCompacting = state.phase === 'compacting'
-    const hasTip = isTipOn(state, now)
+    const agents = await read($, crew)
+    const shownState = shownActivity(state, agents, now)
+    const agentCount = agents?.running.length ? `×${agents.running.length}` : ''
+    // agents spend the quota, not this conversation's context
+    const hasTip = (id: string) => isTipOn(id === 'context' ? state : shownState, now)
     const hasFailed = state.phase === 'failed' && isActive(state, now)
 
     const change = running.find(one => one.kind === 'model')
@@ -637,10 +706,12 @@ export const register: Register = (on, options) => {
         const base = item(id, windowName(id, t), percent)
         if (!w) return base
         const eta = paceEta(w, now)
+        // while agents work, all they added; otherwise the last step, for a minute
+        const rise = crewRise(agents, w) || (w.roseAt !== undefined && now - w.roseAt < RISE_VISIBLE_MS ? (w.rise ?? 0) : 0)
         const resetAt = w.resetsAt ? timeLabel(Date.parse(w.resetsAt), now, t) : ''
         return {
           ...base,
-          rise: w.rise !== undefined && w.roseAt !== undefined && now - w.roseAt < RISE_VISIBLE_MS ? `↑${localNumber(w.rise, t)}` : '',
+          rise: rise > 0 ? `↑${localNumber(rise, t)}` : '',
           // on pace to run out before the reset: say when, in place of the reset
           warning: eta !== null ? runsOutLabel(eta, now, t) : '',
           warningWord: t.runsOut,
@@ -669,7 +740,7 @@ export const register: Register = (on, options) => {
 
     // 2 cells between groups, 1 inside a group
     const detail = pickDetail(e.props.bodyColumns, d => {
-      const head = 2 + cellWidth(nameParts.map(p => p.text).join('')) + (effort ? 4 + cellWidth(effort) : 0)
+      const head = 2 + cellWidth(nameParts.map(p => p.text).join('')) + (agentCount ? 1 + cellWidth(agentCount) : 0) + (effort ? 4 + cellWidth(effort) : 0)
       const pending = isPending ? 2 + cellWidth(t.quotaPending) : 0
       const tail = cache ? 2 + cellWidth(cache) : 0
       return items.reduce((n, one) => {
@@ -684,7 +755,7 @@ export const register: Register = (on, options) => {
         <Box gap="md">
           <Box gap="xs">
             <Text color={hasFailed ? 'error' : 'claude'} bold>
-              {icon(state, now)}
+              {icon(shownState, now)}
             </Text>
             <Box>
               {nameParts.map((part, i) => (
@@ -693,6 +764,7 @@ export const register: Register = (on, options) => {
                 </Text>
               ))}
             </Box>
+            {agentCount ? <Text color="claude">{agentCount}</Text> : null}
           </Box>
           {effort ? (
             <Text color="suggestion">
@@ -708,7 +780,7 @@ export const register: Register = (on, options) => {
               {/* the bar is one block: the outer Box's gap would put a space between the filled and empty parts */}
               {detail.bars ? (
                 <Box>
-                  {barParts(one.bar, hasTip).map(part =>
+                  {barParts(one.bar, hasTip(one.id)).map(part =>
                     part.tone === 'empty' ? (
                       <Text key={part.tone} dimColor>
                         {part.text}

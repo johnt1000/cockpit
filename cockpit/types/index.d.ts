@@ -30,6 +30,16 @@ export type Reading = {
 // what the main conversation is doing, and since when; it drives the icon
 export type Activity = { phase: 'idle' | 'working' | 'compacting' | 'done' | 'failed'; since: number }
 
+// work handed to agents (the Agent tool, a workflow), from the first one started until the session rests
+export type Crew = {
+  since: number
+  // every agent started, and the ones in a turn now
+  known: string[]
+  running: string[]
+  // the quota when it began, to tell how much it went up meanwhile
+  from: UsageWindow[]
+}
+
 // a short animation; every frame is worked out from startedAt, so a late or lost tick does no harm
 export type Effect =
   // the model name turning into another one
@@ -47,6 +57,7 @@ declare module 'claude-code' {
       reading: Reading | null
       activity: Activity
       effects: Effect[]
+      crew: Crew | null
       // context tokens on screen while they climb ahead of the last measurement
       live: number | null
       // bumped to redraw the band

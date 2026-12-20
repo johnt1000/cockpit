@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { MESSAGES, resolveLocale } from './i18n'
-import { alertLevel, bar, barParts, cellWidth, estimateTokens, icon, isTipOn, loadedContext, morphFrame, paceEta, runsOutLabel, timeLabel } from './band'
+import { alertLevel, bar, barParts, cellWidth, crewRise, estimateTokens, icon, isTipOn, loadedContext, morphFrame, paceEta, runsOutLabel, timeLabel } from './band'
 
 const BAND = { plugin: 'cockpit', component: 'AbovePrompt', props: { hasSurvey: false } as never } as const
 const CONFIG_ROWS: never = [
@@ -799,3 +799,78 @@ for (const [language, effort, context, used] of EXPECTED) {
     await ui.unmount()
   })
 }
+
+for (const animations of [true, false]) {
+  test(`agents at work show on the band while the conversation rests${animations ? '' : ', still when animations are off'}`, { options: { animations } }, async ($, on) => {
+    const clock = mock.clock(on)
+    const ids = ['a1', 'a2']
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    on('config.list', () => ({ value: CONFIG_ROWS }))
+    on('env.get', () => ({ value: undefined }))
+    on('session.usage', () => ({
+      value: { startedAt: 0, context: { tokens: 80_000, window: 400_000, percent: 20 }, rateLimits: [{ kind: 'five_hour', percentUsed: 20 }] },
+    }))
+    on('session.measure', (_, e) => ({ changed: e.changed ?? [] }))
+    on('session.state', (_, e) => ({ status: e.status }))
+    on('agent.spawn', () => ({ model: 'claude-haiku-5-5', agentId: ids.shift() }) as never)
+    on('turn.start', (_, e) => ({ turnId: e.turnId }) as never)
+    on('turn.complete', () => ({ text: '' }) as never)
+    const quota = (percentUsed: number) =>
+      $.session.measure({ changed: ['rateLimits'], context: { tokens: 80_000, window: 400_000, percent: 20 }, rateLimits: [{ kind: 'five_hour', percentUsed }] } as never)
+    const ends = (agentId: string) => $.turn.complete({ turnId: agentId, agentId, reason: 'answer', answer: '', isAborted: false, durationMs: 1 } as never)
+
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    const text = async (pattern: RegExp) => (await ui.find({ type: 'Text', text: pattern }))?.text
+    const icons = async () => {
+      const seen = new Set<string | undefined>()
+      for (let i = 0; i < 6; i++) {
+        seen.add(await text(/^[·✢✶✻✽]$/))
+        await clock.advance(120)
+      }
+      return seen.size
+    }
+
+    // an agent nobody started: a fork of the engine's own
+    await $.turn.start({ turnId: 'fork', agentId: 'fork', text: '' } as never)
+    expect(await text(/×/)).toBe(undefined)
+
+    for (const prompt of ['one', 'two']) await $.agent.spawn({ prompt, description: prompt, subagentType: 'general-purpose' } as never)
+    expect(await text(/×/)).toBe('×2')
+    expect((await icons()) > 1).toBe(animations)
+
+    // it adds up, and outlives the minute
+    await quota(21)
+    await clock.advance(50_000)
+    await quota(23)
+    await clock.advance(90_000)
+    expect(await text(/↑/)).toBe('↑3')
+
+    await ends('a1')
+    expect(await text(/×/)).toBe('×1')
+    await ends('a2')
+    expect(await text(/×/)).toBe(undefined)
+    await clock.advance(1_000)
+    expect(await icons()).toBe(1)
+    // between two steps of the work: the sum holds, and an agent can go back to it
+    expect(await text(/↑/)).toBe('↑3')
+    await $.turn.start({ turnId: 'again', agentId: 'a1', text: '' } as never)
+    expect(await text(/×/)).toBe('×1')
+
+    // an agent whose end was never heard leaves with the session's rest
+    await $.session.state({ status: 'idle' })
+    expect(await text(/×/)).toBe(undefined)
+    expect(await text(/↑/)).toBe('↑3')
+    await clock.advance(61_000)
+    expect(await text(/↑/)).toBe(undefined)
+    await ui.unmount()
+  })
+}
+
+test('what the quota went up by while agents work starts over with a new window', () => {
+  const crew = { since: 0, known: ['a'], running: ['a'], from: [{ kind: 'five_hour', percentUsed: 90, resetsAt: '2026-12-17T20:00:00Z' }] }
+  expect(crewRise(crew, { kind: 'five_hour', percentUsed: 92.5, resetsAt: '2026-12-17T20:00:00Z' })).toBe(2.5)
+  expect(crewRise(crew, { kind: 'five_hour', percentUsed: 4, resetsAt: '2026-12-18T01:00:00Z' })).toBe(4)
+  expect(crewRise(crew, { kind: 'seven_day', percentUsed: 4 })).toBe(0)
+  expect(crewRise(null, { kind: 'five_hour', percentUsed: 4 })).toBe(0)
+})
