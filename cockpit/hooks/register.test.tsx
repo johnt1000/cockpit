@@ -138,7 +138,8 @@ test('a narrow band drops token counts, then reset times, then bars', async ($, 
       rateLimits: [{ kind: 'five_hour', percentUsed: 10, resetsAt: '2026-12-17T23:30:00-03:00' }],
     },
   }))
-  on('clock.now', () => ({ value: Date.parse('2026-12-17T20:00:00-03:00') }))
+  // a minute before the reset, so it reads as a time of day (not a weekday) in any time zone
+  on('clock.now', () => ({ value: Date.parse('2026-12-17T23:29:00-03:00') }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   // full: "◆ Opus 5.5  ◕ High" 18, "  5h ▰▱▱▱▱ 10% ↺ 23:30" 22, "  Ctx ▰▰▱▱▱ 40% 159k/400k" 25
