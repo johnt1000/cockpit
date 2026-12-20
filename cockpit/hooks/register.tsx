@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Activity, ContextUsage, Detail, Effect, Job, Lens, Reading, SharedQuota, UsageWindow, Work } from '../types'
+import type { Activity, ContextUsage, Detail, Effect, Job, Lens, Reading, SharedQuota, Spend, UsageWindow, Work } from '../types'
 import {
   CACHE_COUNTDOWN_MS,
   CELLS,
@@ -24,6 +24,7 @@ import {
   isBlinkOn,
   isCut,
   isExpired,
+  fullerModel,
   isPlanRule,
   isRunning,
   isSameAccount,
@@ -56,8 +57,10 @@ import {
 } from './band'
 import { MESSAGES, resolveLocale } from './i18n'
 import type { Locale, Messages } from './i18n'
-import { lensOf, lensRows } from './lens'
+import { imageExcess, lensOf, lensRows, rowGaps } from './lens'
 import type { Span } from './lens'
+import { SPEND_PREFIX, isSpendWindow, readSpent, spendRows, sumSpent, toSpent, windowStart, withSpent } from './spend'
+import type { Spent } from './spend'
 import { NONE, agentsOf, clean, crewRise, doingOf, ended, forgiven, noticeEnd, rejoined, rested, settled, shownActivity, started, workRows } from './work'
 import type { Pulse } from './work'
 
@@ -334,9 +337,19 @@ async function closeDetail($: EngineInterface, kind?: Detail['kind']): Promise<v
   if (open) await update($, detail, () => null)
 }
 
+// Goes over the conversation for the length of its images, and keeps nothing else.
+async function measureImages($: EngineInterface): Promise<Map<string, number>> {
+  try {
+    const messages = await $.session.messages({ as: 'api' })
+    return imageExcess(Array.isArray(messages) ? messages : [])
+  } catch {
+    return new Map()
+  }
+}
+
 async function measureLens($: EngineInterface): Promise<Lens | null> {
   try {
-    const open = lensOf((await $.session.usage({ breakdown: 'summary' })).context.breakdown)
+    const open = lensOf((await $.session.usage({ breakdown: 'summary' })).context.breakdown, await measureImages($))
     const data = await read($, reading)
     return open && data?.context && compactions === 0 ? { ...open, compactAt: data.compactAt ?? null } : null
   } catch {
@@ -344,28 +357,120 @@ async function measureLens($: EngineInterface): Promise<Lens | null> {
   }
 }
 
-// Opens the rows of one kind in place of the other's, or closes them. With no measurement the context stays closed.
+async function measureDetail($: EngineInterface, kind: Detail['kind']): Promise<Detail | null> {
+  if (kind === 'work') return { kind }
+  if (kind === 'context') {
+    const lens = await measureLens($)
+    return lens && { kind, lens }
+  }
+  const spend = await measureSpend($)
+  return spend && { kind, spend }
+}
+
+// Opens the rows of one item in place of another's, or closes them. What cannot be measured stays closed.
 async function toggleDetail($: EngineInterface, kind: Detail['kind']): Promise<void> {
   if ((await read($, detail))?.kind === kind) return closeDetail($)
   detailTurn += 1
   const turn = detailTurn
-  const lens = kind === 'context' ? await measureLens($) : null
-  if (turn !== detailTurn || (kind === 'context' && !lens)) return
+  const next = await measureDetail($, kind)
+  if (turn !== detailTurn || !next) return
   detailTimer?.cancel()
   detailTimer = null
-  await update($, detail, (): Detail => (lens ? { kind: 'context', lens } : { kind: 'work' }))
-  if (lens) return
-  // its times move by themselves, with the animations off too
-  detailTimer = $.clock.every(1_000, () => {
-    void update($, tick, n => (n + 1) % 1_000_000)
+  await update($, detail, () => next)
+  // the times of the agents move by themselves, with the animations off too; other sessions write when they please
+  if (kind === 'work') {
+    detailTimer = $.clock.every(1_000, () => {
+      void update($, tick, n => (n + 1) % 1_000_000)
+    })
+  } else if (kind === 'spend') {
+    detailTimer = $.clock.every(SPEND_MS, () => {
+      void refreshDetail($)
+    })
+  }
+}
+
+async function refreshDetail($: EngineInterface): Promise<void> {
+  const kind = (await read($, detail))?.kind
+  if (!kind || kind === 'work') return
+  const turn = detailTurn
+  const next = await measureDetail($, kind)
+  if (next && turn === detailTurn) await update($, detail, () => next)
+}
+
+// ---------- what each model used ----------
+// Every session writes to a key of its own, so two of them never add to the same value.
+
+const SPEND_MS = 10_000
+const SPEND_TRIES = 3
+let unsaved: Spent[] = []
+let spendTimer: Timer | null = null
+
+async function recordSpent($: EngineInterface, usage: Parameters<typeof toSpent>[0], model: string): Promise<void> {
+  const now = await $.clock.now()
+  const one = toSpent(usage, model, now)
+  if (!one) return
+  unsaved = withSpent(unsaved, [one], now)
+  spendTimer ??= $.clock.after(SPEND_MS, () => {
+    void saveSpent($)
   })
 }
 
-async function refreshLens($: EngineInterface): Promise<void> {
-  if ((await read($, detail))?.kind !== 'context') return
-  const turn = detailTurn
-  const lens = await measureLens($)
-  if (lens && turn === detailTurn) await update($, detail, (): Detail => ({ kind: 'context', lens }))
+// Adds what is not written yet. Where another process has the same session open, it starts over from what that one wrote.
+async function saveSpent($: EngineInterface): Promise<void> {
+  spendTimer?.cancel()
+  spendTimer = null
+  const more = unsaved
+  if (more.length === 0) return
+  unsaved = []
+  const now = await $.clock.now()
+  try {
+    const key = `${SPEND_PREFIX}${await $.session.id()}`
+    for (let i = 0; i < SPEND_TRIES; i += 1) {
+      const held = await $.store.get(key, { isVersioned: true })
+      const { isSet } = await $.store.set(key, withSpent(readSpent(held.value), more, now), { ifVersion: held.version })
+      if (isSet) return
+    }
+  } catch {
+    // it goes with the next ones
+  }
+  unsaved = withSpent(more, unsaved, now)
+}
+
+async function measureSpend($: EngineInterface): Promise<Spend | null> {
+  const data = await read($, reading)
+  const windows = data?.windows.filter(w => isSpendWindow(w.kind)) ?? []
+  if (!data || windows.length === 0) return null
+  await saveSpent($)
+  try {
+    const now = await $.clock.now()
+    const starts = windows.map(w => windowStart(w, now))
+    const names = (await $.store.keys()).filter(one => one.startsWith(SPEND_PREFIX))
+    const all = (await Promise.all(names.map(async one => readSpent(await $.store.get(one))))).flat()
+    const since = await $.store.get('spendSince')
+    const t = messagesFor(data)
+    return {
+      windows: windows.map(w => w.kind),
+      from: Math.max(Math.min(...starts), typeof since === 'number' ? since : 0),
+      models: sumSpent(all, starts, id => modelName(id, t)),
+    }
+  } catch {
+    return null
+  }
+}
+
+// Remembers when the writing began, and drops the sessions no window reaches any more.
+async function tidySpent($: EngineInterface): Promise<void> {
+  try {
+    const now = await $.clock.now()
+    await $.store.set('spendSince', now, { ifVersion: 0 })
+    for (const one of (await $.store.keys()).filter(name => name.startsWith(SPEND_PREFIX))) {
+      if (withSpent(readSpent(await $.store.get(one)), [], now).length > 0) continue
+      const { value, version } = await $.store.get(one, { isVersioned: true })
+      if (withSpent(readSpent(value), [], now).length === 0) await $.store.delete(one, { ifVersion: version })
+    }
+  } catch {
+    // another session will
+  }
 }
 
 // ---------- changes worth showing ----------
@@ -647,7 +752,7 @@ export const register: Register = (on, options) => {
     }
     await save($, previous => ({
       windows: windows.length ? windows : previous.windows,
-      model: isPlanRule(model) ? (previous.model ?? model) : (model ?? previous.model),
+      model: isPlanRule(model) ? (previous.model ?? model) : fullerModel(model, previous.model),
       effort: effort ?? previous.effort ?? null,
       context: context ?? (previous.context?.isEstimate ? previous.context : null),
       contextLimit: previous.contextLimit ?? null,
@@ -662,6 +767,7 @@ export const register: Register = (on, options) => {
     await armCache($)
     await resumeWork($, isAnimated)
     await followOthers($, isAnimated)
+    await tidySpent($)
     try {
       if (e.isInteractive) {
         shareTimer?.cancel()
@@ -784,6 +890,7 @@ export const register: Register = (on, options) => {
       pulse.set(agentId, { ...past, doing: null, since: await $.clock.now() })
       const r = yield* next(e)
       try {
+        await recordSpent($, r.usage, e.model)
         const out = past.out + (r.usage?.output_tokens ?? 0)
         const tokens = r.usage ? r.usage.input_tokens + r.usage.cache_read_input_tokens + r.usage.cache_creation_input_tokens + out : past.tokens
         // one stopped meanwhile has no turn left
@@ -809,6 +916,7 @@ export const register: Register = (on, options) => {
         streamed = 0
         isMeasured = true
         if (isCut(anchor, before)) await correctContext($, anchor)
+        await recordSpent($, u, e.model)
       }
       yield chunk
     }
@@ -840,7 +948,7 @@ export const register: Register = (on, options) => {
     }
     if (e.changed?.includes('promptCache')) await armCache($)
     if (e.rateLimits.length) await shareQuota($, now)
-    await refreshLens($)
+    await refreshDetail($)
     return r
   })
 
@@ -914,6 +1022,7 @@ export const register: Register = (on, options) => {
   on('session.end', async ($, e, next) => {
     sleep()
     stopWaits()
+    await saveSpent($)
     await closeDetail($)
     forgetLive()
     compactions = 0
@@ -963,6 +1072,11 @@ export const register: Register = (on, options) => {
   on('ui.key', { component: 'Prompt', key: 'ctrl+x j' }, async ($, e, next) => {
     if (await read($, isOff)) return next(e)
     void toggleDetail($, 'work')
+    return {}
+  })
+  on('ui.key', { component: 'Prompt', key: 'ctrl+x u' }, async ($, e, next) => {
+    if (await read($, isOff)) return next(e)
+    void toggleDetail($, 'spend')
     return {}
   })
 
@@ -1084,12 +1198,14 @@ export const register: Register = (on, options) => {
     })
 
     const cache = cacheText(shape.tokens)
+    // the rows an item opens; both quota windows open the same ones
+    const opens = (id: string): Detail['kind'] | null => (!isClickable ? null : id === 'context' ? 'context' : isSpendWindow(id) ? 'spend' : null)
 
     // An item as runs of text with a space between them. A Button lays out only text inline, so the bar stays a run of its own.
     const pieces = (one: (typeof items)[number]) =>
       [
         [
-          <Text key="label" color={one.color} inverse={one.isBlinking} underline={one.id === 'context' && open?.kind === 'context'} hover={one.id === 'context' && isClickable ? { underline: true } : undefined}>
+          <Text key="label" color={one.color} inverse={one.isBlinking} underline={open !== null && open.kind === opens(one.id)} hover={opens(one.id) ? { underline: true } : undefined}>
             {one.label}
           </Text>,
         ],
@@ -1134,7 +1250,9 @@ export const register: Register = (on, options) => {
     const maxRows = e.props.maxRows ?? 24
     const room = Math.min(DETAIL_ROWS, maxRows - 1)
     const columns = e.props.bodyColumns ?? 80
-    const rows: Span[][] = !open ? [] : open.kind === 'work' ? workRows(jobs, pulse, t, now, columns, room) : context ? lensRows(open.lens, t, columns, room) : []
+    const rows: Span[][] = !open ? [] : open.kind === 'work' ? workRows(jobs, pulse, t, now, columns, room) : open.kind === 'spend' ? spendRows(open.spend, t, now, columns, room) : context ? lensRows(open.lens, t, columns, room) : []
+
+    const gaps = rowGaps(rows.length, open?.kind ?? 'work', maxRows - 2 - rows.length)
 
     return (
       <Box flexDirection="column" marginTop={rows.length > 0 && rows.length + 2 > maxRows ? 0 : 1}>
@@ -1166,10 +1284,11 @@ export const register: Register = (on, options) => {
             </Text>
           ) : null}
           {isPending ? <Text dimColor>{t.quotaPending}</Text> : null}
-          {items.map(one =>
-            one.id === 'context' && isClickable ? (
-              <Box key="context-hover">
-                <Button key="context" plain hover={CALM} onPress={() => toggleDetail($, 'context')}>
+          {items.map(one => {
+            const kind = opens(one.id)
+            return kind ? (
+              <Box key={`${one.id}-hover`}>
+                <Button key={one.id} plain hover={CALM} onPress={() => toggleDetail($, kind)}>
                   {pieces(one).flatMap((piece, i) => (i === 0 ? piece : [<Text key={`space-${i}`} dimColor>{' '}</Text>, ...piece]))}
                 </Button>
               </Box>
@@ -1177,19 +1296,19 @@ export const register: Register = (on, options) => {
               <Box key={one.id} gap="xs">
                 {pieces(one).map((piece, i) => (piece.length === 1 ? piece[0] : <Box key={`piece-${i}`}>{piece}</Box>))}
               </Box>
-            ),
-          )}
+            )
+          })}
           {cache ? isCounting ? <Text color="warning">{cache}</Text> : <Text dimColor>{cache}</Text> : null}
         </Box>
         {rows.map((row, i) => (
-          <Box key={`row-${i}`}>
+          <Box key={`row-${i}`} marginTop={gaps[i] ?? 0}>
             {row.map((one, k) =>
               one.isDim ? (
                 <Text key={`part-${k}`} dimColor>
                   {one.text}
                 </Text>
               ) : (
-                <Text key={`part-${k}`} color={one.color} bold={one.isBold}>
+                <Text key={`part-${k}`} color={one.color ?? 'text'} bold={one.isBold}>
                   {one.text}
                 </Text>
               ),

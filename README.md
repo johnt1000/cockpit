@@ -39,12 +39,13 @@ When the terminal is narrow, the band drops the token counts first, then the res
 
 ## Seeing more
 
-Two items open into rows under the band. Click one, or press its shortcut at the prompt, even in the middle of a sentence; do it again to close. The rows stay open until you close them, and keep up with what happens. Your draft stays as it is.
+These items open into rows under the band. Click one, or press its shortcut at the prompt, even in the middle of a sentence; do it again to close. The rows stay open until you close them, and keep up with what happens. Your draft stays as it is.
 
 | Click | Shortcut | Shows |
 | --- | --- | --- |
 | `×2` | `ctrl+x`, then `j` | What is at work |
 | `Ctx` | `ctrl+x`, then `l` | What fills the context |
+| `5h` or `7d` | `ctrl+x`, then `u` | What each model used |
 
 There are up to seven rows, fewer in a short terminal. The shortcuts need Claude Code 2.1.337 or later, and do nothing if you have bound them to something else. Clicking works where Claude Code handles the mouse, which is its full-screen mode; it does not in the classic one, and tmux uses that by default.
 
@@ -52,6 +53,7 @@ There are up to seven rows, fewer in a short terminal. The shortcuts need Claude
 
 ```
 ✻ Opus 5.5 ×4 ✗1  ◑ Medium  5h ▰▱▱▱▱ 23% ↑3 ↺ 04:30  7d ▰▰▱▱▱ 40% ↺ Thu 21:00  Ctx ▰▰▱▱▱ 40% 159.4k/400k
+
   ✗ check:api         failed 14:32
   ● review:types      Bash Run unit tests · 6m     9m    84k
   ● review:tests      thinking                     9m    77k
@@ -71,7 +73,9 @@ The tokens are those of the agent's last request plus all it wrote. They compare
 
 ```
 ✻ Opus 5.5  ◑ Medium  5h ▰▱▱▱▱ 23% ↺ 04:30  7d ▰▰▱▱▱ 40% ↺ Thu 21:00  Ctx ▰▰▰▱▱ 62% 248.0k/400k
+
   ░░░▒▒▓▓▓▓▓███████████████·········┆·····  ↓~92k
+
   █ tools        ~150k  Read ~96k · Bash ~31k · Grep ~12k
   ▓ messages      ~46k
   ▒ attachments   ~20k
@@ -84,7 +88,26 @@ The tokens are those of the agent's last request plus all it wrote. They compare
 - **fixed**: there before the conversation starts: system prompt, tools, skills, memory files. A compaction does not shrink it. The names are the ones `/context` uses.
 - `┆`: where automatic compaction runs, and `↓` how many tokens are left before it.
 
-The figures are Claude Code's own estimates.
+The total is measured. The parts are Claude Code's own estimates, scaled so that together they make the total, with images counted at about 1.5k tokens each: Claude Code estimates them by the size of the file, which can be a hundred times more.
+
+### What each model used
+
+```
+✻ Opus 5.5  ◑ Medium  5h ▰▰▱▱▱ 37% ↺ 04:30  7d ▰▰▱▱▱ 42% ↺ Thu 21:00  Ctx ▰▱▱▱▱ 13% 50.6k/400k
+
+  since Sun 11:09, on this machine
+
+               5h                  7d
+  Opus 5.5     ▰▰▰▰▰▰▰▱▱▱  310k    ▰▰▰▰▰▰▱▱▱▱  4.2M
+  Fable 5.2    ▱▱▱▱▱▱▱▱▱▱     0    ▰▰▰▱▱▱▱▱▱▱    2M
+  Haiku 5.5    ▰▰▰▱▱▱▱▱▱▱  134k    ▰▱▱▱▱▱▱▱▱▱  900k
+```
+
+The quota comes as one figure for the whole account, with no word on which model spent it. So every session writes down the tokens of its own requests, agents included, and the rows add up all the sessions of this machine, open or closed.
+
+- The figures are what each model read for the first time or wrote, and the bar is its share of the window. What it reads again from the prompt cache is left out: there is far more of it, and it weighs much less.
+- These are tokens, not a share of the quota: models weigh differently on it, and Claude Code does not say how much.
+- Not counted: other machines, the Claude apps, sessions without this mod, and whatever came before it was installed or updated to 0.7.0. The first row says since when it counts.
 
 ## Install
 
@@ -118,9 +141,10 @@ While the model is responding, the next cell of each bar blinks in the icon's co
 - Reads the model, effort and language settings, the quota, context and prompt cache figures of the session, and the `LC_ALL`, `LC_MESSAGES`, `LANG` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` environment variables.
 - Counts the characters of the reply as it streams, to estimate tokens. It does not keep, change or send the text.
 - Follows the work in the background: the name and tokens of each agent, the tools it asks for and what they are about (a description, a file name, a search), and the background shells and monitors. It never shows a command or a prompt, except the first word of a shell with no description.
+- Goes over the conversation while the context rows are open, for the size of its images alone. It keeps nothing of it.
 - Hears when you send a message and when one is queued, to clear `✗` and to know that a background task is over. It keeps nothing of the text.
-- Takes two shortcuts at the prompt, `ctrl+x j` and `ctrl+x l`. It does not see your other keys or your draft.
-- Keeps two things on your machine, in the storage Claude Code gives each plugin: whether the band is off, and the last quota reading (percentages and reset times), so that open sessions can share it.
+- Takes three shortcuts at the prompt, `ctrl+x j`, `ctrl+x l` and `ctrl+x u`. It does not see your other keys or your draft.
+- Keeps three things on your machine, in the storage Claude Code gives each plugin: whether the band is off; the last quota reading (percentages and reset times), so that open sessions can share it; and the tokens each session used, by model and ten minutes, for a week.
 - Makes no network requests, runs no commands, and touches none of your files.
 - Does not approve, block or change tool calls.
 

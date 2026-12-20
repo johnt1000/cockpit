@@ -36,6 +36,15 @@ export function fit(spans: readonly Span[], columns: number): Span[] {
   return kept
 }
 
+// Empty rows above each row, as far as there is room to spare: one under the band, then one under the headline,
+// where a bar or a title is followed by a table.
+export function rowGaps(rows: number, kind: 'work' | 'context' | 'spend', spare: number): number[] {
+  const gaps = Array.from({ length: rows }, () => 0)
+  if (rows > 0 && spare > 0) gaps[0] = 1
+  if (rows > 1 && spare > 1 && kind !== 'work') gaps[1] = 1
+  return gaps
+}
+
 // In the order they stand on the bar. The shading tells them apart without the color.
 const PARTS: readonly { id: LensPart; glyph: string; color: NonNullable<Span['color']> }[] = [
   { id: 'fixed', glyph: '░', color: 'inactive' },
@@ -49,9 +58,32 @@ export function toolName(name: string): string {
   return fit([{ text: name.replace(/^mcp__.+?__/, '') }], NAME_CELLS).map(one => one.text).join('')
 }
 
-// Claude Code also counts as attachments what the fixed part already holds (the system prompt, the list of skills).
-// So tools and messages are taken as they come, and attachments are what is left of the conversation.
-export function lensOf(b: SessionContextBreakdown | undefined): Lens | null {
+// Claude Code estimates an image by the length of its data, a hundred times what it takes: that much is set apart here,
+// for the person's messages (under "") and for the results of each tool.
+const IMAGE_TOKENS = 1_500
+type Block = { type: string; [field: string]: unknown }
+export function imageExcess(messages: readonly { content: readonly Block[] }[]): Map<string, number> {
+  const excess = new Map<string, number>()
+  const names = new Map<unknown, string>()
+  const weigh = (blocks: unknown, from: string) => {
+    if (!Array.isArray(blocks)) return
+    for (const one of blocks as Block[]) {
+      const data = one.type === 'image' ? (one.source as { data?: unknown } | undefined)?.data : undefined
+      if (typeof data === 'string') excess.set(from, (excess.get(from) ?? 0) + Math.max(0, data.length / 4 - IMAGE_TOKENS))
+      if (one.type === 'tool_use') names.set(one.id, String(one.name))
+      if (one.type === 'tool_result') weigh(one.content, names.get(one.tool_use_id) ?? '')
+    }
+  }
+  for (const { content } of messages) weigh(content, '')
+  return excess
+}
+
+// listed among the attachments, and already in the fixed part
+const IN_FIXED = new Set(['prompt_snapshot', 'skill_listing', 'agent_listing_delta', 'mcp_instructions_delta', 'instructions'])
+
+// The total is measured and the parts are estimated, most often below what they take: each one is scaled by the same factor,
+// so that together they make the conversation.
+export function lensOf(b: SessionContextBreakdown | undefined, excess: ReadonlyMap<string, number> = new Map()): Lens | null {
   const fixed = fixedTokens(b)
   if (!b || fixed === null || b.rawMaxTokens <= 0) return null
   const conversation = b.totalTokens - fixed
@@ -65,19 +97,24 @@ export function lensOf(b: SessionContextBreakdown | undefined): Lens | null {
   const base = { window: b.rawMaxTokens, compactAt: b.autoCompactThreshold ?? null }
   const inside = b.messageBreakdown
   if (!inside) return { ...base, parts: { fixed, attachments: 0, messages: conversation, tools: 0 }, tops: { tools: [], fixed: heaviest } }
+  const over = (name: string) => excess.get(name) ?? 0
+  const calls = inside.toolCallsByType.map(one => ({ name: one.name, tokens: Math.max(0, one.callTokens + one.resultTokens - over(one.name)) }))
+  const inTools = [...excess].reduce((n, [name, tokens]) => (name === '' ? n : n + tokens), 0)
   const counted = {
-    tools: inside.toolCallTokens + inside.toolResultTokens,
-    messages: inside.userMessageTokens + inside.assistantMessageTokens,
+    tools: Math.max(0, inside.toolCallTokens + inside.toolResultTokens - inTools),
+    messages: Math.max(0, inside.userMessageTokens - over('')) + inside.assistantMessageTokens,
+    attachments: Math.max(0, inside.attachmentTokens - inside.attachmentsByType.reduce((n, one) => (IN_FIXED.has(one.name) ? n + one.tokens : n), 0)),
   }
-  const sum = counted.tools + counted.messages
-  const scale = (n: number) => Math.round(sum > conversation ? (n * conversation) / sum : n)
+  const sum = counted.tools + counted.messages + counted.attachments
+  const scale = (n: number) => (sum > 0 ? Math.round((n * conversation) / sum) : 0)
   const tools = scale(counted.tools)
-  const messages = Math.min(conversation - tools, scale(counted.messages))
-  const named: Named[] = inside.toolCallsByType
+  const attachments = Math.min(conversation - tools, scale(counted.attachments))
+  const named: Named[] = calls
+    .sort((x, y) => y.tokens - x.tokens)
     .slice(0, TOPS.tools)
-    .map(one => ({ name: toolName(one.name), tokens: scale(one.callTokens + one.resultTokens) }))
+    .map(one => ({ name: toolName(one.name), tokens: scale(one.tokens) }))
     .filter(one => one.tokens > 0)
-  return { ...base, parts: { fixed, attachments: conversation - tools - messages, messages, tools }, tops: { tools: named, fixed: heaviest } }
+  return { ...base, parts: { fixed, attachments, messages: conversation - tools - attachments, tools }, tops: { tools: named, fixed: heaviest } }
 }
 
 // Cells of each part, the free room last. Whatever holds tokens gets one; the largest remainders take what is left.

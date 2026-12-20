@@ -17,8 +17,9 @@ const PACE = { hours: { minElapsed: 0.1, margin: 0.05 }, week: { minElapsed: 1 /
 // ---------- names and labels ----------
 
 // "claude-opus-5-5" becomes "Opus 5.5"; an alias ("opus") becomes "Opus"; anything else stays as is.
-export function modelName(id: string | null, t: Messages): string {
-  if (!id) return t.defaultModel
+export const modelName = (id: string | null, t: Messages): string => (id ? modelTitle(id) : t.defaultModel)
+
+function modelTitle(id: string): string {
   const clean = id.replace(/\[.*\]$/, '')
   const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2})(?!\d))?/.exec(clean)
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -30,6 +31,13 @@ export function modelName(id: string | null, t: Messages): string {
 // "Opus" (an alias) and "Opus 5.5" (what it resolves to) are the same model: no animation between them.
 export function isSameModel(a: string, b: string): boolean {
   return a.startsWith(b) || b.startsWith(a)
+}
+
+// The settings may hold an alias ("opus") of the model a request already named in full: the fuller of the two stays.
+export function fullerModel(configured: string | null, known: string | null): string | null {
+  if (!configured || !known) return configured ?? known
+  const [a, b] = [modelTitle(configured), modelTitle(known)]
+  return b.startsWith(a) ? known : configured
 }
 
 // "opusplan" is a rule (Opus in plan mode, Sonnet otherwise), not a model: the next request says which one it is.

@@ -1,9 +1,11 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { MESSAGES, resolveLocale } from './i18n'
-import { alertLevel, bar, barParts, cellWidth, coldCache, contextCount, estimateTokens, icon, isSameAccount, isTipOn, loadedContext, morphFrame, paceEta, readShared, runsOutLabel, timeLabel, topLevel } from './band'
-import { lensCells, lensOf, lensRows, spanWidth, toolName } from './lens'
+import { alertLevel, bar, barParts, cellWidth, coldCache, contextCount, estimateTokens, fullerModel, icon, isSameAccount, isTipOn, loadedContext, morphFrame, paceEta, readShared, runsOutLabel, timeLabel, topLevel } from './band'
+import { imageExcess, lensCells, lensOf, lensRows, rowGaps, spanWidth, toolName } from './lens'
 import type { Span } from './lens'
+import { readSpent, spendRows, sumSpent, toSpent, windowStart, withSpent } from './spend'
+import type { Spent } from './spend'
 import { NONE, age, clean, crewRise, doingOf, ended, forgiven, noticeEnd, rejoined, settled, started, workRows } from './work'
 import type { Pulse } from './work'
 import type { Job, Work } from '../types'
@@ -968,32 +970,49 @@ const breakdown = (inside?: { tools: number; messages: number; attachments: numb
       toolResultTokens: inside.tools,
       userMessageTokens: 0,
       assistantMessageTokens: inside.messages,
-      attachmentTokens: inside.attachments,
+      // the last of them belongs to the fixed part
+      attachmentTokens: inside.attachments + 70_000,
       redirectedContextTokens: 0,
       unattributedTokens: 0,
       toolCallsByType: [
         { name: 'mcp__claude_ai_Gmail__search_threads', callTokens: 0, resultTokens: inside.tools * 0.6 },
         { name: 'Bash', callTokens: 0, resultTokens: inside.tools * 0.4 },
       ],
-      attachmentsByType: [],
+      attachmentsByType: [{ name: 'invoked_skills', tokens: inside.attachments }, { name: 'prompt_snapshot', tokens: 70_000 }],
     },
   }) as never
 
-const FULL = breakdown({ tools: 150_000, messages: 46_000, attachments: 90_000 })
+const FULL = breakdown({ tools: 150_000, messages: 46_000, attachments: 20_000 })
 const plain = (rows: Span[][]) => rows.map(row => row.map(one => one.text).join('').trimEnd())
 
 test('the lens tells apart what fills the context, and its parts add up to the total', () => {
-  // attachments come with parts counted elsewhere: only what is left of the conversation is theirs
   const lens = lensOf(FULL)
   expect(lens?.parts).toEqual({ fixed: 32_000, attachments: 20_000, messages: 46_000, tools: 150_000 })
   expect(lens?.tops.tools).toEqual([{ name: 'search_threads', tokens: 90_000 }, { name: 'Bash', tokens: 60_000 }])
   expect(lens?.tops.fixed).toEqual([{ name: 'System tools', tokens: 14_000 }, { name: 'Memory files', tokens: 9_500 }])
-  // counted above the total: scaled down to it
+  // counted above or below the total: every part is scaled to it
+  expect(lensOf(breakdown({ tools: 75_000, messages: 23_000, attachments: 10_000 }))?.parts).toEqual(lens?.parts)
   const over = lensOf(breakdown({ tools: 300_000, messages: 132_000, attachments: 0 }))
   expect(over?.parts).toEqual({ fixed: 32_000, attachments: 0, messages: 66_000, tools: 150_000 })
   expect(lensOf(breakdown())?.parts).toEqual({ fixed: 32_000, attachments: 0, messages: 216_000, tools: 0 })
   expect(lensOf(undefined)).toBe(null)
   expect(toolName('a_tool_with_a_very_long_name')).toBe('a_tool_with_a_v…')
+})
+
+test('an image weighs what it takes, not the length of its data', () => {
+  const image = (length: number) => ({ type: 'image', source: { type: 'base64', data: 'x'.repeat(length) } })
+  const excess = imageExcess([
+    { content: [{ type: 'text', text: 'look' }, image(406_000)] },
+    { content: [{ type: 'tool_use', id: 't1', name: 'Bash' }] },
+    { content: [{ type: 'tool_result', tool_use_id: 't1', content: [image(86_000), image(40)] }, { type: 'tool_result', tool_use_id: 't2', content: 'ok' }] },
+  ])
+  expect([...excess]).toEqual([['', 100_000], ['Bash', 20_000]])
+  // the same conversation as without the two images
+  const full = FULL as unknown as { messageBreakdown: { toolCallsByType: { name: string; resultTokens: number }[] } }
+  const inside = full.messageBreakdown
+  const swollen = { ...full, messageBreakdown: { ...inside, userMessageTokens: 100_000, toolResultTokens: 170_000, toolCallsByType: inside.toolCallsByType.map(one => (one.name === 'Bash' ? { ...one, resultTokens: 80_000 } : one)) } }
+  expect(lensOf(swollen as never, excess)).toEqual(lensOf(FULL))
+  expect(lensOf(swollen as never)?.parts.messages).toBe(93_857)
 })
 
 test('the context rows: the bar with the room left, then each part with its heaviest names', () => {
@@ -1147,7 +1166,7 @@ test('a click on the context opens its rows and closes them; they stay, and foll
   const more = { tokens: 248_000, window: 400_000, percent: 62, breakdown: breakdown({ tools: 190_000, messages: 20_000, attachments: 0 }) }
   session.context = more as never
   await $.session.measure({ changed: ['context'], context: more, rateLimits: [] } as never)
-  expect(await text(/tools/)).toBe(' tools        ~190k')
+  expect(await text(/tools/)).toBe(' tools     ~195k')
   await click('context')
   expect(await text(/tools/)).toBe(undefined)
   await ui.unmount()
@@ -1264,12 +1283,24 @@ test('agents at work outlive a /clear', async ($, on) => {
 // ---------- /cockpit on and off ----------
 
 // The store of the mod, shared with any other session.
-function storing(on: any, held: Record<string, unknown> = {}): Record<string, unknown> {
-  on('store.get', (_: unknown, e: { key: string }) => ({ value: held[e.key] }))
-  on('store.set', (_: unknown, e: { key: string; value: unknown }) => {
+function storing(on: any, held: Record<string, unknown> = {}, isBusy: (name: string) => boolean = () => false): Record<string, unknown> {
+  // a version for each key, as the real store keeps one
+  const versions: Record<string, number> = {}
+  const versionOf = (name: string) => (held[name] === undefined ? 0 : (versions[name] ??= 1))
+  type Call = { key: string; value?: unknown; isVersioned?: boolean; ifVersion?: number }
+  on('store.get', (_: unknown, e: Call) => ({ value: held[e.key], ...(e.isVersioned ? { version: versionOf(e.key) } : {}) }))
+  on('store.set', (_: unknown, e: Call) => {
+    const { ifVersion } = e
+    if (ifVersion !== undefined && (isBusy(e.key) || ifVersion !== versionOf(e.key))) return { value: { isSet: false, version: versionOf(e.key) } }
+    versions[e.key] = versionOf(e.key) + 1
     held[e.key] = e.value
-    return { value: undefined }
+    return { value: ifVersion === undefined ? undefined : { isSet: true, version: versions[e.key] } }
   })
+  on('store.delete', (_: unknown, e: Call) => {
+    delete held[e.key]
+    return { value: { isDeleted: true, version: 0 } }
+  })
+  on('store.keys', () => ({ value: Object.keys(held) }))
   on('command.register', () => ({ value: undefined }))
   return held
 }
@@ -1377,4 +1408,137 @@ test('a small cache, or an account that never caches, shows no weight', () => {
   expect(coldCache({ isWarm: false, recacheTokens: 90_000 }, true)).toBe(90_000)
   expect(coldCache({ isWarm: true, expiresAt: 1, recacheTokens: 90_000 }, true)).toBe(null)
   expect(coldCache(undefined, true)).toBe(null)
+})
+
+// ---------- what each model used ----------
+
+const spent = (model: string, at: number, fresh: number): Spent => ({ at, model, fresh })
+const linesOf = (rows: readonly (readonly Span[])[]) => rows.map(row => row.map(one => one.text).join(''))
+
+test('requests add up by model and ten minutes, and leave after the longest window', () => {
+  const usage = { model: 'claude-haiku-5-5', input_tokens: 10, cache_creation_input_tokens: 200, cache_read_input_tokens: 5_000, output_tokens: 90 }
+  // the model that answered counts, not the one asked for, and the cache read again does not
+  expect(toSpent(usage, 'opus', 25 * MIN)).toEqual(spent('claude-haiku-5-5', 20 * MIN, 300))
+  expect(toSpent(null, 'opus', 0)).toBe(null)
+  expect(toSpent({ input_tokens: 0, output_tokens: 0 }, 'opus', 0)).toBe(null)
+
+  const held = [spent('a', 0, 1), spent('b', 0, 2)]
+  expect(withSpent(held, [spent('a', 0, 4), spent('a', 10 * MIN, 8)], MIN)).toEqual([spent('a', 0, 5), spent('b', 0, 2), spent('a', 10 * MIN, 8)])
+  expect(withSpent(held, [], 8 * 24 * HOUR)).toEqual([])
+  expect(readSpent([{ ...spent('a', 0, 1), cached: 4 }, null, 3, { model: 'a' }, { ...spent('a', 0, 1), fresh: '1' }])).toEqual([spent('a', 0, 1)])
+  expect(readSpent({ a: 1 })).toEqual([])
+})
+
+test('a window counts from its own start, and one that has not begun counts nothing', () => {
+  const now = 100 * HOUR
+  expect(windowStart({ kind: 'five_hour', percentUsed: 10, resetsAt: new Date(now + HOUR).toISOString() }, now)).toBe(now - 4 * HOUR)
+  expect(windowStart({ kind: 'seven_day', percentUsed: 10 }, now)).toBe(now - 168 * HOUR)
+  expect(windowStart({ kind: 'five_hour', percentUsed: 0 }, now)).toBe(now)
+  const name = (id: string) => id.replace(/-2026.*/, '')
+  const all = [spent('a', 20 * MIN, 5), spent('a-20260101', 30 * MIN, 5), spent('b', 10 * MIN, 99), spent('old', 0, 1)]
+  expect(sumSpent(all, [20 * MIN, 10 * MIN], name)).toEqual([
+    { name: 'b', fresh: [0, 99] },
+    { name: 'a', fresh: [10, 10] },
+  ])
+})
+
+test('the rows of the models stand side by side for both windows, and never ask for more room than there is', () => {
+  const some = { windows: ['five_hour', 'seven_day'], from: NOW, models: [{ name: 'Opus 5.5', fresh: [310_000, 4_200_000] }, { name: 'Fable 5.2', fresh: [0, 2_000_000] }] }
+  expect(linesOf(spendRows(some, MESSAGES.en, NOW, 100, 7)).slice(1)).toEqual([
+    '               5h                  7d              ',
+    '  Opus 5.5     ▰▰▰▰▰▰▰▰▰▰  310k    ▰▰▰▰▰▰▰▱▱▱  4.2M',
+    '  Fable 5.2    ▱▱▱▱▱▱▱▱▱▱     0    ▰▰▰▱▱▱▱▱▱▱    2M',
+  ])
+  expect(linesOf(spendRows(some, MESSAGES.en, NOW, 40, 3))).toEqual(['                 5h      7d', '  Opus 5.5     310k    4.2M', '  Fable 5.2       0      2M'])
+
+  const models = Array.from({ length: 9 }, (_, i) => ({ name: `Model ${i}`, fresh: [i * 1_000, 10 ** (9 - i)] }))
+  for (const t of Object.values(MESSAGES)) {
+    for (const count of [0, 1, 3, 9]) {
+      for (const rows of [0, 1, 2, 3, 4, 7]) {
+        for (let columns = 0; columns <= 120; columns += 1) {
+          const drawn = spendRows({ windows: some.windows, from: NOW, models: models.slice(0, count) }, t, NOW, columns, rows)
+          expect(drawn.length <= rows).toBe(true)
+          expect(drawn.every(row => spanWidth(row) <= columns)).toBe(true)
+        }
+      }
+    }
+  }
+  expect(linesOf(spendRows({ ...some, models }, MESSAGES.en, NOW, 100, 7)).at(-1)).toBe('  +5')
+})
+
+test('the quota opens what each model used, over every session of the machine', async ($, on) => {
+  const held = storing(on, { 'spend:other': [spent('claude-haiku-4-5-20251001', NOW - HOUR, 300_000), spent('claude-opus-5-5', NOW - 30 * HOUR, 9_000_000)] })
+  on('session.id', () => ({ value: 'mine' }))
+  on('turn.step', async function* () {
+    yield { kind: 'stop', stopReason: 'end_turn', usage: { model: 'claude-opus-5-5', input_tokens: 100_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 500_000, output_tokens: 0 } } as never
+    return { turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
+  })
+  const rateLimits = [{ kind: 'five_hour', percentUsed: 50, resetsAt: at(3 * HOUR) }, { kind: 'seven_day', percentUsed: 40, resetsAt: at(90 * HOUR) }]
+  const { text, step, clock } = await open($, on, { context: ROOM, rateLimits })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const click = async (key: string) => {
+    await ui.press({ key })
+    await clock.advance(1)
+  }
+  await step()
+  expect(held['spend:mine']).toBe(undefined)
+  await click('five_hour')
+  expect((held['spend:mine'] as Spent[]).map(one => one.fresh)).toEqual([600_000])
+  expect(await text(/machine/)).toMatch(/^ {2}since /)
+  expect(await text(/ 5h/)).toMatch(/^ {4}5h +$/)
+  expect(await text(/^600k$/)).toBe('600k')
+  // the week reaches further back
+  expect(await text(/^9\.6M$/)).toBe('9.6M')
+  expect(await text(/Haiku 4\.5/)).toBe('  Haiku 4.5')
+
+  // the rows follow what is written while they are open, here and elsewhere
+  held['spend:third'] = [spent('claude-haiku-4-5', NOW, 100_000)]
+  await step()
+  await clock.advance(10_500)
+  expect(await text(/^10\.2M$/)).toBe('10.2M')
+  expect(await text(/^400k$/)).toBe('400k')
+
+  // either window closes them
+  await click('seven_day')
+  expect(await text(/Haiku/)).toBe(undefined)
+  await ui.unmount()
+})
+
+test('what could not be written goes with the next one, and old sessions are dropped', async ($, on) => {
+  let isFree = false
+  const held = storing(on, { 'spend:old': [spent('a', NOW - 9 * 24 * HOUR, 5)], 'spend:new': [spent('a', NOW - HOUR, 5)] }, name => !isFree && name === 'spend:mine')
+  on('session.id', () => ({ value: 'mine' }))
+  on('turn.step', async function* () {
+    return { turnId: 'a1', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: { model: 'claude-haiku-5-5', input_tokens: 7, output_tokens: 0 } } as never
+  })
+  const { clock } = await open($, on, { context: ROOM })
+  expect(Object.keys(held).filter(one => one.startsWith('spend:'))).toEqual(['spend:new'])
+  const step = async () => {
+    for await (const _ of $.turn.step({ turnId: 'a1', agentId: 'a1', index: 0, model: 'haiku', messageCount: 1 } as never)) {
+      // just drain the stream
+    }
+    await clock.advance(10_500)
+  }
+  await step()
+  expect(held['spend:mine']).toBe(undefined)
+  isFree = true
+  await step()
+  expect((held['spend:mine'] as Spent[]).reduce((n, one) => n + one.fresh, 0)).toBe(14)
+})
+
+test('the rows breathe only where there is room to spare', () => {
+  expect(rowGaps(5, 'context', 9)).toEqual([1, 1, 0, 0, 0])
+  expect(rowGaps(3, 'work', 9)).toEqual([1, 0, 0])
+  expect(rowGaps(3, 'spend', 1)).toEqual([1, 0, 0])
+  expect(rowGaps(3, 'spend', 0)).toEqual([0, 0, 0])
+  expect(rowGaps(1, 'context', -1)).toEqual([0])
+  expect(rowGaps(0, 'context', 9)).toEqual([])
+})
+
+test('an alias in the settings does not hide the version a request named', () => {
+  expect(fullerModel('opus', 'claude-opus-5-5')).toBe('claude-opus-5-5')
+  expect(fullerModel('claude-opus-5-5', 'opus')).toBe('claude-opus-5-5')
+  expect(fullerModel('haiku', 'claude-opus-5-5')).toBe('haiku')
+  expect(fullerModel(null, 'claude-opus-5-5')).toBe('claude-opus-5-5')
+  expect(fullerModel('opus', null)).toBe('opus')
 })

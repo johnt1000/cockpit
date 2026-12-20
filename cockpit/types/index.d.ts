@@ -79,8 +79,13 @@ export type Lens = {
   compactAt: number | null
 }
 
+// the tokens each model used, one figure for each of the windows, as the sessions of this machine wrote them down
+export type ModelSpend = { name: string; fresh: number[] }
+// `from`: when the longest window began, or when the mod began to write, if later
+export type Spend = { windows: string[]; from: number; models: ModelSpend[] }
+
 // the rows open under the band, one kind at a time
-export type Detail = { kind: 'work' } | { kind: 'context'; lens: Lens }
+export type Detail = { kind: 'work' } | { kind: 'context'; lens: Lens } | { kind: 'spend'; spend: Spend }
 
 // a short animation; every frame is worked out from startedAt, so a late or lost tick does no harm
 export type Effect =
