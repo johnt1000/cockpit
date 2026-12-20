@@ -1,4 +1,4 @@
-import type { Activity, ContextUsage, Crew, Effect, Reading, SharedQuota, UsageWindow } from '../types'
+import type { Activity, ContextUsage, Effect, Reading, SharedQuota, UsageWindow } from '../types'
 import type { Messages } from './i18n'
 
 // Pure logic of the band: names, figures and animation frames. Nothing here touches the session.
@@ -212,38 +212,6 @@ export function coldCache(cache: PromptCache | undefined, wasWarm: boolean): num
   return (cache.recacheTokens ?? 0) >= COLD_MIN_TOKENS ? (cache.recacheTokens ?? null) : null
 }
 
-// ---------- agents ----------
-
-// An agent began a turn. One it has not heard of joins only when `isNew`: the engine's own forks run as agents too.
-export function withAgent(crew: Crew | null, id: string, start: { now: number; windows: UsageWindow[]; isNew: boolean }): Crew | null {
-  if (!start.isNew && !crew?.known.includes(id)) return crew
-  const { since, known, running, from } = crew ?? { since: start.now, known: [], running: [], from: start.windows }
-  return {
-    since: running.length ? since : start.now,
-    known: known.includes(id) ? known : [...known, id],
-    running: running.includes(id) ? running : [...running, id],
-    from,
-  }
-}
-
-export function withoutAgent(crew: Crew | null, id: string): Crew | null {
-  return crew?.running.includes(id) ? { ...crew, running: crew.running.filter(one => one !== id) } : crew
-}
-
-// How much a window went up since the agents began; after a reset, all of it.
-export function crewRise(crew: Crew | null, w: UsageWindow): number {
-  const from = crew?.from.find(one => one.kind === w.kind)
-  if (!from) return 0
-  const start = isSameWindow(from, w) ? from.percentUsed : 0
-  return Math.max(0, Math.round((w.percentUsed - start) * 10) / 10)
-}
-
-// What the icon shows: the main conversation, or its agents while it rests.
-export function shownActivity(activity: Activity, crew: Crew | null, now: number): Activity {
-  if (!crew?.running.length || (activity.phase !== 'done' && isActive(activity, now))) return activity
-  return { phase: 'working', since: crew.since }
-}
-
 // ---------- context ----------
 
 export function toContextUsage(c: { tokens?: number; window: number; percent?: number } | undefined): ContextUsage | null {
@@ -298,7 +266,7 @@ export function contextCount(c: ContextUsage, data: Pick<Reading, 'compactAt' | 
   if (data.compactAt) {
     const room = Math.max(0, data.compactAt - c.tokens)
     const isWarning = data.endedAt != null && (data.growth ?? 0) > data.compactAt - data.endedAt
-    if (isWarning || room <= c.window * ROOM_SHARE) return { text: `⇣ ${mark}${shortTokens(room, t)}`, isWarning }
+    if (isWarning || room <= c.window * ROOM_SHARE) return { text: `↓${mark}${shortTokens(room, t)}`, isWarning }
   }
   return { text: `${mark}${liveTokens(c.tokens, t)}/${shortTokens(c.window, t)}`, isWarning: false }
 }
@@ -443,16 +411,16 @@ export function morphStep(effect: { startedAt: number }, now: number): number {
 }
 
 // What a narrow band gives up, in order: token counts and wording, reset times, bars. A pace warning always stays.
-export type Detail = { tokens: boolean; resets: boolean; bars: boolean }
-const LEAST: Detail = { tokens: false, resets: false, bars: false }
-const DETAILS: readonly Detail[] = [
+export type Fit = { tokens: boolean; resets: boolean; bars: boolean }
+const LEAST: Fit = { tokens: false, resets: false, bars: false }
+const FITS: readonly Fit[] = [
   { tokens: true, resets: true, bars: true },
   { tokens: false, resets: true, bars: true },
   { tokens: false, resets: false, bars: true },
   LEAST,
 ]
 
-export function pickDetail(columns: number | undefined, width: (d: Detail) => number): Detail {
-  if (columns === undefined) return DETAILS[0] ?? LEAST
-  return DETAILS.find(d => width(d) <= columns) ?? LEAST
+export function pickFit(columns: number | undefined, width: (d: Fit) => number): Fit {
+  if (columns === undefined) return FITS[0] ?? LEAST
+  return FITS.find(d => width(d) <= columns) ?? LEAST
 }

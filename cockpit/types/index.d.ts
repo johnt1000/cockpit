@@ -43,26 +43,44 @@ export type Reading = {
 // what the main conversation is doing, and since when; it drives the icon
 export type Activity = { phase: 'idle' | 'working' | 'compacting' | 'done' | 'failed'; since: number }
 
-// work handed to agents (the Agent tool, a workflow), from the first one started until the session rests
-export type Crew = {
+// work that goes on beside the conversation
+export type JobKind = 'agent' | 'shell' | 'monitor'
+export type Job = {
+  // the agent's id, or the task id of a shell or a monitor
+  id: string
+  kind: JobKind
+  label: string
+  // null when only the list of background tasks told of it
+  startedAt: number | null
+  // an agent of a workflow
+  runId?: string
+  // the agent that started it, when one did
+  parentId?: string
+}
+export type Failure = { id: string; kind: JobKind; label: string; at: number }
+export type Work = {
+  jobs: Job[]
+  // since the person's last message, newest first
+  failed: Failure[]
+  // the quota when the first agent began, to tell how much it went up meanwhile; null with no agents
+  from: UsageWindow[] | null
+  // when the agents now at work began
   since: number
-  // every agent started, and the ones in a turn now
-  known: string[]
-  running: string[]
-  // the quota when it began, to tell how much it went up meanwhile
-  from: UsageWindow[]
 }
 
-// the band turned over: what filled the context at that moment
+// what fills the context
 export type LensPart = 'fixed' | 'attachments' | 'messages' | 'tools'
+export type Named = { name: string; tokens: number }
 export type Lens = {
-  openedAt: number
   parts: Record<LensPart, number>
-  // the tool that takes the most
-  top: { name: string; tokens: number } | null
+  // the heaviest names inside two of the parts, heaviest first
+  tops: { tools: Named[]; fixed: Named[] }
   window: number
   compactAt: number | null
 }
+
+// the rows open under the band, one kind at a time
+export type Detail = { kind: 'work' } | { kind: 'context'; lens: Lens }
 
 // a short animation; every frame is worked out from startedAt, so a late or lost tick does no harm
 export type Effect =
@@ -81,8 +99,8 @@ declare module 'claude-code' {
       reading: Reading | null
       activity: Activity
       effects: Effect[]
-      crew: Crew | null
-      lens: Lens | null
+      work: Work
+      detail: Detail | null
       // turned off with /cockpit
       isOff: boolean
       // context tokens on screen while they climb ahead of the last measurement

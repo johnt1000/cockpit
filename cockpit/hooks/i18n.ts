@@ -22,6 +22,8 @@ export type Messages = {
   effort: { low: string; medium: string; high: string; xhigh: string; max: string }
   // what fills the context; "fixed" is there before the conversation starts
   lens: { tools: string; messages: string; attachments: string; fixed: string }
+  // the rows of what is at work
+  work: { empty: string; failed: string; thinking: string; shell: string; monitor: string }
   // /cockpit, and what it answers
   command: { description: string; on: string; off: string; usage: string }
 }
@@ -41,6 +43,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     days: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
     effort: { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Max' },
     lens: { tools: 'tools', messages: 'messages', attachments: 'attachments', fixed: 'fixed' },
+    work: { empty: 'nothing running', failed: 'failed', thinking: 'thinking', shell: 'shell', monitor: 'monitor' },
     command: { description: 'Turn the cockpit band on or off', on: 'Band on.', off: 'Band off. To bring it back: /cockpit on', usage: 'Usage: /cockpit [on|off]' },
   },
   'pt-BR': {
@@ -57,6 +60,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     days: ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
     effort: { low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Muito alto', max: 'Máximo' },
     lens: { tools: 'ferramentas', messages: 'mensagens', attachments: 'anexos', fixed: 'fixo' },
+    work: { empty: 'nada rodando', failed: 'falhou', thinking: 'pensando', shell: 'shell', monitor: 'monitor' },
     command: { description: 'Liga ou desliga a faixa do cockpit', on: 'Faixa ligada.', off: 'Faixa desligada. Para voltar: /cockpit on', usage: 'Uso: /cockpit [on|off]' },
   },
   es: {
@@ -73,6 +77,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     days: ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'],
     effort: { low: 'Bajo', medium: 'Medio', high: 'Alto', xhigh: 'Muy alto', max: 'Máximo' },
     lens: { tools: 'herramientas', messages: 'mensajes', attachments: 'adjuntos', fixed: 'fijo' },
+    work: { empty: 'nada en curso', failed: 'falló', thinking: 'pensando', shell: 'shell', monitor: 'monitor' },
     command: { description: 'Activa o desactiva la banda de cockpit', on: 'Banda activada.', off: 'Banda desactivada. Para volver a mostrarla: /cockpit on', usage: 'Uso: /cockpit [on|off]' },
   },
   fr: {
@@ -89,6 +94,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     days: ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'],
     effort: { low: 'Faible', medium: 'Moyen', high: 'Élevé', xhigh: 'Très élevé', max: 'Maximal' },
     lens: { tools: 'outils', messages: 'messages', attachments: 'pièces jointes', fixed: 'fixe' },
+    work: { empty: 'rien en cours', failed: 'échec', thinking: 'réfléchit', shell: 'shell', monitor: 'moniteur' },
     command: { description: 'Active ou désactive le bandeau cockpit', on: 'Bandeau activé.', off: 'Bandeau désactivé. Pour le rétablir : /cockpit on', usage: 'Utilisation : /cockpit [on|off]' },
   },
   de: {
@@ -105,6 +111,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     days: ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'],
     effort: { low: 'Niedrig', medium: 'Mittel', high: 'Hoch', xhigh: 'Sehr hoch', max: 'Maximal' },
     lens: { tools: 'Werkzeuge', messages: 'Nachrichten', attachments: 'Anhänge', fixed: 'fest' },
+    work: { empty: 'nichts läuft', failed: 'fehlgeschlagen', thinking: 'denkt nach', shell: 'Shell', monitor: 'Monitor' },
     command: { description: 'Schaltet die cockpit-Leiste ein oder aus', on: 'Leiste eingeschaltet.', off: 'Leiste ausgeschaltet. Wieder einschalten: /cockpit on', usage: 'Verwendung: /cockpit [on|off]' },
   },
   ja: {
@@ -121,6 +128,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     days: ['日', '月', '火', '水', '木', '金', '土'],
     effort: { low: '低', medium: '中', high: '高', xhigh: '非常に高', max: '最大' },
     lens: { tools: 'ツール', messages: 'メッセージ', attachments: '添付', fixed: '固定' },
+    work: { empty: '実行中なし', failed: '失敗', thinking: '思考中', shell: 'シェル', monitor: 'モニター' },
     command: { description: 'cockpit バーの表示を切り替えます', on: 'バーを表示しました。', off: 'バーを非表示にしました。戻すには /cockpit on', usage: '使い方: /cockpit [on|off]' },
   },
   'zh-CN': {
@@ -137,6 +145,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     days: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'],
     effort: { low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' },
     lens: { tools: '工具', messages: '消息', attachments: '附件', fixed: '固定' },
+    work: { empty: '没有运行中的任务', failed: '失败', thinking: '思考中', shell: 'shell', monitor: '监视器' },
     command: { description: '开启或关闭 cockpit 状态栏', on: '状态栏已开启。', off: '状态栏已关闭。恢复显示：/cockpit on', usage: '用法：/cockpit [on|off]' },
   },
   ko: {
@@ -153,6 +162,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     days: ['일', '월', '화', '수', '목', '금', '토'],
     effort: { low: '낮음', medium: '보통', high: '높음', xhigh: '매우 높음', max: '최대' },
     lens: { tools: '도구', messages: '메시지', attachments: '첨부', fixed: '고정' },
+    work: { empty: '실행 중 없음', failed: '실패', thinking: '생각 중', shell: '셸', monitor: '모니터' },
     command: { description: 'cockpit 밴드를 켜거나 끕니다', on: '밴드를 켰습니다.', off: '밴드를 껐습니다. 다시 켜기: /cockpit on', usage: '사용법: /cockpit [on|off]' },
   },
 }

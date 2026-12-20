@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Activity, ContextUsage, Effect, Reading, SharedQuota, UsageWindow } from '../types'
+import type { Activity, ContextUsage, Detail, Effect, Job, Lens, Reading, SharedQuota, UsageWindow, Work } from '../types'
 import {
   CACHE_COUNTDOWN_MS,
   CELLS,
@@ -15,7 +15,6 @@ import {
   coldCache,
   compactedContext,
   contextCount,
-  crewRise,
   effortIcon,
   effortLabel,
   estimateTokens,
@@ -42,11 +41,10 @@ import {
   morphStep,
   paceEta,
   paceStaleAt,
-  pickDetail,
+  pickFit,
   readShared,
   runsOutLabel,
   shortTokens,
-  shownActivity,
   squeezedBar,
   timeLabel,
   toContextUsage,
@@ -54,21 +52,22 @@ import {
   toWindows,
   topLevel,
   windowName,
-  withAgent,
   withLimit,
-  withoutAgent,
 } from './band'
 import { MESSAGES, resolveLocale } from './i18n'
 import type { Locale, Messages } from './i18n'
-import { LENS_MS, lensOf, lensRow } from './lens'
+import { lensOf, lensRows } from './lens'
+import type { Span } from './lens'
+import { NONE, agentsOf, clean, crewRise, doingOf, ended, forgiven, noticeEnd, rejoined, rested, settled, shownActivity, started, workRows } from './work'
+import type { Pulse } from './work'
 
 const IDLE: Activity = { phase: 'idle', since: 0 }
 
 const reading = atom({ plugin: 'cockpit', key: 'reading' } as const, null)
 const activity = atom({ plugin: 'cockpit', key: 'activity' } as const, IDLE)
 const effects = atom({ plugin: 'cockpit', key: 'effects' } as const, [])
-const crew = atom({ plugin: 'cockpit', key: 'crew' } as const, null)
-const lens = atom({ plugin: 'cockpit', key: 'lens' } as const, null)
+const work = atom({ plugin: 'cockpit', key: 'work' } as const, NONE)
+const detail = atom({ plugin: 'cockpit', key: 'detail' } as const, null)
 const live = atom({ plugin: 'cockpit', key: 'live' } as const, null)
 const isOff = atom({ plugin: 'cockpit', key: 'isOff' } as const, false)
 const tick = atom({ plugin: 'cockpit', key: 'tick' } as const, 0)
@@ -77,6 +76,7 @@ type Timer = { cancel: () => void }
 
 // Under the pointer a Button swaps its colors, which garbles a colored item: it keeps them, and its name is underlined.
 const CALM = { inverse: false } as const
+const DETAIL_ROWS = 7
 
 const usageColor = (p: number, top = 90) => (p >= top ? 'error' : p >= 70 ? 'warning' : 'success')
 
@@ -165,7 +165,7 @@ async function advance($: EngineInterface): Promise<void> {
     if (!isBusy && state.phase !== 'idle') await update($, activity, one => (one.since === state.since ? IDLE : one))
     await update($, tick, n => (n + 1) % 1_000_000)
     // a wake that came meanwhile has something new to play
-    const hasAgents = Boolean((await read($, crew))?.running.length)
+    const hasAgents = agentsOf(await read($, work)).length > 0
     if (!isBusy && !hasAgents && !isClimbing && running.length === 0 && seen === wakes) sleep()
   } finally {
     isAdvancing = false
@@ -183,21 +183,42 @@ async function enter($: EngineInterface, phase: Activity['phase']): Promise<void
   if (phase !== 'idle') wake($)
 }
 
-// ---------- agents ----------
+// ---------- agents, shells and monitors ----------
+// What the band counts is state. What an agent is doing stays in memory: it changes at every step, and only the open rows read it.
 
-async function agentStarted($: EngineInterface, id: string, flags: { isNew: boolean; isAnimated: boolean }): Promise<void> {
-  const now = await $.clock.now()
+const spawned = new Map<string, Pick<Job, 'label' | 'runId' | 'parentId'>>()
+// when the turn each agent has open started
+const begun = new Map<string, number>()
+const pulse = new Map<string, Pulse>()
+
+// An agent counts once it is known and has a turn open. The two are told in either order.
+async function agentStarted($: EngineInterface, id: string, isAnimated: boolean): Promise<void> {
+  const known = spawned.get(id)
+  const startedAt = begun.get(id)
+  if (!known || startedAt === undefined) return
   const windows = (await read($, reading))?.windows ?? []
-  await update($, crew, one => withAgent(one, id, { now, windows, isNew: flags.isNew }))
-  if (flags.isAnimated && (await read($, crew))?.running.length) wake($)
+  await update($, work, one => (begun.has(id) ? started(one, { id, kind: 'agent', ...known, startedAt }, startedAt, windows) : one))
+  if (isAnimated) wake($)
+}
+
+async function taskStarted($: EngineInterface, id: string, kind: 'shell' | 'monitor', label: string, parentId?: string): Promise<void> {
+  const now = await $.clock.now()
+  await update($, work, one => started(one, { id, kind, label: clean(label), startedAt: now, parentId }, now, []))
+}
+
+async function jobEnded($: EngineInterface, id: string, hasFailed: boolean): Promise<void> {
+  const now = await $.clock.now()
+  await update($, work, one => ended(one, id, hasFailed, now))
 }
 
 // The session rests: no agent is left. What the quota went up by stays one more minute, as any rise does.
-async function dismissCrew($: EngineInterface): Promise<void> {
-  const past = await read($, crew)
-  if (!past) return
+async function restWork($: EngineInterface): Promise<void> {
+  const past = await read($, work)
+  begun.clear()
+  pulse.clear()
+  await update($, work, rested)
+  if (!past.from) return
   const now = await $.clock.now()
-  await update($, crew, () => null)
   await save($, previous => ({
     ...previous,
     windows: previous.windows.map(w => {
@@ -208,16 +229,33 @@ async function dismissCrew($: EngineInterface): Promise<void> {
   armRise($)
 }
 
+// The values of $.state belong to a session id, and a /clear or a /resume changes it: what outlives them crosses over in memory.
+let carried: { reading: Reading | null; work: Work; isOff: boolean } | null = null
+
+async function carryOver($: EngineInterface): Promise<void> {
+  carried = { reading: await read($, reading), work: await read($, work), isOff: await read($, isOff) }
+}
+
+async function restoreCarried($: EngineInterface, isAnimated: boolean): Promise<void> {
+  if (!carried) return
+  const before = carried
+  carried = null
+  await update($, reading, one => one ?? before.reading)
+  await update($, isOff, one => one || before.isOff)
+  await update($, work, one => rejoined(one, before.work, job => job.kind !== 'agent' || begun.has(job.id)))
+  if (isAnimated && agentsOf(await read($, work)).length) wake($)
+}
+
 // After a reload the agents of before may still be at work; in a session at rest there are none.
-async function resumeCrew($: EngineInterface, isAnimated: boolean): Promise<void> {
-  if (!(await read($, crew))) return
+async function resumeWork($: EngineInterface, isAnimated: boolean): Promise<void> {
+  if (agentsOf(await read($, work)).length === 0) return
   let isBusy = false
   try {
     isBusy = (await $.session.info()).state?.status !== 'idle'
   } catch {
     isBusy = false
   }
-  if (!isBusy) await update($, crew, () => null)
+  if (!isBusy) await update($, work, rested)
   else if (isAnimated) wake($)
 }
 
@@ -281,37 +319,53 @@ async function saveGrowth($: EngineInterface): Promise<void> {
   }))
 }
 
-// ---------- the lens ----------
+// ---------- the rows under the band ----------
 
-let lensTimer: Timer | null = null
-// counts openings and closings, so a measurement that comes back late opens nothing
-let lensTurn = 0
+let detailTimer: Timer | null = null
+// counts openings and closings, so a measurement that comes back late changes nothing
+let detailTurn = 0
 
-async function closeLens($: EngineInterface): Promise<void> {
-  lensTurn += 1
-  lensTimer?.cancel()
-  lensTimer = null
-  if (await read($, lens)) await update($, lens, () => null)
+async function closeDetail($: EngineInterface, kind?: Detail['kind']): Promise<void> {
+  const open = await read($, detail)
+  if (kind && open && open.kind !== kind) return
+  detailTurn += 1
+  detailTimer?.cancel()
+  detailTimer = null
+  if (open) await update($, detail, () => null)
 }
 
-// Turns the band over, or back. With no context to show, or no measurement, it stays as it is.
-async function toggleLens($: EngineInterface): Promise<void> {
-  if (await read($, lens)) return closeLens($)
-  lensTurn += 1
-  const turn = lensTurn
+async function measureLens($: EngineInterface): Promise<Lens | null> {
   try {
-    const { breakdown } = (await $.session.usage({ breakdown: 'summary' })).context
-    const open = lensOf(breakdown, await $.clock.now())
+    const open = lensOf((await $.session.usage({ breakdown: 'summary' })).context.breakdown)
     const data = await read($, reading)
-    if (!open || !data?.context || compactions > 0 || turn !== lensTurn) return
-    await update($, lens, () => ({ ...open, compactAt: data.compactAt ?? null }))
-    lensTimer?.cancel()
-    lensTimer = $.clock.after(LENS_MS, () => {
-      void closeLens($)
-    })
+    return open && data?.context && compactions === 0 ? { ...open, compactAt: data.compactAt ?? null } : null
   } catch {
-    // nothing to show
+    return null
   }
+}
+
+// Opens the rows of one kind in place of the other's, or closes them. With no measurement the context stays closed.
+async function toggleDetail($: EngineInterface, kind: Detail['kind']): Promise<void> {
+  if ((await read($, detail))?.kind === kind) return closeDetail($)
+  detailTurn += 1
+  const turn = detailTurn
+  const lens = kind === 'context' ? await measureLens($) : null
+  if (turn !== detailTurn || (kind === 'context' && !lens)) return
+  detailTimer?.cancel()
+  detailTimer = null
+  await update($, detail, (): Detail => (lens ? { kind: 'context', lens } : { kind: 'work' }))
+  if (lens) return
+  // its times move by themselves, with the animations off too
+  detailTimer = $.clock.every(1_000, () => {
+    void update($, tick, n => (n + 1) % 1_000_000)
+  })
+}
+
+async function refreshLens($: EngineInterface): Promise<void> {
+  if ((await read($, detail))?.kind !== 'context') return
+  const turn = detailTurn
+  const lens = await measureLens($)
+  if (lens && turn === detailTurn) await update($, detail, (): Detail => ({ kind: 'context', lens }))
 }
 
 // ---------- changes worth showing ----------
@@ -442,7 +496,7 @@ async function adoptQuota($: EngineInterface, isAnimated: boolean): Promise<void
 
 async function applyOff($: EngineInterface, next: boolean): Promise<void> {
   if ((await read($, isOff)) === next) return
-  await closeLens($)
+  await closeDetail($)
   await update($, isOff, () => next)
   if (!next) wake($)
 }
@@ -571,7 +625,7 @@ export const register: Register = (on, options) => {
     // a reload can cut an animation short
     await update($, effects, () => [])
     await update($, activity, () => IDLE)
-    await closeLens($)
+    await closeDetail($)
     const model = await fromConfig($, ['model'])
     const effort = await fromConfig($, ['effortLevel', 'effort'])
     const locale = await detectLocale($, options.language)
@@ -606,7 +660,7 @@ export const register: Register = (on, options) => {
     if (loaded) await syncAlerts($, null, loaded, now, { hasAlerts: false, isAnimated })
     await armExpiry($, false)
     await armCache($)
-    await resumeCrew($, isAnimated)
+    await resumeWork($, isAnimated)
     await followOthers($, isAnimated)
     try {
       if (e.isInteractive) {
@@ -641,20 +695,70 @@ export const register: Register = (on, options) => {
   // An agent starts, from the Agent tool or a workflow. Its id comes with the answer.
   on('agent.spawn', async ($, e, next) => {
     const r = await next(e)
-    if (r.agentId) await agentStarted($, r.agentId, { isNew: true, isAnimated })
+    if (r.agentId) {
+      const label = clean(e.description) || e.subagentType
+      // sent back to work, it keeps its name
+      if (!e.resume || !spawned.has(r.agentId)) spawned.set(r.agentId, { label, runId: e.workflow?.runId, parentId: e.parentAgentId })
+      await agentStarted($, r.agentId, isAnimated)
+    }
     return r
   })
 
   // At rest, the session has no turn and no background agent left.
   on('session.state', async ($, e, next) => {
-    if (e.status === 'idle') await dismissCrew($)
+    if (e.status === 'idle') await restWork($)
+    return next(e)
+  })
+
+  // A shell or a monitor goes to the background, or Claude stops one. Only these tools: a hook on every tool changes how some behave.
+  on('tool.run', { tool: ['Bash', 'Monitor', 'TaskStop'] }, async ($, e, next) => {
+    const r = await next(e)
+    try {
+      const result = (r as { result?: unknown }).result as { backgroundTaskId?: string; taskId?: string; task_id?: string } | undefined
+      const label = e.tool === 'TaskStop' ? '' : e.description || (e.command ?? '').trim().split(/\s/)[0] || ''
+      if (e.tool === 'Bash' && result?.backgroundTaskId) await taskStarted($, result.backgroundTaskId, 'shell', label, e.agentId)
+      if (e.tool === 'Monitor' && result?.taskId) await taskStarted($, result.taskId, 'monitor', label, e.agentId)
+      if (e.tool === 'TaskStop' && result?.task_id) await jobEnded($, result.task_id, false)
+    } catch {
+      // the list of background tasks puts it right
+    }
+    return r
+  })
+
+  // The notice that a background task is over passes here. So do the person's queued messages: nothing of them is kept.
+  on('session.append', { door: 'queue' }, async ($, e, next) => {
+    try {
+      const end = noticeEnd(e.message.content.map(block => ('text' in block && typeof block.text === 'string' ? block.text : '')).join(''))
+      if (end) await jobEnded($, end.id, end.hasFailed)
+    } catch {
+      // the list of background tasks puts it right
+    }
+    return next(e)
+  })
+
+  // As a turn ends, Claude Code lists what still runs in the background.
+  on('classic.Stop', async ($, e, next) => {
+    try {
+      const tasks = e.background_tasks
+      if (!e.agent_id && Array.isArray(tasks)) {
+        const now = await $.clock.now()
+        await update($, work, one => settled(one, tasks, now))
+      }
+    } catch {
+      // what was counted stands
+    }
+    return next(e)
+  })
+
+  // The person writes: what failed has been seen. A notice, an agent's report or a schedule is not the person.
+  on('prompt.submit', async ($, e, next) => {
+    if (['composer', 'bridge', 'sdk'].includes(e.origin.kind)) await update($, work, forgiven)
     return next(e)
   })
 
   // A turn of the main conversation starts: the icon comes alive, and the count knows where it climbs from.
   on('turn.start', async ($, e, next) => {
     if (!e.agentId) {
-      await closeLens($)
       isInTurn = true
       isMeasured = false
       if ((await read($, reading))?.coldTokens) await save($, previous => ({ ...previous, coldTokens: null }))
@@ -665,7 +769,8 @@ export const register: Register = (on, options) => {
       if (isAnimated) await enter($, 'working')
     } else {
       // one that had ended its turn can be sent back to work
-      await agentStarted($, e.agentId, { isNew: false, isAnimated })
+      begun.set(e.agentId, await $.clock.now())
+      await agentStarted($, e.agentId, isAnimated)
     }
     return next(e)
   })
@@ -673,7 +778,21 @@ export const register: Register = (on, options) => {
   // Each model request carries the model and effort actually sent (after any adjustment).
   // turn.step streams the response: the hook only observes, and passes every chunk on as it came.
   on('turn.step', async function* ($, e, next) {
-    if (e.agentId) return yield* next(e)
+    if (e.agentId) {
+      const { agentId } = e
+      const past = pulse.get(agentId) ?? { tokens: 0, out: 0 }
+      pulse.set(agentId, { ...past, doing: null, since: await $.clock.now() })
+      const r = yield* next(e)
+      try {
+        const out = past.out + (r.usage?.output_tokens ?? 0)
+        const tokens = r.usage ? r.usage.input_tokens + r.usage.cache_read_input_tokens + r.usage.cache_creation_input_tokens + out : past.tokens
+        // one stopped meanwhile has no turn left
+        if (begun.has(agentId)) pulse.set(agentId, { doing: doingOf(r.toolUses), since: await $.clock.now(), tokens, out })
+      } catch {
+        // the step is worth more than its row
+      }
+      return r
+    }
     const effort = typeof e.effort === 'string' ? e.effort : typeof e.effort === 'number' ? String(e.effort) : null
     if (e.model) await changeModel($, e.model, isAnimated)
     // a model without effort levels sends none
@@ -721,13 +840,14 @@ export const register: Register = (on, options) => {
     }
     if (e.changed?.includes('promptCache')) await armCache($)
     if (e.rateLimits.length) await shareQuota($, now)
+    await refreshLens($)
     return r
   })
 
   on('session.compact', async ($, e, next) => {
     // a precompute installs nothing, and a subagent's transcript is not on the band
     if (e.agentId || e.trigger === 'precompute') return next(e)
-    await closeLens($)
+    await closeDetail($, 'context')
     const resumed = await read($, activity)
     const before = (await read($, reading))?.context ?? null
     const fixed = await measureFixed($)
@@ -751,8 +871,9 @@ export const register: Register = (on, options) => {
   on('turn.complete', async ($, e, next) => {
     const r = await next(e)
     if (e.agentId) {
-      const { agentId } = e
-      await update($, crew, one => withoutAgent(one, agentId))
+      begun.delete(e.agentId)
+      pulse.delete(e.agentId)
+      await jobEnded($, e.agentId, e.reason === 'error' || e.reason === 'refusal')
     } else {
       isInTurn = false
       await settleLive($, isAnimated)
@@ -772,7 +893,8 @@ export const register: Register = (on, options) => {
   on('session.load', async ($, e, next) => {
     const r = await next(e)
     if (r.skip !== undefined) return r
-    await closeLens($)
+    await restoreCarried($, isAnimated)
+    await closeDetail($)
     forgetLive()
     let context: ContextUsage | null = null
     try {
@@ -792,7 +914,7 @@ export const register: Register = (on, options) => {
   on('session.end', async ($, e, next) => {
     sleep()
     stopWaits()
-    await closeLens($)
+    await closeDetail($)
     forgetLive()
     compactions = 0
     isInTurn = false
@@ -800,9 +922,19 @@ export const register: Register = (on, options) => {
       await update($, effects, () => [])
       await update($, activity, () => IDLE)
       await update($, live, () => null)
-      await update($, crew, () => null)
+      if (e.reason === 'clear') {
+        // what runs in the background outlives the conversation that started it
+        await update($, work, forgiven)
+        if (isAnimated && agentsOf(await read($, work)).length) wake($)
+      } else {
+        for (const one of [spawned, begun, pulse]) one.clear()
+        await update($, work, () => NONE)
+      }
       await save($, previous => ({ ...previous, growth: null, endedAt: null, context: null, cacheExpiresAt: null, recacheTokens: null, coldTokens: null }))
-      if (e.reason === 'clear' || e.reason === 'resume') await armExpiry($, isAnimated)
+      if (e.reason === 'clear' || e.reason === 'resume') {
+        await armExpiry($, isAnimated)
+        await carryOver($)
+      }
     }
     return next(e)
   })
@@ -822,10 +954,15 @@ export const register: Register = (on, options) => {
     return r
   })
 
-  // Turns the band over, with a draft in the box or not. The key does not wait for the measurement.
+  // Open and close the rows under the band, with a draft in the box or not. The key does not wait for the measurement.
   on('ui.key', { component: 'Prompt', key: 'ctrl+x l' }, async ($, e, next) => {
     if (await read($, isOff)) return next(e)
-    void toggleLens($)
+    void toggleDetail($, 'context')
+    return {}
+  })
+  on('ui.key', { component: 'Prompt', key: 'ctrl+x j' }, async ($, e, next) => {
+    if (await read($, isOff)) return next(e)
+    void toggleDetail($, 'work')
     return {}
   })
 
@@ -843,9 +980,15 @@ export const register: Register = (on, options) => {
     const t = messagesFor(data)
     const isWorking = state.phase === 'working'
     const isCompacting = state.phase === 'compacting'
-    const agents = await read($, crew)
-    const shownState = shownActivity(state, agents, now)
-    const agentCount = agents?.running.length ? `×${agents.running.length}` : ''
+    const jobs: Work = await read($, work)
+    const open = isClickable ? await read($, detail) : null
+    const shownState = shownActivity(state, jobs, now)
+    const atWork = agentsOf(jobs).length
+    const failures = jobs.failed.filter(one => one.kind === 'agent').length
+    const failCount = failures ? `✗${failures}` : ''
+    // while its rows are open the count stays, to close them with a click
+    const agentCount = atWork || (open?.kind === 'work' && !failCount) ? `×${atWork}` : ''
+    const marks = [agentCount, failCount].filter(Boolean).join(' ')
     // agents spend the quota, not this conversation's context
     const hasTip = (id: string) => isTipOn(id === 'context' ? state : shownState, now)
     const hasFailed = state.phase === 'failed' && isActive(state, now)
@@ -890,7 +1033,7 @@ export const register: Register = (on, options) => {
         if (!w) return base
         const eta = paceEta(w, now)
         // while agents work, all they added; otherwise the last step, for a minute
-        const rise = crewRise(agents, w) || (w.roseAt !== undefined && now - w.roseAt < RISE_VISIBLE_MS ? (w.rise ?? 0) : 0)
+        const rise = crewRise(jobs, w) || (w.roseAt !== undefined && now - w.roseAt < RISE_VISIBLE_MS ? (w.rise ?? 0) : 0)
         const resetAt = w.resetsAt ? timeLabel(Date.parse(w.resetsAt), now, t) : ''
         return {
           ...base,
@@ -911,43 +1054,6 @@ export const register: Register = (on, options) => {
       items.push(item('context', t.context, 0))
     }
 
-    const open = await read($, lens)
-    if (open && isClickable && context && now - open.openedAt < LENS_MS) {
-      const color = usageColor(context.percent, topLevel(data))
-      const percent = `${Math.round(context.percent)}%`
-      const row = lensRow(open, t, (e.props.bodyColumns ?? 120) - cellWidth(`✻ ${t.context} ${percent}`))
-      return (
-        <Box flexDirection="column" marginTop={1}>
-          <Box key="context-hover">
-            <Button key="context" plain hover={CALM} onPress={() => toggleLens($)}>
-              <Text color="claude" bold>
-                {icon(shownState, now)}
-              </Text>
-              <Text dimColor>{' '}</Text>
-              <Text color={color} hover={{ underline: true }}>
-                {t.context}
-              </Text>
-              <Text dimColor>{' '}</Text>
-              <Text color={color} bold>
-                {percent}
-              </Text>
-              {row.map((one, i) =>
-                one.isDim ? (
-                  <Text key={`part-${i}`} dimColor>
-                    {one.text}
-                  </Text>
-                ) : (
-                  <Text key={`part-${i}`} color={one.color}>
-                    {one.text}
-                  </Text>
-                ),
-              )}
-            </Button>
-          </Box>
-        </Box>
-      )
-    }
-
     const isPending = data.windows.length === 0 && !data.hasNoQuota
     const cacheLeft = data.cacheExpiresAt ? data.cacheExpiresAt - now : 0
     const isResting = !isWorking && !isCompacting
@@ -965,8 +1071,8 @@ export const register: Register = (on, options) => {
       one.warning ? `⚠ ${hasWord ? `${one.warningWord} ` : ''}${one.warning}` : ''
 
     // 2 cells between groups, 1 inside a group
-    const detail = pickDetail(e.props.bodyColumns, d => {
-      const head = 2 + cellWidth(nameParts.map(p => p.text).join('')) + (agentCount ? 1 + cellWidth(agentCount) : 0) + (effort ? 4 + cellWidth(effort) : 0)
+    const shape = pickFit(e.props.bodyColumns, d => {
+      const head = 2 + cellWidth(nameParts.map(p => p.text).join('')) + (marks ? 1 + cellWidth(marks) : 0) + (effort ? 4 + cellWidth(effort) : 0)
       const pending = isPending ? 2 + cellWidth(t.quotaPending) : 0
       const cache = cacheText(d.tokens)
       const tail = cache ? 2 + cellWidth(cache) : 0
@@ -977,17 +1083,17 @@ export const register: Register = (on, options) => {
       }, head + pending + tail)
     })
 
-    const cache = cacheText(detail.tokens)
+    const cache = cacheText(shape.tokens)
 
     // An item as runs of text with a space between them. A Button lays out only text inline, so the bar stays a run of its own.
     const pieces = (one: (typeof items)[number]) =>
       [
         [
-          <Text key="label" color={one.color} inverse={one.isBlinking} hover={one.id === 'context' && isClickable ? { underline: true } : undefined}>
+          <Text key="label" color={one.color} inverse={one.isBlinking} underline={one.id === 'context' && open?.kind === 'context'} hover={one.id === 'context' && isClickable ? { underline: true } : undefined}>
             {one.label}
           </Text>,
         ],
-        detail.bars
+        shape.bars
           ? barParts(one.bar, hasTip(one.id)).map(part =>
               part.tone === 'empty' ? (
                 <Text key={part.tone} dimColor>
@@ -1006,18 +1112,32 @@ export const register: Register = (on, options) => {
           </Text>,
         ],
         one.rise ? [<Text key="rise" color="warning">{one.rise}</Text>] : [],
-        one.warning ? [<Text key="warning" color="warning">{warningText(one, detail.tokens)}</Text>] : [],
+        one.warning ? [<Text key="warning" color="warning">{warningText(one, shape.tokens)}</Text>] : [],
         one.isFresh ? [<Text key="fresh" color="success">✦</Text>] : [],
-        !one.isFresh && detail.resets && one.reset ? [<Text key="reset" dimColor>{one.reset}</Text>] : [],
+        !one.isFresh && shape.resets && one.reset ? [<Text key="reset" dimColor>{one.reset}</Text>] : [],
         one.isTight
           ? [<Text key="tokens" color="warning">{one.tokens}</Text>]
-          : detail.tokens && one.tokens
+          : shape.tokens && one.tokens
             ? [<Text key="tokens" dimColor>{one.tokens}</Text>]
             : [],
       ].filter(piece => piece.length > 0)
 
+    const isWorkOpen = open?.kind === 'work'
+    const onHover = isClickable ? { underline: true } : undefined
+    const counts = [
+      agentCount ? [<Text key="count" color="claude" underline={isWorkOpen} hover={onHover}>{agentCount}</Text>] : [],
+      agentCount && failCount ? [<Text key="space" dimColor>{' '}</Text>] : [],
+      failCount ? [<Text key="failed" color="error" underline={isWorkOpen} hover={onHover}>{failCount}</Text>] : [],
+    ].flat()
+
+    // the band keeps its row, so the rest never scrolls; on a short terminal the rows take the margin too
+    const maxRows = e.props.maxRows ?? 24
+    const room = Math.min(DETAIL_ROWS, maxRows - 1)
+    const columns = e.props.bodyColumns ?? 80
+    const rows: Span[][] = !open ? [] : open.kind === 'work' ? workRows(jobs, pulse, t, now, columns, room) : context ? lensRows(open.lens, t, columns, room) : []
+
     return (
-      <Box flexDirection="column" marginTop={1}>
+      <Box flexDirection="column" marginTop={rows.length > 0 && rows.length + 2 > maxRows ? 0 : 1}>
         <Box gap="md">
           <Box gap="xs">
             <Text color={hasFailed ? 'error' : 'claude'} bold>
@@ -1030,7 +1150,15 @@ export const register: Register = (on, options) => {
                 </Text>
               ))}
             </Box>
-            {agentCount ? <Text color="claude">{agentCount}</Text> : null}
+            {marks && isClickable ? (
+              <Box key="work-hover">
+                <Button key="work" plain hover={CALM} onPress={() => toggleDetail($, 'work')}>
+                  {counts}
+                </Button>
+              </Box>
+            ) : marks ? (
+              <Box>{counts}</Box>
+            ) : null}
           </Box>
           {effort ? (
             <Text color="suggestion">
@@ -1041,7 +1169,7 @@ export const register: Register = (on, options) => {
           {items.map(one =>
             one.id === 'context' && isClickable ? (
               <Box key="context-hover">
-                <Button key="context" plain hover={CALM} onPress={() => toggleLens($)}>
+                <Button key="context" plain hover={CALM} onPress={() => toggleDetail($, 'context')}>
                   {pieces(one).flatMap((piece, i) => (i === 0 ? piece : [<Text key={`space-${i}`} dimColor>{' '}</Text>, ...piece]))}
                 </Button>
               </Box>
@@ -1053,6 +1181,21 @@ export const register: Register = (on, options) => {
           )}
           {cache ? isCounting ? <Text color="warning">{cache}</Text> : <Text dimColor>{cache}</Text> : null}
         </Box>
+        {rows.map((row, i) => (
+          <Box key={`row-${i}`}>
+            {row.map((one, k) =>
+              one.isDim ? (
+                <Text key={`part-${k}`} dimColor>
+                  {one.text}
+                </Text>
+              ) : (
+                <Text key={`part-${k}`} color={one.color} bold={one.isBold}>
+                  {one.text}
+                </Text>
+              ),
+            )}
+          </Box>
+        ))}
       </Box>
     )
   })

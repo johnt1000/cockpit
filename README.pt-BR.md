@@ -22,35 +22,69 @@ Em texto:
 | `7d` | Uso da janela de cota semanal. |
 | `↑1` | A janela subiu 1 ponto percentual na última leitura. Aparece por um minuto; enquanto houver agentes trabalhando, soma desde que eles começaram. A cota é da conta inteira, então outras sessões abertas também contam. |
 | `×2` | Agentes trabalhando agora, de um workflow ou da ferramenta Agent. O ícone se move enquanto houver algum. |
+| `✗1` | Agentes que falharam desde a sua última mensagem. Some quando você envia a próxima. |
 | `↺` | Quando a janela volta, no seu horário local. |
 | `⚠ acaba Qua 13:00` | No ritmo atual, a janela acaba nesse horário, antes de renovar. Substitui o `↺` enquanto isso valer. A mais de um dia de distância, mostra só o dia da semana. A janela semanal avisa mais tarde que a de 5 horas, porque noites e folgas diminuem o ritmo. |
 | `✦` | A janela acabou de renovar. Aparece por alguns segundos. |
 | `◷ cache 0:45` | O cache do prompt expira em 45 segundos. Aparece só no último minuto: um pedido feito depois que ele expira gasta mais cota. Com 50k tokens ou mais em jogo, mostra quantos: `0:45 · 152k`. |
 | `❄ 152k` | O cache do prompt expirou: a sua próxima mensagem grava esses tokens de novo no cache. Aparece a partir de 50k tokens, em uma sessão que ficou aberta, até você enviar uma mensagem. |
 | `Ctx` | Quanto da janela de contexto está ocupado, e a contagem de tokens. Usa a mesma janela que o `/context`, que pode ser menor que a do modelo. Durante a resposta, a contagem sobe ao vivo: é estimada pelo texto que chega e corrigida com o valor exato ao fim de cada pedido ao modelo, então inclui a última resposta. Logo depois de uma compactação, de um `/rewind` ou de um `/resume`, o `~` marca uma estimativa, até a próxima resposta trazer a medida. |
-| `⇣ 17k` | Tokens que faltam para a compactação automática, que acontece antes de a janela encher. Substitui a contagem de tokens quando resta um décimo da janela. Na cor de alerta, a última rodada acrescentou mais do que o que resta. |
+| `↓17k` | Tokens que faltam para a compactação automática, que acontece antes de a janela encher. Substitui a contagem de tokens quando resta um décimo da janela. Na cor de alerta, a última rodada acrescentou mais do que o que resta. |
 
 As cores passam para alerta em 70% e para erro em 90%; no contexto, o erro vem mais cedo quando a compactação automática aconteceria antes disso. A cota aparece depois da primeira resposta da sessão; uma conta sem cota de plano não mostra nenhuma. Uma janela que renova enquanto você está fora volta a 0% naquele momento.
 
 A cota é a mesma para todas as sessões abertas nesta máquina. Quando uma delas recebe um número novo, as outras acompanham em até 30 segundos, desde que estejam na mesma conta.
 
-Em terminal estreito, a faixa esconde primeiro os tokens, depois os horários e por fim as barras. O `⚠` e o `⇣` na cor de alerta sempre ficam.
+Em terminal estreito, a faixa esconde primeiro os tokens, depois os horários e por fim as barras. O `⚠` e o `↓` na cor de alerta sempre ficam.
 
-## O que enche o contexto
+## Ver mais
 
-Clique em `Ctx`, ou aperte `ctrl+x` e depois `l` no prompt, mesmo no meio de uma frase, e a faixa vira para mostrar do que o contexto é feito:
+Dois itens se abrem em linhas embaixo da faixa. Clique em um deles ou use o atalho no prompt, mesmo no meio de uma frase; repita para fechar. As linhas ficam abertas até você fechar e acompanham o que acontece. O seu rascunho fica como está.
+
+| Clique | Atalho | Mostra |
+| --- | --- | --- |
+| `×2` | `ctrl+x`, depois `j` | O que está rodando |
+| `Ctx` | `ctrl+x`, depois `l` | O que enche o contexto |
+
+São até sete linhas, menos em um terminal baixo. Os atalhos requerem o Claude Code 2.1.337 ou mais recente e não fazem nada se você já os usa para outra coisa. O clique funciona onde o Claude Code controla o mouse, que é o modo de tela cheia; não funciona no modo clássico, que o tmux usa por padrão.
+
+### O que está rodando
 
 ```
-✻ Ctx 62%  ░░░▒▒▓▓▓▓███████████████···········┆···  █ ferramentas ~150k (Read ~96k)  ▓ mensagens ~46k  ▒ anexos ~20k  ░ fixo ~32k
+✻ Opus 5.5 ×4 ✗1  ◑ Médio  5h ▰▱▱▱▱ 23% ↑3 ↺ 04:30  7d ▰▰▱▱▱ 40% ↺ Qui 21:00  Ctx ▰▰▱▱▱ 40% 159,4k/400k
+  ✗ check:api         falhou 14:32
+  ● review:types      Bash Run unit tests · 6m     9m    84k
+  ● review:tests      pensando                     9m    77k
+  ● find callers      Read band.ts +2              3m    41k
+  ▪ Local dev server  shell                       22m
 ```
 
-- **ferramentas**: chamadas de ferramentas e seus resultados, com a que mais ocupa.
+- `●` um agente: a ferramenta que ele está usando, há quanto tempo trabalha e os seus tokens. `+2` quer dizer que ele pediu mais duas ferramentas de uma vez.
+- `· 6m`: há quanto tempo ele está nesse mesmo passo, a partir de um minuto. Aos cinco, fica na cor de alerta e sobe na lista, porque o agente pode estar travado ou esperando por você.
+- `▪` um shell em segundo plano ou um monitor. O Claude Code passa para segundo plano o comando que estoura o tempo limite, então pode haver um ali sem você ter pedido.
+- `✗` o que falhou desde a sua última mensagem.
+- `+7`: quantos não couberam.
+
+Os tokens são os do último pedido do agente mais tudo o que ele escreveu. Servem para comparar agentes; não são a cota que cada um gastou.
+
+### O que enche o contexto
+
+```
+✻ Opus 5.5  ◑ Médio  5h ▰▱▱▱▱ 23% ↺ 04:30  7d ▰▰▱▱▱ 40% ↺ Qui 21:00  Ctx ▰▰▰▱▱ 62% 248,0k/400k
+  ░░░▒▒▓▓▓▓▓███████████████·········┆·····  ↓~92k
+  █ ferramentas  ~150k  Read ~96k · Bash ~31k · Grep ~12k
+  ▓ mensagens     ~46k
+  ▒ anexos        ~20k
+  ░ fixo          ~32k  System tools ~14k · Memory files ~9k
+```
+
+- **ferramentas**: chamadas de ferramentas e seus resultados, com as que mais ocupam.
 - **mensagens**: o que você e o Claude escreveram.
 - **anexos**: o que o Claude Code acrescenta à conversa, como arquivos e lembretes.
-- **fixo**: já está lá antes de a conversa começar: prompt de sistema, ferramentas, skills, arquivos de memória. A compactação não o diminui.
-- `┆`: onde a compactação automática acontece.
+- **fixo**: já está lá antes de a conversa começar: prompt de sistema, ferramentas, skills, arquivos de memória. A compactação não o diminui. Os nomes são os que o `/context` usa.
+- `┆`: onde a compactação automática acontece, e `↓` quantos tokens faltam para ela.
 
-Os números são estimativas do próprio Claude Code. Clique ou aperte de novo para a faixa voltar; ela também volta depois de 12 segundos ou quando uma resposta começa. O seu rascunho fica como está. O atalho requer o Claude Code 2.1.337 ou mais recente e não faz nada se você já usa `ctrl+x l` para outra coisa. O clique funciona onde o Claude Code controla o mouse, que é o modo de tela cheia; não funciona no modo clássico, que o tmux usa por padrão. Com `ctrl+x tab` você também chega ao `Ctx` e aperta Enter.
+Os números são estimativas do próprio Claude Code.
 
 ## Instalação
 
@@ -69,7 +103,7 @@ O padrão, `auto`, segue o idioma configurado no Claude Code, depois o do sistem
 
 ## Ligar e desligar
 
-`/cockpit off` esconde a faixa, os avisos e o atalho. `/cockpit on` traz tudo de volta, e `/cockpit` sozinho alterna. A escolha fica guardada para as próximas sessões, e as abertas acompanham em até 30 segundos.
+`/cockpit off` esconde a faixa, os avisos e os atalhos. `/cockpit on` traz tudo de volta, e `/cockpit` sozinho alterna. A escolha fica guardada para as próximas sessões, e as abertas acompanham em até 30 segundos.
 
 ## Alertas
 
@@ -83,7 +117,9 @@ Enquanto o modelo responde, a próxima célula de cada barra pisca na cor do íc
 
 - Lê as configurações de modelo, esforço e idioma, os números de cota, contexto e cache do prompt da sessão e as variáveis de ambiente `LC_ALL`, `LC_MESSAGES`, `LANG` e `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`.
 - Conta os caracteres da resposta enquanto ela chega, para estimar os tokens. Não guarda, altera nem envia o texto.
-- Usa um atalho no prompt, o `ctrl+x l`. Não vê as outras teclas nem o seu rascunho.
+- Acompanha o trabalho em segundo plano: o nome e os tokens de cada agente, as ferramentas que ele pede e do que tratam (uma descrição, um nome de arquivo, uma busca), e os shells e monitores em segundo plano. Nunca mostra um comando nem um prompt, exceto a primeira palavra de um shell sem descrição.
+- Percebe quando você envia uma mensagem e quando uma entra na fila, para apagar o `✗` e saber que uma tarefa em segundo plano terminou. Não guarda nada do texto.
+- Usa dois atalhos no prompt, `ctrl+x j` e `ctrl+x l`. Não vê as outras teclas nem o seu rascunho.
 - Guarda duas coisas na sua máquina, no espaço que o Claude Code dá a cada plugin: se a faixa está desligada e a última leitura da cota (porcentagens e horários de renovação), para as sessões abertas compartilharem.
 - Não acessa a rede, não executa comandos e não mexe nos seus arquivos.
 - Não aprova, bloqueia nem altera chamadas de ferramentas.

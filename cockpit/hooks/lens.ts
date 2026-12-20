@@ -1,18 +1,40 @@
 import type { SessionContextBreakdown } from 'claude-code'
 
-import type { Lens, LensPart } from '../types'
+import type { Lens, LensPart, Named } from '../types'
 import { cellWidth, fixedTokens, shortTokens } from './band'
 import type { Messages } from './i18n'
 
-// Pure logic of the band's second face: what fills the context, laid out in one row.
+// Pure logic of the context rows: what fills it, and the names that weigh the most.
 
-export const LENS_MS = 12_000
 const BAR = { min: 12, max: 40 }
 const NAME_CELLS = 16
 const FREE = '·'
 const LIMIT = '┆'
 
-export type Span = { text: string; color?: 'claude' | 'suggestion' | 'success' | 'inactive' | 'warning'; isDim?: boolean }
+const TOPS = { tools: 3, fixed: 2 }
+
+// a run of text in one tone, for the rows under the band
+export type Span = { text: string; color?: 'claude' | 'suggestion' | 'success' | 'inactive' | 'warning' | 'error'; isDim?: boolean; isBold?: boolean }
+
+export const spanWidth = (spans: readonly Span[]) => spans.reduce((n, one) => n + cellWidth(one.text), 0)
+
+// At most `columns` wide: what does not fit ends in "…".
+export function fit(spans: readonly Span[], columns: number): Span[] {
+  if (spanWidth(spans) <= columns) return [...spans]
+  if (columns < 1) return []
+  const kept: Span[] = []
+  let left = columns - 1
+  for (const one of spans) {
+    let text = ''
+    for (const c of one.text) {
+      if (cellWidth(c) > left) return [...kept, { ...one, text: `${text}…` }]
+      text += c
+      left -= cellWidth(c)
+    }
+    kept.push({ ...one, text })
+  }
+  return kept
+}
 
 // In the order they stand on the bar. The shading tells them apart without the color.
 const PARTS: readonly { id: LensPart; glyph: string; color: NonNullable<Span['color']> }[] = [
@@ -24,25 +46,25 @@ const PARTS: readonly { id: LensPart; glyph: string; color: NonNullable<Span['co
 
 // An MCP tool is told by its own name: "mcp__server__search" would be cut before it says anything.
 export function toolName(name: string): string {
-  const short = name.replace(/^mcp__.+?__/, '')
-  if (cellWidth(short) <= NAME_CELLS) return short
-  let cut = ''
-  for (const c of short) {
-    if (cellWidth(cut + c) > NAME_CELLS - 1) break
-    cut += c
-  }
-  return `${cut}…`
+  return fit([{ text: name.replace(/^mcp__.+?__/, '') }], NAME_CELLS).map(one => one.text).join('')
 }
 
 // Claude Code also counts as attachments what the fixed part already holds (the system prompt, the list of skills).
 // So tools and messages are taken as they come, and attachments are what is left of the conversation.
-export function lensOf(b: SessionContextBreakdown | undefined, openedAt: number): Lens | null {
+export function lensOf(b: SessionContextBreakdown | undefined): Lens | null {
   const fixed = fixedTokens(b)
   if (!b || fixed === null || b.rawMaxTokens <= 0) return null
   const conversation = b.totalTokens - fixed
-  const base = { openedAt, window: b.rawMaxTokens, compactAt: b.autoCompactThreshold ?? null }
+  // the types of older versions leave the id out
+  const categories: readonly { id?: string; kind: string; name: string; tokens: number }[] = b.categories
+  const heaviest: Named[] = categories
+    .filter(one => one.kind === 'used' && one.id !== 'messages' && one.tokens > 0)
+    .sort((x, y) => y.tokens - x.tokens)
+    .slice(0, TOPS.fixed)
+    .map(({ name, tokens }) => ({ name, tokens }))
+  const base = { window: b.rawMaxTokens, compactAt: b.autoCompactThreshold ?? null }
   const inside = b.messageBreakdown
-  if (!inside) return { ...base, parts: { fixed, attachments: 0, messages: conversation, tools: 0 }, top: null }
+  if (!inside) return { ...base, parts: { fixed, attachments: 0, messages: conversation, tools: 0 }, tops: { tools: [], fixed: heaviest } }
   const counted = {
     tools: inside.toolCallTokens + inside.toolResultTokens,
     messages: inside.userMessageTokens + inside.assistantMessageTokens,
@@ -51,13 +73,11 @@ export function lensOf(b: SessionContextBreakdown | undefined, openedAt: number)
   const scale = (n: number) => Math.round(sum > conversation ? (n * conversation) / sum : n)
   const tools = scale(counted.tools)
   const messages = Math.min(conversation - tools, scale(counted.messages))
-  const top = inside.toolCallsByType[0]
-  const topTokens = top ? scale(top.callTokens + top.resultTokens) : 0
-  return {
-    ...base,
-    parts: { fixed, attachments: conversation - tools - messages, messages, tools },
-    top: top && topTokens > 0 ? { name: toolName(top.name), tokens: topTokens } : null,
-  }
+  const named: Named[] = inside.toolCallsByType
+    .slice(0, TOPS.tools)
+    .map(one => ({ name: toolName(one.name), tokens: scale(one.callTokens + one.resultTokens) }))
+    .filter(one => one.tokens > 0)
+  return { ...base, parts: { fixed, attachments: conversation - tools - messages, messages, tools }, tops: { tools: named, fixed: heaviest } }
 }
 
 // Cells of each part, the free room last. Whatever holds tokens gets one; the largest remainders take what is left.
@@ -91,21 +111,23 @@ function lensBar(lens: Lens, length: number): Span[] {
   return [...PARTS.map(({ glyph, color }, i) => ({ text: glyph.repeat(cells[i] ?? 0), color })), ...tail].filter(one => one.text !== '')
 }
 
-export const spanWidth = (spans: readonly Span[]) => spans.reduce((n, one) => n + cellWidth(one.text), 0)
-
-// At most `columns` wide. It gives up the heaviest tool, then the figures, then the bar, then the words.
-export function lensRow(lens: Lens, t: Messages, columns: number): Span[] {
-  const legend = (hasTop: boolean, hasFigures: boolean): Span[] =>
-    [...PARTS].reverse().flatMap(({ id, glyph, color }) => {
-      if (lens.parts[id] <= 0) return []
-      const figure = hasFigures ? ` ~${shortTokens(lens.parts[id], t)}` : ''
-      const top = hasTop && id === 'tools' && lens.top ? ` (${lens.top.name} ~${shortTokens(lens.top.tokens, t)})` : ''
-      return [{ text: `  ${glyph}`, color }, { text: ` ${t.lens[id]}${figure}${top}`, isDim: true }]
-    })
-  for (const words of [legend(true, true), legend(false, true), legend(false, false)]) {
-    const room = columns - spanWidth(words) - 2
-    if (room >= BAR.min) return [{ text: '  ', isDim: true }, ...lensBar(lens, Math.min(BAR.max, room)), ...words]
-  }
-  const words = legend(false, false)
-  return spanWidth(words) <= columns ? words : []
+// The bar with the room left before automatic compaction, then one row for each part, its heaviest names beside it.
+// With fewer rows the last parts go; with fewer columns the names go from the end, then the bar shrinks.
+export function lensRows(lens: Lens, t: Messages, columns: number, rows: number): Span[][] {
+  const used = PARTS.reduce((n, { id }) => n + lens.parts[id], 0)
+  const room = lens.compactAt === null ? 0 : lens.compactAt - used
+  const left = room > 0 ? `  ↓~${shortTokens(room, t)}` : ''
+  const length = Math.max(BAR.min, Math.min(BAR.max, columns - 2 - cellWidth(left)))
+  const bar: Span[] = [{ text: '  ' }, ...lensBar(lens, length), ...(left ? [{ text: left, isDim: true }] : [])]
+  const parts = [...PARTS].reverse().filter(({ id }) => lens.parts[id] > 0)
+  const nameCells = Math.max(0, ...parts.map(({ id }) => cellWidth(t.lens[id])))
+  const figureCells = Math.max(0, ...parts.map(({ id }) => cellWidth(shortTokens(lens.parts[id], t)) + 1))
+  const body = parts.map(({ id, glyph, color }): Span[] => {
+    const name = t.lens[id] + ' '.repeat(nameCells - cellWidth(t.lens[id]))
+    const row: Span[] = [{ text: '  ' }, { text: glyph, color }, { text: ` ${name}  ${`~${shortTokens(lens.parts[id], t)}`.padStart(figureCells)}` }]
+    const names = id === 'tools' || id === 'fixed' ? lens.tops[id].map(one => `${one.name} ~${shortTokens(one.tokens, t)}`) : []
+    while (names.length > 0 && spanWidth(row) + 2 + cellWidth(names.join(' · ')) > columns) names.pop()
+    return names.length > 0 ? [...row, { text: `  ${names.join(' · ')}`, isDim: true }] : row
+  })
+  return [bar, ...body].slice(0, Math.max(0, rows)).map(row => fit(row, columns))
 }

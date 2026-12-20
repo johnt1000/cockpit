@@ -1,8 +1,12 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { MESSAGES, resolveLocale } from './i18n'
-import { alertLevel, bar, barParts, cellWidth, coldCache, contextCount, crewRise, estimateTokens, icon, isSameAccount, isTipOn, loadedContext, morphFrame, paceEta, readShared, runsOutLabel, timeLabel, topLevel } from './band'
-import { lensCells, lensOf, lensRow, spanWidth, toolName } from './lens'
+import { alertLevel, bar, barParts, cellWidth, coldCache, contextCount, estimateTokens, icon, isSameAccount, isTipOn, loadedContext, morphFrame, paceEta, readShared, runsOutLabel, timeLabel, topLevel } from './band'
+import { lensCells, lensOf, lensRows, spanWidth, toolName } from './lens'
+import type { Span } from './lens'
+import { NONE, age, clean, crewRise, doingOf, ended, forgiven, noticeEnd, rejoined, settled, started, workRows } from './work'
+import type { Pulse } from './work'
+import type { Job, Work } from '../types'
 
 const BAND = { plugin: 'cockpit', component: 'AbovePrompt', props: { hasSurvey: false } as never } as const
 const CONFIG_ROWS: never = [
@@ -836,7 +840,12 @@ for (const animations of [true, false]) {
     await $.turn.start({ turnId: 'fork', agentId: 'fork', text: '' } as never)
     expect(await text(/×/)).toBe(undefined)
 
-    for (const prompt of ['one', 'two']) await $.agent.spawn({ prompt, description: prompt, subagentType: 'general-purpose' } as never)
+    // told in either order: the spawn first, or the turn first; a spawn with no turn is nothing yet
+    await $.agent.spawn({ prompt: 'one', description: 'one', subagentType: 'general-purpose' } as never)
+    expect(await text(/×/)).toBe(undefined)
+    for (const id of ['a1', 'a2']) await $.turn.start({ turnId: id, agentId: id, text: '' } as never)
+    expect(await text(/×/)).toBe('×1')
+    await $.agent.spawn({ prompt: 'two', description: 'two', subagentType: 'general-purpose' } as never)
     expect(await text(/×/)).toBe('×2')
     expect((await icons()) > 1).toBe(animations)
 
@@ -869,11 +878,11 @@ for (const animations of [true, false]) {
 }
 
 test('what the quota went up by while agents work starts over with a new window', () => {
-  const crew = { since: 0, known: ['a'], running: ['a'], from: [{ kind: 'five_hour', percentUsed: 90, resetsAt: '2026-12-17T20:00:00Z' }] }
+  const crew = { ...NONE, from: [{ kind: 'five_hour', percentUsed: 90, resetsAt: '2026-12-17T20:00:00Z' }] }
   expect(crewRise(crew, { kind: 'five_hour', percentUsed: 92.5, resetsAt: '2026-12-17T20:00:00Z' })).toBe(2.5)
   expect(crewRise(crew, { kind: 'five_hour', percentUsed: 4, resetsAt: '2026-12-18T01:00:00Z' })).toBe(4)
   expect(crewRise(crew, { kind: 'seven_day', percentUsed: 4 })).toBe(0)
-  expect(crewRise(null, { kind: 'five_hour', percentUsed: 4 })).toBe(0)
+  expect(crewRise(NONE, { kind: 'five_hour', percentUsed: 4 })).toBe(0)
 })
 
 // ---------- the room before automatic compaction ----------
@@ -890,13 +899,13 @@ test('close to automatic compaction, the count gives way to the room left', () =
   const t = MESSAGES.en
   const at200 = (tokens: number, more = {}) => contextCount({ tokens, window: 200_000, percent: 0 }, { compactAt: 167_000, ...more }, t)
   expect(at200(124_000)).toEqual({ text: '124.0k/200k', isWarning: false })
-  expect(at200(150_000)).toEqual({ text: '⇣ 17k', isWarning: false })
-  expect(at200(170_000).text).toBe('⇣ 0')
-  expect(contextCount({ tokens: 150_000, window: 200_000, percent: 75, isEstimate: true }, { compactAt: 167_000 }, t).text).toBe('⇣ ~17k')
+  expect(at200(150_000)).toEqual({ text: '↓17k', isWarning: false })
+  expect(at200(170_000).text).toBe('↓0')
+  expect(contextCount({ tokens: 150_000, window: 200_000, percent: 75, isEstimate: true }, { compactAt: 167_000 }, t).text).toBe('↓~17k')
   expect(contextCount({ tokens: 199_000, window: 200_000, percent: 99 }, { compactAt: null }, t).text).toBe('199.0k/200k')
   // the last turn added 40k, and 27k were left at its end: a warning, which holds while the count climbs
-  expect(at200(140_000, { endedAt: 140_000, growth: 40_000 })).toEqual({ text: '⇣ 27k', isWarning: true })
-  expect(at200(145_000, { endedAt: 140_000, growth: 40_000 })).toEqual({ text: '⇣ 22k', isWarning: true })
+  expect(at200(140_000, { endedAt: 140_000, growth: 40_000 })).toEqual({ text: '↓27k', isWarning: true })
+  expect(at200(145_000, { endedAt: 140_000, growth: 40_000 })).toEqual({ text: '↓22k', isWarning: true })
   expect(at200(140_000, { endedAt: 140_000, growth: 20_000 }).isWarning).toBe(false)
 })
 
@@ -929,25 +938,31 @@ test('a 200k session is told before it is compacted, and what a turn adds is mea
   await turn(100_000)
   expect(await text(/200k$/)).toBe('100.0k/200k')
   await turn(140_000)
-  expect(await text(/⇣/)).toBe('⇣ 27k')
+  expect(await text(/↓/)).toBe('↓27k')
   await turn(158_000)
-  expect(await text(/⇣/)).toBe('⇣ 9k')
+  expect(await text(/↓/)).toBe('↓9k')
   expect(toasts).toEqual(['Context at 70%', 'Context at 79%'])
 
   session.context = { tokens: 158_000, window: 200_000, percent: 79, breakdown: limits(200_000) } as never
   await $.config.set({ key: 'autoCompactEnabled', value: false } as never)
-  expect(await text(/⇣/)).toBe(undefined)
+  expect(await text(/↓/)).toBe(undefined)
   expect(await text(/200k$/)).toBe('158.0k/200k')
 })
 
-// ---------- the lens ----------
-// The test kit cannot press a key at the prompt, so these open it with a click: the shortcut is checked in a live session.
+// ---------- the rows under the band ----------
+// The test kit cannot press a key at the prompt, so these open them with a click: the shortcuts are checked in a live session.
 
 const breakdown = (inside?: { tools: number; messages: number; attachments: number }) =>
   ({
     ...limits(400_000, 367_000),
     totalTokens: 248_000,
-    categories: [{ id: 'system_prompt', tokens: 32_000 }, { id: 'messages', tokens: 216_000 }],
+    categories: [
+      { id: 'system_prompt', name: 'System prompt', kind: 'used', tokens: 9_000 },
+      { id: 'system_tools', name: 'System tools', kind: 'used', tokens: 14_000 },
+      { id: 'memory_files', name: 'Memory files', kind: 'used', tokens: 9_500 },
+      { id: 'messages', name: 'Messages', kind: 'used', tokens: 216_000 },
+      { id: 'free_space', name: 'Free space', kind: 'free', tokens: 150_000 },
+    ],
     messageBreakdown: inside && {
       toolCallTokens: 0,
       toolResultTokens: inside.tools,
@@ -956,52 +971,184 @@ const breakdown = (inside?: { tools: number; messages: number; attachments: numb
       attachmentTokens: inside.attachments,
       redirectedContextTokens: 0,
       unattributedTokens: 0,
-      toolCallsByType: [{ name: 'mcp__claude_ai_Gmail__search_threads', callTokens: 0, resultTokens: inside.tools }],
+      toolCallsByType: [
+        { name: 'mcp__claude_ai_Gmail__search_threads', callTokens: 0, resultTokens: inside.tools * 0.6 },
+        { name: 'Bash', callTokens: 0, resultTokens: inside.tools * 0.4 },
+      ],
       attachmentsByType: [],
     },
   }) as never
 
+const FULL = breakdown({ tools: 150_000, messages: 46_000, attachments: 90_000 })
+const plain = (rows: Span[][]) => rows.map(row => row.map(one => one.text).join('').trimEnd())
+
 test('the lens tells apart what fills the context, and its parts add up to the total', () => {
   // attachments come with parts counted elsewhere: only what is left of the conversation is theirs
-  const lens = lensOf(breakdown({ tools: 150_000, messages: 46_000, attachments: 90_000 }), 0)
+  const lens = lensOf(FULL)
   expect(lens?.parts).toEqual({ fixed: 32_000, attachments: 20_000, messages: 46_000, tools: 150_000 })
-  expect(lens?.top).toEqual({ name: 'search_threads', tokens: 150_000 })
+  expect(lens?.tops.tools).toEqual([{ name: 'search_threads', tokens: 90_000 }, { name: 'Bash', tokens: 60_000 }])
+  expect(lens?.tops.fixed).toEqual([{ name: 'System tools', tokens: 14_000 }, { name: 'Memory files', tokens: 9_500 }])
   // counted above the total: scaled down to it
-  const over = lensOf(breakdown({ tools: 300_000, messages: 132_000, attachments: 0 }), 0)
+  const over = lensOf(breakdown({ tools: 300_000, messages: 132_000, attachments: 0 }))
   expect(over?.parts).toEqual({ fixed: 32_000, attachments: 0, messages: 66_000, tools: 150_000 })
-  expect(lensOf(breakdown(), 0)?.parts).toEqual({ fixed: 32_000, attachments: 0, messages: 216_000, tools: 0 })
-  expect(lensOf(undefined, 0)).toBe(null)
+  expect(lensOf(breakdown())?.parts).toEqual({ fixed: 32_000, attachments: 0, messages: 216_000, tools: 0 })
+  expect(lensOf(undefined)).toBe(null)
   expect(toolName('a_tool_with_a_very_long_name')).toBe('a_tool_with_a_v…')
 })
 
-test('a click on the context turns the band over and back; it also turns back by itself, or when a turn starts', async ($, on) => {
-  const { clock, text } = await open($, on, {
-    context: { tokens: 248_000, window: 400_000, percent: 62, breakdown: breakdown({ tools: 150_000, messages: 46_000, attachments: 90_000 }) },
-  })
+test('the context rows: the bar with the room left, then each part with its heaviest names', () => {
+  const lens = lensOf(FULL)
+  if (!lens) throw new Error('no lens')
+  expect(plain(lensRows(lens, MESSAGES.en, 100, 7))).toEqual([
+    '  ░░░▒▒▓▓▓▓▓███████████████···········┆···  ↓~119k',
+    '  █ tools        ~150k  search_threads ~90k · Bash ~60k',
+    '  ▓ messages      ~46k',
+    '  ▒ attachments   ~20k',
+    '  ░ fixed         ~32k  System tools ~14k · Memory files ~10k',
+  ])
+  expect(plain(lensRows(lens, MESSAGES.en, 46, 2))[1]).toBe('  █ tools        ~150k  search_threads ~90k')
+  expect(lensRows(lens, MESSAGES.en, 46, 2).length).toBe(2)
+  // compaction off, or already passed: no figure to give
+  expect(plain(lensRows({ ...lens, compactAt: null }, MESSAGES.en, 100, 1))[0]).not.toContain('↓')
+  expect(plain(lensRows({ ...lens, compactAt: 200_000 }, MESSAGES.en, 100, 1))[0]).not.toContain('↓')
+
+  for (const tools of [0, 1, 500, 90_000, 400_000])
+    for (let length = 12; length <= 40; length++) {
+      const cells = lensCells({ window: 400_000, parts: { fixed: 3, attachments: 0, messages: 1, tools } }, length)
+      expect(cells.reduce((n, one) => n + one, 0)).toBe(length)
+      expect(cells.every((one, i) => one >= ([3, 0, 1, tools][i] ? 1 : 0))).toBe(true)
+    }
+})
+
+const agent = (id: string, startedAt = 0, more: Partial<Job> = {}): Job => ({ id, kind: 'agent', label: id, startedAt, ...more })
+const doing = (what: string | null, since: number, tokens = 0): Pulse => ({ doing: what, since, tokens, out: 0 })
+const MIN = 60_000
+
+test('the list of background tasks has the last word, but for what it does not name', () => {
+  const w: Work = {
+    ...NONE,
+    jobs: [agent('listed'), agent('gone'), agent('ofRun', 0, { runId: 'wf_1' }), agent('child', 0, { parentId: 'listed' }), agent('orphan', 0, { parentId: 'gone' }), agent('new', 99_000), { id: 'sh', kind: 'shell', label: 'sh', startedAt: 0 }],
+  }
+  const list = [
+    { id: 'listed', type: 'subagent', description: 'x' },
+    { id: 'run', type: 'workflow', description: 'x' },
+    { id: 'unheard', type: 'shell', description: 'a  server' },
+    { id: 'unknown', type: 'subagent', description: 'x' },
+  ]
+  expect(settled(w, list, 100_000).jobs.map(j => j.id)).toEqual(['listed', 'ofRun', 'child', 'new', 'unheard'])
+  expect(settled(w, list, 100_000).jobs[4]).toEqual({ id: 'unheard', kind: 'shell', label: 'a server', startedAt: null })
+  expect(settled(w, [], 100_000).jobs.map(j => j.id)).toEqual(['new'])
+})
+
+test('the notice of an end is read once, and never from anything but a notice', () => {
+  const notice = (status: string) => `<task-notification>\n<task-id>b1</task-id>\n<status>${status}</status>\n<summary>failed</summary>\n</task-notification>`
+  expect(noticeEnd(notice('completed'))).toEqual({ id: 'b1', hasFailed: false })
+  expect(noticeEnd(notice('failed'))).toEqual({ id: 'b1', hasFailed: true })
+  expect(noticeEnd(notice('running'))).toBe(null)
+  expect(noticeEnd('<task-notification>\n<task-id>m1</task-id>\n<event>x</event>')).toBe(null)
+  expect(noticeEnd(`look at this: ${notice('failed')}`)).toBe(null)
+  const one = started(NONE, { id: 'b1', kind: 'shell', label: 'tests', startedAt: 0 }, 0, [])
+  const after = ended(one, 'b1', true, 5)
+  expect(after.failed).toEqual([{ id: 'b1', kind: 'shell', label: 'tests', at: 5 }])
+  expect(ended(after, 'b1', true, 6)).toBe(after)
+  expect(forgiven(NONE)).toBe(NONE)
+  // an agent of a workflow takes its shells along; any other leaves them running
+  const tree: Work = { ...NONE, jobs: [agent('a'), agent('b', 0, { parentId: 'a' }), { id: 's', kind: 'shell', label: 's', startedAt: 0, parentId: 'a' }] }
+  expect(ended(tree, 'a', false, 1).jobs.map(j => j.id)).toEqual(['b', 's'])
+  const run = { ...tree, jobs: tree.jobs.map(j => (j.id === 'a' ? { ...j, runId: 'wf_1' } : j)) }
+  expect(ended(run, 'a', false, 1).jobs.map(j => j.id)).toEqual(['b'])
+})
+
+// Only Claude Code itself can swap a conversation: the crossing itself is checked in a live session.
+test('what was at work crosses a /clear, but for what ended meanwhile', () => {
+  const before: Work = { ...NONE, jobs: [agent('a'), agent('over'), { id: 's', kind: 'shell', label: 's', startedAt: 0 }], from: [], since: 5 }
+  const after = rejoined({ ...NONE, jobs: [agent('a', 9), agent('new', 9)] }, before, job => job.id !== 'over')
+  expect(after).toEqual({ jobs: [{ id: 's', kind: 'shell', label: 's', startedAt: 0 }, agent('a', 9), agent('new', 9)], failed: [], from: [], since: 5 })
+})
+
+test('what an agent is doing: the tool and its target, never the command', () => {
+  expect(doingOf([{ name: 'Bash', input: { command: 'curl -H "Authorization: x"', description: 'Call the API' } }])).toBe('Bash Call the API')
+  expect(doingOf([{ name: 'Bash', input: { command: 'secret' } }])).toBe('Bash')
+  expect(doingOf([{ name: 'Read', input: { file_path: '/a/b/band.ts' } }, { name: 'Grep' }, { name: 'Grep' }])).toBe('Read band.ts +2')
+  expect(doingOf([{ name: 'WebFetch', input: { url: 'https://user:pass@docs.python.org:443/3/?q=1' } }])).toBe('WebFetch docs.python.org')
+  expect(doingOf([{ name: 'SubagentHandback' }])).toBe(null)
+  expect(clean('a\n\tb\u0007 🚀 c')).toBe('a b c')
+  expect([12_000, 9 * MIN, 65 * MIN, 49 * 60 * MIN].map(age)).toEqual(['12s', '9m', '1h05', '2d'])
+})
+
+test('the work rows: failures, then the quiet ones, then the rest, with the heaviest in bold', () => {
+  const now = NOW
+  const w: Work = {
+    ...NONE,
+    failed: [{ id: 'f', kind: 'agent', label: 'check:api', at: now }],
+    jobs: [agent('parent', now - 12 * MIN), agent('inner', now - 2 * MIN, { parentId: 'parent' }), agent('review:types', now - 9 * MIN), { id: 's', kind: 'shell', label: 'Dev server', startedAt: now - 22 * MIN }],
+  }
+  const pulse = new Map([
+    ['parent', doing('Agent inner', now - 8 * MIN, 12_000)],
+    ['inner', doing(null, now - 1_000, 18_000)],
+    ['review:types', doing('Bash Run unit tests', now - 6 * MIN, 84_000)],
+  ])
+  const rows = workRows(w, pulse, MESSAGES.en, now, 90, 7)
+  expect(plain(rows)).toEqual([
+    `  ✗ check:api     failed ${timeLabel(now, now, MESSAGES.en)}`,
+    '  ● review:types  Bash Run unit tests · 6m     9m    84k',
+    '  ● parent        Agent inner · 8m            12m    12k',
+    '  ● inner         thinking                     2m    18k',
+    '  ▪ Dev server    shell                       22m',
+  ])
+  expect(rows[1]?.find(one => one.text.includes('6m'))?.color).toBe('warning')
+  // one that waits for an agent of its own is not quiet
+  expect(rows[2]?.find(one => one.text.includes('8m'))?.color).toBe(undefined)
+  expect(rows.map(row => row.some(one => one.isBold))).toEqual([false, true, false, false, false])
+  expect(plain(workRows(NONE, pulse, MESSAGES.en, now, 90, 7))).toEqual(['  nothing running'])
+})
+
+const CROWD: Work = {
+  ...NONE,
+  failed: Array.from({ length: 4 }, (_, i) => ({ id: `f${i}`, kind: 'agent' as const, label: `audit:失敗${i}`, at: NOW })),
+  jobs: Array.from({ length: 16 }, (_, i) => agent(`a${i}`, NOW - i * MIN, { label: `audit the ${'very '.repeat(i)}long module ${i}` })),
+}
+const CROWD_PULSE = new Map(CROWD.jobs.map((j, i) => [j.id, doing(i % 3 ? `Bash ${'実行する '.repeat(i)}` : null, NOW - i * 30_000, i * 70_000)]))
+
+test('twenty at once give seven rows, and neither view is ever wider or taller than its room', () => {
+  expect(plain(workRows(CROWD, CROWD_PULSE, MESSAGES.en, NOW, 120, 7)).length).toBe(7)
+  expect(plain(workRows(CROWD, CROWD_PULSE, MESSAGES.en, NOW, 120, 7))[6]).toBe('  +14')
+  expect(plain(workRows(CROWD, CROWD_PULSE, MESSAGES.en, NOW, 120, 1))).toEqual([`  ✗ audit:失敗0  failed ${timeLabel(NOW, NOW, MESSAGES.en)}`])
+  expect(workRows(CROWD, CROWD_PULSE, MESSAGES.en, NOW, 120, 0)).toEqual([])
+  const lens = lensOf(FULL)
+  if (!lens) throw new Error('no lens')
+  for (const t of Object.values(MESSAGES))
+    for (let columns = 0; columns <= 160; columns++)
+      for (const limit of [1, 3, 7]) {
+        const views = [workRows(CROWD, CROWD_PULSE, t, NOW, columns, limit), lensRows(lens, t, columns, limit), workRows(NONE, CROWD_PULSE, t, NOW, columns, limit)]
+        for (const rows of views) {
+          expect(rows.length <= limit).toBe(true)
+          expect(rows.every(row => spanWidth(row) <= columns)).toBe(true)
+        }
+      }
+})
+
+test('a click on the context opens its rows and closes them; they stay, and follow the context', async ($, on) => {
+  const { clock, text, session } = await open($, on, { context: { tokens: 248_000, window: 400_000, percent: 62, breakdown: FULL }, rateLimits: [{ kind: 'five_hour', percentUsed: 10 }] })
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  const click = async () => {
-    await ui.press({ key: 'context' })
+  const click = async (key: string) => {
+    await ui.press({ key })
     await clock.advance(1)
   }
+  await click('context')
+  expect(await text(/tools/)).toBe(' tools        ~150k')
+  // the band stays on top
   expect(await text(/400k$/)).toBe('248.0k/400k')
-  await click()
-  expect(await text(/tools/)).toBe(' tools ~150k (search_threads ~150k)')
-  expect(await text(/^62%$/)).toBe('62%')
-  expect(await text(/400k$/)).toBe(undefined)
-  await click()
-  expect(await text(/tools/)).toBe(undefined)
-  expect(await text(/400k$/)).toBe('248.0k/400k')
-
-  await click()
-  await clock.advance(11_000)
-  expect(await text(/tools/)).toBe(' tools ~150k (search_threads ~150k)')
-  await clock.advance(1_100)
-  expect(await text(/tools/)).toBe(undefined)
-
-  await click()
-  await $.turn.start({ turnId: 'agent', agentId: 'a1', text: '' } as never)
-  expect(await text(/tools/)).toBe(' tools ~150k (search_threads ~150k)')
+  expect(await text(/^5h$/)).toBe('5h')
+  await clock.advance(HOUR)
   await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  expect(await text(/tools/)).toBe(' tools        ~150k')
+
+  const more = { tokens: 248_000, window: 400_000, percent: 62, breakdown: breakdown({ tools: 190_000, messages: 20_000, attachments: 0 }) }
+  session.context = more as never
+  await $.session.measure({ changed: ['context'], context: more, rateLimits: [] } as never)
+  expect(await text(/tools/)).toBe(' tools        ~190k')
+  await click('context')
   expect(await text(/tools/)).toBe(undefined)
   await ui.unmount()
 
@@ -1011,20 +1158,107 @@ test('a click on the context turns the band over and back; it also turns back by
   await desktop.unmount()
 })
 
-test('the lens fits any width, in every language', () => {
-  const lens = lensOf(breakdown({ tools: 150_000, messages: 46_000, attachments: 90_000 }), 0)
-  if (!lens) throw new Error('no lens')
-  for (const t of Object.values(MESSAGES)) for (let columns = 0; columns <= 160; columns++) expect(spanWidth(lensRow(lens, t, columns)) <= columns).toBe(true)
-  const text = (columns: number) => lensRow(lens, MESSAGES.en, columns).map(one => one.text).join('')
-  expect(text(130)).toBe('  ░░░▒▒▓▓▓▓███████████████···········┆···  █ tools ~150k (search_threads ~150k)  ▓ messages ~46k  ▒ attachments ~20k  ░ fixed ~32k')
-  expect(text(45)).toBe('  █ tools  ▓ messages  ▒ attachments  ░ fixed')
+// A session whose agents, shells and lists of tasks the test drives.
+async function working($: any, on: any, options: { context?: object } = {}) {
+  on('session.state', (_: unknown, e: { status: string }) => ({ status: e.status }))
+  on('agent.spawn', (_: unknown, e: { prompt: string }) => ({ model: 'claude-haiku-5-5', agentId: e.prompt }))
+  on('classic.Stop', () => ({}))
+  on('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
+  on('tool.run', { tool: 'Bash' }, () => ({ result: { stdout: '', stderr: '', backgroundTaskId: 'sh1' } }))
+  const base = await open($, on, { context: { tokens: 248_000, window: 400_000, percent: 62, breakdown: FULL }, ...options })
+  const start = async (id: string) => {
+    await $.agent.spawn({ prompt: id, description: `work ${id}`, subagentType: 'general-purpose' })
+    await $.turn.start({ turnId: id, agentId: id, text: '' })
+  }
+  const end = (id: string, reason = 'answer') => $.turn.complete({ turnId: id, agentId: id, reason, answer: '', durationMs: 1 })
+  return { ...base, start, end }
+}
 
-  for (const tools of [0, 1, 500, 90_000, 400_000])
-    for (let length = 12; length <= 40; length++) {
-      const cells = lensCells({ window: 400_000, parts: { fixed: 3, attachments: 0, messages: 1, tools } }, length)
-      expect(cells.reduce((n, one) => n + one, 0)).toBe(length)
-      expect(cells.every((one, i) => one >= ([3, 0, 1, tools][i] ? 1 : 0))).toBe(true)
-    }
+test('an agent that failed is told until the person writes again, not until a notice wakes Claude', async ($, on) => {
+  const { text, start, end } = await working($, on)
+  await start('a1')
+  await start('a2')
+  await end('a1', 'error')
+  expect(await text(/×/)).toBe('×1')
+  expect(await text(/✗/)).toBe('✗1')
+  await end('a2', 'aborted')
+  expect(await text(/×/)).toBe(undefined)
+  expect(await text(/✗/)).toBe('✗1')
+  for (const kind of ['task-notification', 'peer-send-message', 'scheduled-trigger']) await $.prompt.submit({ text: 'x', wait: false, origin: { kind } } as never)
+  await $.turn.start({ turnId: 't1', text: '<agent-message from="a2">' } as never)
+  expect(await text(/✗/)).toBe('✗1')
+  await $.prompt.submit({ text: 'go on', wait: false, origin: { kind: 'composer' } } as never)
+  expect(await text(/✗/)).toBe(undefined)
+})
+
+test('the work rows open with a click, follow what runs, and give way to the context', async ($, on) => {
+  on('turn.step', async function* () {
+    const usage = { input_tokens: 1_000, cache_read_input_tokens: 20_000, cache_creation_input_tokens: 0, output_tokens: 500 }
+    return { turnId: 'a1', index: 0, answer: '', toolUses: [{ name: 'Read', input: { file_path: '/x/band.ts' } }], stopReason: 'tool_use', usage } as never
+  })
+  const { text, clock, start, end } = await working($, on)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const click = async (key: string) => {
+    await ui.press({ key })
+    await clock.advance(1)
+  }
+  await start('a1')
+  await $.tool.run({ tool: 'Bash', tool_use_id: 'u1', command: 'npm run dev', description: 'Local dev server', run_in_background: true } as never)
+  expect(await text(/×/)).toBe('×1')
+  await click('work')
+  expect(await text(/^work a1/)).toBe('work a1         ')
+  expect(await text(/^Local dev/)).toBe('Local dev server')
+  for await (const _ of $.turn.step({ turnId: 'a1', agentId: 'a1', index: 0, model: 'haiku', messageCount: 1 } as never)) {
+    // just drain the stream
+  }
+  await clock.advance(61_000)
+  expect(await text(/band\.ts/)).toBe('Read band.ts · 1m')
+  expect(await text(/^ +22k$/)).toBe('    22k')
+
+  await click('context')
+  expect(await text(/^work a1/)).toBe(undefined)
+  expect(await text(/tools/)).toBe(' tools        ~150k')
+  await click('work')
+  expect(await text(/tools/)).toBe(undefined)
+
+  // the shell outlives the agents, and the count stays to close the rows with a click
+  await end('a1')
+  await $.session.state({ status: 'idle' } as never)
+  expect(await text(/^work a1/)).toBe(undefined)
+  expect(await text(/×/)).toBe('×0')
+  expect(await text(/^Local dev/)).toBe('Local dev server')
+  await $.session.append({ door: 'queue', origin: { kind: 'engine' }, uuid: 'q1', message: { type: 'user', role: 'user', content: [{ type: 'text', text: '<task-notification>\n<task-id>sh1</task-id>\n<status>completed</status>' }] } } as never)
+  await clock.advance(1)
+  expect(await text(/nothing/)).toBe('  nothing running')
+  await click('work')
+  expect(await text(/nothing|×/)).toBe(undefined)
+  await ui.unmount()
+})
+
+test('a short terminal gives the rows less room, and they never ask for more', async ($, on) => {
+  const { start } = await working($, on)
+  for (let i = 0; i < 20; i++) await start(`a${i}`)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { hasSurvey: false, maxRows: 5, bodyColumns: 80 } as never })
+  await ui.press({ key: 'work' })
+  expect((await ui.find({ type: 'Text', text: /^ {2}\+/ }))?.text).toBe('  +17')
+  await ui.unmount()
+  // the least a terminal of 24 rows was seen to give
+  const least = await $.ui.mount({ ...BAND, surface: 'terminal', props: { hasSurvey: false, maxRows: 2, bodyColumns: 80 } as never })
+  expect((await least.find({ type: 'Text', text: /^work a0/ }))?.text).toBe('work a0')
+  expect(await least.find({ type: 'Text', text: /^work a1|^ {2}\+/ })).toBeFalsy()
+  await least.unmount()
+})
+
+test('agents at work outlive a /clear', async ($, on) => {
+  const { text, start, end } = await working($, on)
+  await start('a1')
+  await start('a2')
+  await end('a2', 'error')
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: {} } as never)
+  expect(await text(/×/)).toBe('×1')
+  expect(await text(/✗/)).toBe(undefined)
+  await end('a1')
+  expect(await text(/×/)).toBe(undefined)
 })
 
 // ---------- /cockpit on and off ----------

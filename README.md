@@ -22,35 +22,69 @@ The same band in English:
 | `7d` | Usage of the weekly quota window. |
 | `↑1` | The window went up 1 percentage point in the last reading. Shown for one minute; while agents work, it adds up from when they started. The quota is the whole account's, so other open sessions count too. |
 | `×2` | Agents working now, from a workflow or the Agent tool. The icon moves while there are any. |
+| `✗1` | Agents that failed since your last message. It goes away when you send the next one. |
 | `↺` | When the window resets, in your local time. |
 | `⚠ out Wed 13:00` | At the current pace, the window runs out at that time, before it resets. It replaces `↺` while that holds. More than a day ahead it gives only the weekday. The weekly window warns later than the 5-hour one, since nights and days off slow the pace down. |
 | `✦` | The window has just reset. Shown for a few seconds. |
 | `◷ cache 0:45` | The prompt cache expires in 45 seconds. Shown in its last minute only: a request after it expires costs more quota. With 50k tokens or more at stake, it says how many: `0:45 · 152k`. |
 | `❄ 152k` | The prompt cache has expired: your next message caches those tokens again. Shown from 50k tokens, in a session left open, until you send a message. |
 | `Ctx` | How full the context window is, and the token count. It measures against the same window as `/context`, which can be smaller than the model's. During a response the count climbs live: it is estimated from the text coming in, then set to the exact figure at the end of each model request, so it includes the latest reply. Right after a compaction, a rewind or a resume, `~` marks an estimate, until the next response measures it. |
-| `⇣ 17k` | Tokens left before automatic compaction, which runs before the window is full. It replaces the token count when the room is down to a tenth of the window. In the warning color, the last turn added more than what is left. |
+| `↓17k` | Tokens left before automatic compaction, which runs before the window is full. It replaces the token count when the room is down to a tenth of the window. In the warning color, the last turn added more than what is left. |
 
 Colors turn to warning at 70% and to error at 90%; the context turns to error earlier when automatic compaction would come before that. Quota figures appear after the first response of a session; an account without a plan quota shows none. A window that resets while you are away goes back to 0% at that moment.
 
 The quota is the same for every session you have open on this machine. When one of them gets a new figure, the others follow within 30 seconds, as long as they are on the same account.
 
-When the terminal is narrow, the band drops the token counts first, then the reset times, then the bars. A `⚠`, and a `⇣` in the warning color, always stay.
+When the terminal is narrow, the band drops the token counts first, then the reset times, then the bars. A `⚠`, and a `↓` in the warning color, always stay.
 
-## What fills the context
+## Seeing more
 
-Click `Ctx`, or press `ctrl+x` and then `l` at the prompt, even in the middle of a sentence, and the band turns over to show what the context is made of:
+Two items open into rows under the band. Click one, or press its shortcut at the prompt, even in the middle of a sentence; do it again to close. The rows stay open until you close them, and keep up with what happens. Your draft stays as it is.
+
+| Click | Shortcut | Shows |
+| --- | --- | --- |
+| `×2` | `ctrl+x`, then `j` | What is at work |
+| `Ctx` | `ctrl+x`, then `l` | What fills the context |
+
+There are up to seven rows, fewer in a short terminal. The shortcuts need Claude Code 2.1.337 or later, and do nothing if you have bound them to something else. Clicking works where Claude Code handles the mouse, which is its full-screen mode; it does not in the classic one, and tmux uses that by default.
+
+### What is at work
 
 ```
-✻ Ctx 62%  ░░░▒▒▓▓▓▓███████████████···········┆···  █ tools ~150k (Read ~96k)  ▓ messages ~46k  ▒ attachments ~20k  ░ fixed ~32k
+✻ Opus 5.5 ×4 ✗1  ◑ Medium  5h ▰▱▱▱▱ 23% ↑3 ↺ 04:30  7d ▰▰▱▱▱ 40% ↺ Thu 21:00  Ctx ▰▰▱▱▱ 40% 159.4k/400k
+  ✗ check:api         failed 14:32
+  ● review:types      Bash Run unit tests · 6m     9m    84k
+  ● review:tests      thinking                     9m    77k
+  ● find callers      Read band.ts +2              3m    41k
+  ▪ Local dev server  shell                       22m
 ```
 
-- **tools**: tool calls and their results, with the tool that takes the most.
+- `●` an agent: the tool it is using, how long it has been at work, and its tokens. `+2` means it asked for two more tools at once.
+- `· 6m`: how long it has been on that same step, shown from one minute. From five it takes the warning color and moves up, since the agent may be stuck, or waiting for you.
+- `▪` a background shell or a monitor. Claude Code moves a command that runs past its time limit to the background, so one can be there without you asking.
+- `✗` what failed since your last message.
+- `+7`: how many more did not fit.
+
+The tokens are those of the agent's last request plus all it wrote. They compare agents; they are not the quota each one spent.
+
+### What fills the context
+
+```
+✻ Opus 5.5  ◑ Medium  5h ▰▱▱▱▱ 23% ↺ 04:30  7d ▰▰▱▱▱ 40% ↺ Thu 21:00  Ctx ▰▰▰▱▱ 62% 248.0k/400k
+  ░░░▒▒▓▓▓▓▓███████████████·········┆·····  ↓~92k
+  █ tools        ~150k  Read ~96k · Bash ~31k · Grep ~12k
+  ▓ messages      ~46k
+  ▒ attachments   ~20k
+  ░ fixed         ~32k  System tools ~14k · Memory files ~9k
+```
+
+- **tools**: tool calls and their results, with the tools that take the most.
 - **messages**: what you and Claude wrote.
 - **attachments**: what Claude Code adds to the conversation, such as files and reminders.
-- **fixed**: there before the conversation starts: system prompt, tools, skills, memory files. A compaction does not shrink it.
-- `┆`: where automatic compaction runs.
+- **fixed**: there before the conversation starts: system prompt, tools, skills, memory files. A compaction does not shrink it. The names are the ones `/context` uses.
+- `┆`: where automatic compaction runs, and `↓` how many tokens are left before it.
 
-The figures are Claude Code's own estimates. Click or press it again to turn the band back; it also turns back after 12 seconds or when a response starts. Your draft stays as it is. The shortcut needs Claude Code 2.1.337 or later, and does nothing if you have bound `ctrl+x l` to something else. Clicking works where Claude Code handles the mouse, which is its full-screen mode; it does not in the classic one, and tmux uses that by default. With `ctrl+x tab` you can also reach `Ctx` and press Enter.
+The figures are Claude Code's own estimates.
 
 ## Install
 
@@ -69,7 +103,7 @@ The default, `auto`, follows the Claude Code language setting, then your system 
 
 ## Turning it off and on
 
-`/cockpit off` hides the band, its notices and its shortcut. `/cockpit on` brings it back, and `/cockpit` alone switches. The choice is kept for your next sessions, and the open ones follow within 30 seconds.
+`/cockpit off` hides the band, its notices and its shortcuts. `/cockpit on` brings it back, and `/cockpit` alone switches. The choice is kept for your next sessions, and the open ones follow within 30 seconds.
 
 ## Alerts
 
@@ -83,7 +117,9 @@ While the model is responding, the next cell of each bar blinks in the icon's co
 
 - Reads the model, effort and language settings, the quota, context and prompt cache figures of the session, and the `LC_ALL`, `LC_MESSAGES`, `LANG` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` environment variables.
 - Counts the characters of the reply as it streams, to estimate tokens. It does not keep, change or send the text.
-- Takes one shortcut at the prompt, `ctrl+x l`. It does not see your other keys or your draft.
+- Follows the work in the background: the name and tokens of each agent, the tools it asks for and what they are about (a description, a file name, a search), and the background shells and monitors. It never shows a command or a prompt, except the first word of a shell with no description.
+- Hears when you send a message and when one is queued, to clear `✗` and to know that a background task is over. It keeps nothing of the text.
+- Takes two shortcuts at the prompt, `ctrl+x j` and `ctrl+x l`. It does not see your other keys or your draft.
 - Keeps two things on your machine, in the storage Claude Code gives each plugin: whether the band is off, and the last quota reading (percentages and reset times), so that open sessions can share it.
 - Makes no network requests, runs no commands, and touches none of your files.
 - Does not approve, block or change tool calls.
