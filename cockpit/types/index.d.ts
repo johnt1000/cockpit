@@ -18,6 +18,11 @@ export type Reading = {
   context?: ContextUsage | null
   // the window Claude Code compacts at, as /context measures it; it can be smaller than the model's
   contextLimit?: number | null
+  // the token count automatic compaction runs at; null when it is off
+  compactAt?: number | null
+  // the exact total at the end of the last turn, and how much that turn added
+  endedAt?: number | null
+  growth?: number | null
   locale?: string
   // the highest alert level (70 or 90) already announced for each item
   alerted?: Record<string, number>
@@ -40,6 +45,17 @@ export type Crew = {
   from: UsageWindow[]
 }
 
+// the band turned over: what filled the context at that moment
+export type LensPart = 'fixed' | 'attachments' | 'messages' | 'tools'
+export type Lens = {
+  openedAt: number
+  parts: Record<LensPart, number>
+  // the tool that takes the most
+  top: { name: string; tokens: number } | null
+  window: number
+  compactAt: number | null
+}
+
 // a short animation; every frame is worked out from startedAt, so a late or lost tick does no harm
 export type Effect =
   // the model name turning into another one
@@ -58,6 +74,7 @@ declare module 'claude-code' {
       activity: Activity
       effects: Effect[]
       crew: Crew | null
+      lens: Lens | null
       // context tokens on screen while they climb ahead of the last measurement
       live: number | null
       // bumped to redraw the band

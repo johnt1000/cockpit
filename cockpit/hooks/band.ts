@@ -251,6 +251,19 @@ export function isCut(exact: number, before: number | null): boolean {
   return before !== null && exact < before * 0.9
 }
 
+// What stands after the context percentage: the count, or the room left once automatic compaction is near.
+// It is a warning when the last turn added more than was left at its end: two measured figures, not a forecast.
+const ROOM_SHARE = 0.1
+export function contextCount(c: ContextUsage, data: Pick<Reading, 'compactAt' | 'endedAt' | 'growth'>, t: Messages): { text: string; isWarning: boolean } {
+  const mark = c.isEstimate ? '~' : ''
+  if (data.compactAt) {
+    const room = Math.max(0, data.compactAt - c.tokens)
+    const isWarning = data.endedAt != null && (data.growth ?? 0) > data.compactAt - data.endedAt
+    if (isWarning || room <= c.window * ROOM_SHARE) return { text: `⇣ ${mark}${shortTokens(room, t)}`, isWarning }
+  }
+  return { text: `${mark}${liveTokens(c.tokens, t)}/${shortTokens(c.window, t)}`, isWarning: false }
+}
+
 // A rough count for text still streaming: about four characters to a token, one for a CJK character.
 export function estimateTokens(text: string): number {
   let wide = 0
@@ -274,9 +287,17 @@ export function levels(data: Reading | null): Level[] {
 }
 
 // The alert level an item stands at. Five points of slack keep a figure hovering around 70 from alerting twice.
-export function alertLevel(percent: number, before = 0): number {
-  const reached = percent >= 90 ? 90 : percent >= 70 ? 70 : 0
-  return before > reached && percent >= before - 5 ? before : reached
+// `top` is the percentage the second level stands at.
+export function alertLevel(percent: number, before = 0, top = 90): number {
+  const reached = percent >= top ? 90 : percent >= 70 ? 70 : 0
+  return before > reached && percent >= (before === 90 ? top : before) - 5 ? before : reached
+}
+
+// The context is compacted before it is full, on a small window well before 90%: its second level comes ahead of that.
+export function topLevel(data: Reading): number {
+  if (!data.context || !data.compactAt) return 90
+  const { window } = withLimit(data.context, data.contextLimit)
+  return Math.min(90, Math.floor((data.compactAt / window) * 100) - 5)
 }
 
 // ---------- drawing ----------

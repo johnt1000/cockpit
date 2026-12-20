@@ -20,6 +20,8 @@ export type Messages = {
   // Sunday first, as Date.getDay() counts.
   days: readonly [string, string, string, string, string, string, string]
   effort: { low: string; medium: string; high: string; xhigh: string; max: string }
+  // what fills the context; "fixed" is there before the conversation starts
+  lens: { tools: string; messages: string; attachments: string; fixed: string }
 }
 
 export const MESSAGES: Record<Locale, Messages> = {
@@ -36,6 +38,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     decimal: '.',
     days: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
     effort: { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Max' },
+    lens: { tools: 'tools', messages: 'messages', attachments: 'attachments', fixed: 'fixed' },
   },
   'pt-BR': {
     defaultModel: 'Padrão',
@@ -50,6 +53,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     decimal: ',',
     days: ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
     effort: { low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Muito alto', max: 'Máximo' },
+    lens: { tools: 'ferramentas', messages: 'mensagens', attachments: 'anexos', fixed: 'fixo' },
   },
   es: {
     defaultModel: 'Predeterminado',
@@ -64,6 +68,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     decimal: ',',
     days: ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'],
     effort: { low: 'Bajo', medium: 'Medio', high: 'Alto', xhigh: 'Muy alto', max: 'Máximo' },
+    lens: { tools: 'herramientas', messages: 'mensajes', attachments: 'adjuntos', fixed: 'fijo' },
   },
   fr: {
     defaultModel: 'Par défaut',
@@ -78,6 +83,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     decimal: ',',
     days: ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'],
     effort: { low: 'Faible', medium: 'Moyen', high: 'Élevé', xhigh: 'Très élevé', max: 'Maximal' },
+    lens: { tools: 'outils', messages: 'messages', attachments: 'pièces jointes', fixed: 'fixe' },
   },
   de: {
     defaultModel: 'Standard',
@@ -92,6 +98,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     decimal: ',',
     days: ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'],
     effort: { low: 'Niedrig', medium: 'Mittel', high: 'Hoch', xhigh: 'Sehr hoch', max: 'Maximal' },
+    lens: { tools: 'Werkzeuge', messages: 'Nachrichten', attachments: 'Anhänge', fixed: 'fest' },
   },
   ja: {
     defaultModel: 'デフォルト',
@@ -106,6 +113,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     decimal: '.',
     days: ['日', '月', '火', '水', '木', '金', '土'],
     effort: { low: '低', medium: '中', high: '高', xhigh: '非常に高', max: '最大' },
+    lens: { tools: 'ツール', messages: 'メッセージ', attachments: '添付', fixed: '固定' },
   },
   'zh-CN': {
     defaultModel: '默认',
@@ -120,6 +128,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     decimal: '.',
     days: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'],
     effort: { low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' },
+    lens: { tools: '工具', messages: '消息', attachments: '附件', fixed: '固定' },
   },
   ko: {
     defaultModel: '기본값',
@@ -134,6 +143,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     decimal: '.',
     days: ['일', '월', '화', '수', '목', '금', '토'],
     effort: { low: '낮음', medium: '보통', high: '높음', xhigh: '매우 높음', max: '최대' },
+    lens: { tools: '도구', messages: '메시지', attachments: '첨부', fixed: '고정' },
   },
 }
 

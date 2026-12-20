@@ -1,7 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { MESSAGES, resolveLocale } from './i18n'
-import { alertLevel, bar, barParts, cellWidth, crewRise, estimateTokens, icon, isTipOn, loadedContext, morphFrame, paceEta, runsOutLabel, timeLabel } from './band'
+import { alertLevel, bar, barParts, cellWidth, contextCount, crewRise, estimateTokens, icon, isTipOn, loadedContext, morphFrame, paceEta, runsOutLabel, timeLabel, topLevel } from './band'
+import { lensCells, lensOf, lensRow, spanWidth, toolName } from './lens'
 
 const BAND = { plugin: 'cockpit', component: 'AbovePrompt', props: { hasSurvey: false } as never } as const
 const CONFIG_ROWS: never = [
@@ -873,4 +874,155 @@ test('what the quota went up by while agents work starts over with a new window'
   expect(crewRise(crew, { kind: 'five_hour', percentUsed: 4, resetsAt: '2026-12-18T01:00:00Z' })).toBe(4)
   expect(crewRise(crew, { kind: 'seven_day', percentUsed: 4 })).toBe(0)
   expect(crewRise(null, { kind: 'five_hour', percentUsed: 4 })).toBe(0)
+})
+
+// ---------- the room before automatic compaction ----------
+
+const limits = (window: number, autoCompactThreshold?: number) => ({
+  totalTokens: 0,
+  rawMaxTokens: window,
+  categories: [],
+  autoCompactThreshold,
+  isAutoCompactEnabled: autoCompactThreshold !== undefined,
+})
+
+test('close to automatic compaction, the count gives way to the room left', () => {
+  const t = MESSAGES.en
+  const at200 = (tokens: number, more = {}) => contextCount({ tokens, window: 200_000, percent: 0 }, { compactAt: 167_000, ...more }, t)
+  expect(at200(124_000)).toEqual({ text: '124.0k/200k', isWarning: false })
+  expect(at200(150_000)).toEqual({ text: '⇣ 17k', isWarning: false })
+  expect(at200(170_000).text).toBe('⇣ 0')
+  expect(contextCount({ tokens: 150_000, window: 200_000, percent: 75, isEstimate: true }, { compactAt: 167_000 }, t).text).toBe('⇣ ~17k')
+  expect(contextCount({ tokens: 199_000, window: 200_000, percent: 99 }, { compactAt: null }, t).text).toBe('199.0k/200k')
+  // the last turn added 40k, and 27k were left at its end: a warning, which holds while the count climbs
+  expect(at200(140_000, { endedAt: 140_000, growth: 40_000 })).toEqual({ text: '⇣ 27k', isWarning: true })
+  expect(at200(145_000, { endedAt: 140_000, growth: 40_000 })).toEqual({ text: '⇣ 22k', isWarning: true })
+  expect(at200(140_000, { endedAt: 140_000, growth: 20_000 }).isWarning).toBe(false)
+})
+
+test('the second level of the context comes before automatic compaction', () => {
+  const data = (window: number, compactAt: number | null) => ({ windows: [], model: null, effort: null, context: { tokens: 1, window, percent: 1 }, compactAt })
+  expect(topLevel(data(200_000, 167_000))).toBe(78)
+  expect(topLevel(data(400_000, 367_000))).toBe(86)
+  expect(topLevel(data(1_000_000, 967_000))).toBe(90)
+  expect(topLevel(data(200_000, null))).toBe(90)
+  expect(alertLevel(79, 70, 78)).toBe(90)
+  expect(alertLevel(74, 90, 78)).toBe(90)
+  expect(alertLevel(72, 90, 78)).toBe(70)
+})
+
+test('a 200k session is told before it is compacted, and what a turn adds is measured between two turns', async ($, on) => {
+  let total = 100_000
+  on('turn.step', answering(() => total))
+  on('config.set', (_, e) => ({ value: e.value }) as never)
+  const { text, toasts, session, clock, step, complete } = await open($, on, {
+    context: { tokens: 100_000, window: 200_000, percent: 50, breakdown: limits(200_000, 167_000) },
+  })
+  const turn = async (tokens: number) => {
+    total = tokens
+    await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+    await step()
+    await $.session.measure({ changed: ['context'], context: { tokens, window: 200_000, percent: tokens / 2_000 }, rateLimits: [] } as never)
+    await complete('answer')
+    await clock.advance(3_000)
+  }
+  await turn(100_000)
+  expect(await text(/200k$/)).toBe('100.0k/200k')
+  await turn(140_000)
+  expect(await text(/⇣/)).toBe('⇣ 27k')
+  await turn(158_000)
+  expect(await text(/⇣/)).toBe('⇣ 9k')
+  expect(toasts).toEqual(['Context at 70%', 'Context at 79%'])
+
+  session.context = { tokens: 158_000, window: 200_000, percent: 79, breakdown: limits(200_000) } as never
+  await $.config.set({ key: 'autoCompactEnabled', value: false } as never)
+  expect(await text(/⇣/)).toBe(undefined)
+  expect(await text(/200k$/)).toBe('158.0k/200k')
+})
+
+// ---------- the lens ----------
+// The test kit cannot press a key at the prompt, so these open it with a click: the shortcut is checked in a live session.
+
+const breakdown = (inside?: { tools: number; messages: number; attachments: number }) =>
+  ({
+    ...limits(400_000, 367_000),
+    totalTokens: 248_000,
+    categories: [{ id: 'system_prompt', tokens: 32_000 }, { id: 'messages', tokens: 216_000 }],
+    messageBreakdown: inside && {
+      toolCallTokens: 0,
+      toolResultTokens: inside.tools,
+      userMessageTokens: 0,
+      assistantMessageTokens: inside.messages,
+      attachmentTokens: inside.attachments,
+      redirectedContextTokens: 0,
+      unattributedTokens: 0,
+      toolCallsByType: [{ name: 'mcp__claude_ai_Gmail__search_threads', callTokens: 0, resultTokens: inside.tools }],
+      attachmentsByType: [],
+    },
+  }) as never
+
+test('the lens tells apart what fills the context, and its parts add up to the total', () => {
+  // attachments come with parts counted elsewhere: only what is left of the conversation is theirs
+  const lens = lensOf(breakdown({ tools: 150_000, messages: 46_000, attachments: 90_000 }), 0)
+  expect(lens?.parts).toEqual({ fixed: 32_000, attachments: 20_000, messages: 46_000, tools: 150_000 })
+  expect(lens?.top).toEqual({ name: 'search_threads', tokens: 150_000 })
+  // counted above the total: scaled down to it
+  const over = lensOf(breakdown({ tools: 300_000, messages: 132_000, attachments: 0 }), 0)
+  expect(over?.parts).toEqual({ fixed: 32_000, attachments: 0, messages: 66_000, tools: 150_000 })
+  expect(lensOf(breakdown(), 0)?.parts).toEqual({ fixed: 32_000, attachments: 0, messages: 216_000, tools: 0 })
+  expect(lensOf(undefined, 0)).toBe(null)
+  expect(toolName('a_tool_with_a_very_long_name')).toBe('a_tool_with_a_v…')
+})
+
+test('a click on the context turns the band over and back; it also turns back by itself, or when a turn starts', async ($, on) => {
+  const { clock, text } = await open($, on, {
+    context: { tokens: 248_000, window: 400_000, percent: 62, breakdown: breakdown({ tools: 150_000, messages: 46_000, attachments: 90_000 }) },
+  })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const click = async () => {
+    await ui.press({ key: 'context' })
+    await clock.advance(1)
+  }
+  expect(await text(/400k$/)).toBe('248.0k/400k')
+  await click()
+  expect(await text(/tools/)).toBe(' tools ~150k (search_threads ~150k)')
+  expect(await text(/^62%$/)).toBe('62%')
+  expect(await text(/400k$/)).toBe(undefined)
+  await click()
+  expect(await text(/tools/)).toBe(undefined)
+  expect(await text(/400k$/)).toBe('248.0k/400k')
+
+  await click()
+  await clock.advance(11_000)
+  expect(await text(/tools/)).toBe(' tools ~150k (search_threads ~150k)')
+  await clock.advance(1_100)
+  expect(await text(/tools/)).toBe(undefined)
+
+  await click()
+  await $.turn.start({ turnId: 'agent', agentId: 'a1', text: '' } as never)
+  expect(await text(/tools/)).toBe(' tools ~150k (search_threads ~150k)')
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  expect(await text(/tools/)).toBe(undefined)
+  await ui.unmount()
+
+  // a native button there
+  const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await desktop.find({ type: 'Button' })).toBeFalsy()
+  await desktop.unmount()
+})
+
+test('the lens fits any width, in every language', () => {
+  const lens = lensOf(breakdown({ tools: 150_000, messages: 46_000, attachments: 90_000 }), 0)
+  if (!lens) throw new Error('no lens')
+  for (const t of Object.values(MESSAGES)) for (let columns = 0; columns <= 160; columns++) expect(spanWidth(lensRow(lens, t, columns)) <= columns).toBe(true)
+  const text = (columns: number) => lensRow(lens, MESSAGES.en, columns).map(one => one.text).join('')
+  expect(text(130)).toBe('  ░░░▒▒▓▓▓▓███████████████···········┆···  █ tools ~150k (search_threads ~150k)  ▓ messages ~46k  ▒ attachments ~20k  ░ fixed ~32k')
+  expect(text(45)).toBe('  █ tools  ▓ messages  ▒ attachments  ░ fixed')
+
+  for (const tools of [0, 1, 500, 90_000, 400_000])
+    for (let length = 12; length <= 40; length++) {
+      const cells = lensCells({ window: 400_000, parts: { fixed: 3, attachments: 0, messages: 1, tools } }, length)
+      expect(cells.reduce((n, one) => n + one, 0)).toBe(length)
+      expect(cells.every((one, i) => one >= ([3, 0, 1, tools][i] ? 1 : 0))).toBe(true)
+    }
 })

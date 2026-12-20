@@ -12,6 +12,7 @@ import {
   barParts,
   cellWidth,
   compactedContext,
+  contextCount,
   crewRise,
   effortIcon,
   effortLabel,
@@ -30,7 +31,6 @@ import {
   levelAt,
   levels,
   liveContext,
-  liveTokens,
   loadedContext,
   localNumber,
   modelName,
@@ -46,6 +46,7 @@ import {
   timeLabel,
   toContextUsage,
   toWindows,
+  topLevel,
   windowName,
   withAgent,
   withLimit,
@@ -53,6 +54,7 @@ import {
 } from './band'
 import { MESSAGES, resolveLocale } from './i18n'
 import type { Locale, Messages } from './i18n'
+import { LENS_MS, lensOf, lensRow } from './lens'
 
 const IDLE: Activity = { phase: 'idle', since: 0 }
 
@@ -60,12 +62,16 @@ const reading = atom({ plugin: 'cockpit', key: 'reading' } as const, null)
 const activity = atom({ plugin: 'cockpit', key: 'activity' } as const, IDLE)
 const effects = atom({ plugin: 'cockpit', key: 'effects' } as const, [])
 const crew = atom({ plugin: 'cockpit', key: 'crew' } as const, null)
+const lens = atom({ plugin: 'cockpit', key: 'lens' } as const, null)
 const live = atom({ plugin: 'cockpit', key: 'live' } as const, null)
 const tick = atom({ plugin: 'cockpit', key: 'tick' } as const, 0)
 
 type Timer = { cancel: () => void }
 
-const usageColor = (p: number) => (p >= 90 ? 'error' : p >= 70 ? 'warning' : 'success')
+// Under the pointer a Button swaps its colors, which garbles a colored item: it keeps them, and its name is underlined.
+const CALM = { inverse: false } as const
+
+const usageColor = (p: number, top = 90) => (p >= top ? 'error' : p >= 70 ? 'warning' : 'success')
 
 function messagesFor(data: Reading): Messages {
   return MESSAGES[(data.locale ?? 'en') as Locale] ?? MESSAGES.en
@@ -99,13 +105,19 @@ async function detectLocale($: EngineInterface, option: unknown): Promise<Locale
 
 // A 'summary' breakdown is estimated locally and sends no request.
 async function refreshContextLimit($: EngineInterface): Promise<void> {
-  let contextLimit: number | null = null
   try {
-    contextLimit = (await $.session.usage({ breakdown: 'summary' })).context.breakdown?.rawMaxTokens ?? null
+    const { breakdown } = (await $.session.usage({ breakdown: 'summary' })).context
+    if (!breakdown) return
+    // with this variable set, compaction runs earlier than the figure it reports
+    const isOverridden = Boolean(await $.env.get('CLAUDE_AUTOCOMPACT_PCT_OVERRIDE'))
+    await save($, previous => ({
+      ...previous,
+      contextLimit: breakdown.rawMaxTokens ?? previous.contextLimit,
+      compactAt: isOverridden ? null : (breakdown.autoCompactThreshold ?? null),
+    }))
   } catch {
-    contextLimit = null
+    // the last limits stand
   }
-  if (contextLimit !== null) await save($, previous => ({ ...previous, contextLimit }))
 }
 
 // ---------- one clock for every animation ----------
@@ -206,6 +218,8 @@ async function resumeCrew($: EngineInterface, isAnimated: boolean): Promise<void
 let compactions = 0
 let anchor: number | null = null
 let streamed = 0
+// whether the anchor was measured during this turn
+let isMeasured = false
 
 function liveTarget(): number | null {
   return anchor === null ? null : Math.round(anchor + streamed)
@@ -214,6 +228,7 @@ function liveTarget(): number | null {
 function forgetLive(): void {
   anchor = null
   streamed = 0
+  isMeasured = false
 }
 
 // Moves the count a step closer to its target. It never goes back during a response; the correction waits for the end.
@@ -245,6 +260,49 @@ async function settleLive($: EngineInterface, isAnimated: boolean): Promise<void
   const shown = await read($, live)
   if (!isAnimated || shown === null || shown > target) await update($, live, () => target)
   else if (shown < target) wake($)
+}
+
+// What the turn added: the difference between two exact totals, or nothing.
+async function saveGrowth($: EngineInterface): Promise<void> {
+  const total = isMeasured && streamed === 0 ? anchor : null
+  await save($, previous => ({
+    ...previous,
+    endedAt: total,
+    growth: total !== null && previous.endedAt != null ? Math.max(0, total - previous.endedAt) : null,
+  }))
+}
+
+// ---------- the lens ----------
+
+let lensTimer: Timer | null = null
+// counts openings and closings, so a measurement that comes back late opens nothing
+let lensTurn = 0
+
+async function closeLens($: EngineInterface): Promise<void> {
+  lensTurn += 1
+  lensTimer?.cancel()
+  lensTimer = null
+  if (await read($, lens)) await update($, lens, () => null)
+}
+
+// Turns the band over, or back. With no context to show, or no measurement, it stays as it is.
+async function toggleLens($: EngineInterface): Promise<void> {
+  if (await read($, lens)) return closeLens($)
+  lensTurn += 1
+  const turn = lensTurn
+  try {
+    const { breakdown } = (await $.session.usage({ breakdown: 'summary' })).context
+    const open = lensOf(breakdown, await $.clock.now())
+    const data = await read($, reading)
+    if (!open || !data?.context || compactions > 0 || turn !== lensTurn) return
+    await update($, lens, () => ({ ...open, compactAt: data.compactAt ?? null }))
+    lensTimer?.cancel()
+    lensTimer = $.clock.after(LENS_MS, () => {
+      void closeLens($)
+    })
+  } catch {
+    // nothing to show
+  }
 }
 
 // ---------- changes worth showing ----------
@@ -291,7 +349,7 @@ async function syncAlerts(
     const past = known.find(one => one.id === id)
     const isRenewed = Boolean(past?.window && window && !isSameWindow(past.window, window))
     const announced = isRenewed ? 0 : (after.alerted?.[id] ?? 0)
-    const reached = alertLevel(percent, announced)
+    const reached = alertLevel(percent, announced, window ? 90 : topLevel(after))
     alerted[id] = reached
     if (!flags.hasAlerts || !past || reached <= announced) continue
     const label = window ? windowName(window.kind, t) : t.contextName
@@ -321,7 +379,7 @@ async function correctContext($: EngineInterface, tokens: number): Promise<void>
   await save($, previous => {
     if (!previous.context) return previous
     const { window } = previous.context
-    return { ...previous, context: { tokens, window, percent: Math.round((tokens / window) * 100) } }
+    return { ...previous, growth: null, endedAt: null, context: { tokens, window, percent: Math.round((tokens / window) * 100) } }
   })
 }
 
@@ -332,7 +390,7 @@ async function dropContext($: EngineInterface, before: ContextUsage | null, afte
   forgetLive()
   anchor = after?.tokens ?? null
   await update($, live, () => null)
-  await save($, previous => ({ ...previous, context: after }))
+  await save($, previous => ({ ...previous, growth: null, endedAt: null, context: after }))
   if (!shown || !isAnimated) return
   const to = after ? withLimit(after, data?.contextLimit).percent : 0
   await play($, { kind: 'level', id: 'context', startedAt: await $.clock.now(), from: shown.percent, to })
@@ -446,6 +504,7 @@ export const register: Register = (on, options) => {
     // a reload can cut an animation short
     await update($, effects, () => [])
     await update($, activity, () => IDLE)
+    await closeLens($)
     const model = await fromConfig($, ['model'])
     const effort = await fromConfig($, ['effortLevel', 'effort'])
     const locale = await detectLocale($, options.language)
@@ -494,6 +553,8 @@ export const register: Register = (on, options) => {
   // A turn of the main conversation starts: the icon comes alive, and the count knows where it climbs from.
   on('turn.start', async ($, e, next) => {
     if (!e.agentId) {
+      await closeLens($)
+      isMeasured = false
       if (anchor === null) {
         const tokens = Math.max((await read($, live)) ?? 0, (await read($, reading))?.context?.tokens ?? 0)
         if (tokens > 0) anchor = tokens
@@ -524,6 +585,7 @@ export const register: Register = (on, options) => {
         const before = anchor
         anchor = u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens + u.output_tokens
         streamed = 0
+        isMeasured = true
         if (isCut(anchor, before)) await correctContext($, anchor)
       }
       yield chunk
@@ -560,6 +622,7 @@ export const register: Register = (on, options) => {
   on('session.compact', async ($, e, next) => {
     // a precompute installs nothing, and a subagent's transcript is not on the band
     if (e.agentId || e.trigger === 'precompute') return next(e)
+    await closeLens($)
     const resumed = await read($, activity)
     const before = (await read($, reading))?.context ?? null
     const fixed = await measureFixed($)
@@ -587,6 +650,7 @@ export const register: Register = (on, options) => {
       await update($, crew, one => withoutAgent(one, agentId))
     } else {
       await settleLive($, isAnimated)
+      await saveGrowth($)
       if (e.reason === 'answer') await save($, previous => ({ ...previous, hasNoQuota: previous.windows.length === 0 }))
       const hasFailed = e.reason === 'error' || e.reason === 'refusal'
       if (hasFailed) await enter($, 'failed')
@@ -602,6 +666,7 @@ export const register: Register = (on, options) => {
   on('session.load', async ($, e, next) => {
     const r = await next(e)
     if (r.skip !== undefined) return r
+    await closeLens($)
     forgetLive()
     let context: ContextUsage | null = null
     try {
@@ -611,7 +676,7 @@ export const register: Register = (on, options) => {
       context = null
     }
     await update($, live, () => null)
-    await save($, previous => ({ ...previous, context }))
+    await save($, previous => ({ ...previous, growth: null, endedAt: null, context }))
     await armExpiry($, isAnimated)
     await armCache($)
     return r
@@ -621,6 +686,7 @@ export const register: Register = (on, options) => {
   on('session.end', async ($, e, next) => {
     sleep()
     stopWaits()
+    await closeLens($)
     forgetLive()
     compactions = 0
     if (e.reason !== 'unload') {
@@ -628,7 +694,7 @@ export const register: Register = (on, options) => {
       await update($, activity, () => IDLE)
       await update($, live, () => null)
       await update($, crew, () => null)
-      await save($, previous => ({ ...previous, context: null, cacheExpiresAt: null }))
+      await save($, previous => ({ ...previous, growth: null, endedAt: null, context: null, cacheExpiresAt: null }))
       if (e.reason === 'clear' || e.reason === 'resume') await armExpiry($, isAnimated)
     }
     return next(e)
@@ -649,11 +715,19 @@ export const register: Register = (on, options) => {
     return r
   })
 
+  // Turns the band over, with a draft in the box or not. The key does not wait for the measurement.
+  on('ui.key', { component: 'Prompt', key: 'ctrl+x l' }, $ => {
+    void toggleLens($)
+    return {}
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const data = await read($, reading)
     if (e.props.hasSurvey || data === null) return next(e)
 
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Button, Text } = $.ui.resolve(e)
+    // elsewhere a Button is drawn as a native one
+    const isClickable = e.surface === 'terminal'
     await read($, tick)
     const now = await $.clock.now()
     const state = await read($, activity)
@@ -685,7 +759,7 @@ export const register: Register = (on, options) => {
       return {
         id,
         label,
-        color: usageColor(shown),
+        color: usageColor(shown, id === 'context' ? topLevel(data) : 90),
         bar: bar(shown, isRising ? from : shown),
         // as wide as the figure it is going to, so nothing shifts on the way from 9 to 10
         percent: `${String(Math.round(shown)).padStart(String(Math.round(percent)).length, '\u00a0')}%`,
@@ -697,6 +771,7 @@ export const register: Register = (on, options) => {
         reset: '',
         isFresh: running.some(one => one.kind === 'fresh' && one.id === id),
         tokens: '',
+        isTight: false,
       }
     }
 
@@ -720,12 +795,49 @@ export const register: Register = (on, options) => {
       })
     const context = liveContext(data, await read($, live))
     if (context) {
-      const count = `${context.isEstimate ? '~' : ''}${liveTokens(context.tokens, t)}/${shortTokens(context.window, t)}`
+      const count = contextCount(context, data, t)
       const base = item('context', t.context, context.percent, true)
-      items.push(isCompacting ? { ...base, bar: squeezedBar(context.percent, state, now), tokens: t.compacting } : { ...base, tokens: count })
+      items.push(isCompacting ? { ...base, bar: squeezedBar(context.percent, state, now), tokens: t.compacting } : { ...base, tokens: count.text, isTight: count.isWarning })
     } else if (running.some(one => one.kind === 'level' && one.id === 'context')) {
       // draining after a compaction
       items.push(item('context', t.context, 0))
+    }
+
+    const open = await read($, lens)
+    if (open && isClickable && context && now - open.openedAt < LENS_MS) {
+      const color = usageColor(context.percent, topLevel(data))
+      const percent = `${Math.round(context.percent)}%`
+      const row = lensRow(open, t, (e.props.bodyColumns ?? 120) - cellWidth(`✻ ${t.context} ${percent}`))
+      return (
+        <Box flexDirection="column" marginTop={1}>
+          <Box key="context-hover">
+            <Button key="context" plain hover={CALM} onPress={() => toggleLens($)}>
+              <Text color="claude" bold>
+                {icon(shownState, now)}
+              </Text>
+              <Text dimColor>{' '}</Text>
+              <Text color={color} hover={{ underline: true }}>
+                {t.context}
+              </Text>
+              <Text dimColor>{' '}</Text>
+              <Text color={color} bold>
+                {percent}
+              </Text>
+              {row.map((one, i) =>
+                one.isDim ? (
+                  <Text key={`part-${i}`} dimColor>
+                    {one.text}
+                  </Text>
+                ) : (
+                  <Text key={`part-${i}`} color={one.color}>
+                    {one.text}
+                  </Text>
+                ),
+              )}
+            </Button>
+          </Box>
+        </Box>
+      )
     }
 
     const isPending = data.windows.length === 0 && !data.hasNoQuota
@@ -745,10 +857,47 @@ export const register: Register = (on, options) => {
       const tail = cache ? 2 + cellWidth(cache) : 0
       return items.reduce((n, one) => {
         const time = one.isFresh ? '✦' : d.resets ? one.reset : ''
-        const parts = [one.label, one.percent, one.rise, warningText(one, d.tokens), time, d.tokens ? one.tokens : '']
+        const parts = [one.label, one.percent, one.rise, warningText(one, d.tokens), time, d.tokens || one.isTight ? one.tokens : '']
         return n + 1 + (d.bars ? CELLS + 1 : 0) + parts.reduce((m, part) => m + (part ? cellWidth(part) + 1 : 0), 0)
       }, head + pending + tail)
     })
+
+    // An item as runs of text with a space between them. A Button lays out only text inline, so the bar stays a run of its own.
+    const pieces = (one: (typeof items)[number]) =>
+      [
+        [
+          <Text key="label" color={one.color} inverse={one.isBlinking} hover={one.id === 'context' && isClickable ? { underline: true } : undefined}>
+            {one.label}
+          </Text>,
+        ],
+        detail.bars
+          ? barParts(one.bar, hasTip(one.id)).map(part =>
+              part.tone === 'empty' ? (
+                <Text key={part.tone} dimColor>
+                  {part.text}
+                </Text>
+              ) : (
+                <Text key={part.tone} color={part.tone === 'filled' ? one.color : 'claude'}>
+                  {part.text}
+                </Text>
+              ),
+            )
+          : [],
+        [
+          <Text key="percent" color={one.isRising ? 'claude' : one.color} bold>
+            {one.percent}
+          </Text>,
+        ],
+        one.rise ? [<Text key="rise" color="warning">{one.rise}</Text>] : [],
+        one.warning ? [<Text key="warning" color="warning">{warningText(one, detail.tokens)}</Text>] : [],
+        one.isFresh ? [<Text key="fresh" color="success">✦</Text>] : [],
+        !one.isFresh && detail.resets && one.reset ? [<Text key="reset" dimColor>{one.reset}</Text>] : [],
+        one.isTight
+          ? [<Text key="tokens" color="warning">{one.tokens}</Text>]
+          : detail.tokens && one.tokens
+            ? [<Text key="tokens" dimColor>{one.tokens}</Text>]
+            : [],
+      ].filter(piece => piece.length > 0)
 
     return (
       <Box flexDirection="column" marginTop={1}>
@@ -772,37 +921,19 @@ export const register: Register = (on, options) => {
             </Text>
           ) : null}
           {isPending ? <Text dimColor>{t.quotaPending}</Text> : null}
-          {items.map(one => (
-            <Box key={one.id} gap="xs">
-              <Text color={one.color} inverse={one.isBlinking}>
-                {one.label}
-              </Text>
-              {/* the bar is one block: the outer Box's gap would put a space between the filled and empty parts */}
-              {detail.bars ? (
-                <Box>
-                  {barParts(one.bar, hasTip(one.id)).map(part =>
-                    part.tone === 'empty' ? (
-                      <Text key={part.tone} dimColor>
-                        {part.text}
-                      </Text>
-                    ) : (
-                      <Text key={part.tone} color={part.tone === 'filled' ? one.color : 'claude'}>
-                        {part.text}
-                      </Text>
-                    ),
-                  )}
-                </Box>
-              ) : null}
-              <Text color={one.isRising ? 'claude' : one.color} bold>
-                {one.percent}
-              </Text>
-              {one.rise ? <Text color="warning">{one.rise}</Text> : null}
-              {one.warning ? <Text color="warning">{warningText(one, detail.tokens)}</Text> : null}
-              {one.isFresh ? <Text color="success">✦</Text> : null}
-              {!one.isFresh && detail.resets && one.reset ? <Text dimColor>{one.reset}</Text> : null}
-              {detail.tokens && one.tokens ? <Text dimColor>{one.tokens}</Text> : null}
-            </Box>
-          ))}
+          {items.map(one =>
+            one.id === 'context' && isClickable ? (
+              <Box key="context-hover">
+                <Button key="context" plain hover={CALM} onPress={() => toggleLens($)}>
+                  {pieces(one).flatMap((piece, i) => (i === 0 ? piece : [<Text key={`space-${i}`} dimColor>{' '}</Text>, ...piece]))}
+                </Button>
+              </Box>
+            ) : (
+              <Box key={one.id} gap="xs">
+                {pieces(one).map((piece, i) => (piece.length === 1 ? piece[0] : <Box key={`piece-${i}`}>{piece}</Box>))}
+              </Box>
+            ),
+          )}
           {cache ? <Text color="warning">{cache}</Text> : null}
         </Box>
       </Box>

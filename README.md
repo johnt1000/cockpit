@@ -26,11 +26,28 @@ The same band in English:
 | `⚠ out Wed 13:00` | At the current pace, the window runs out at that time, before it resets. It replaces `↺` while that holds. More than a day ahead it gives only the weekday. The weekly window warns later than the 5-hour one, since nights and days off slow the pace down. |
 | `✦` | The window has just reset. Shown for a few seconds. |
 | `◷ cache 0:45` | The prompt cache expires in 45 seconds. Shown in its last minute only: a request after it expires costs more quota. |
-| `Ctx` | How full the context window is, and the token count. It measures against the window Claude Code compacts at, as `/context` does, which can be smaller than the model's. During a response the count climbs live: it is estimated from the text coming in, then set to the exact figure at the end of each model request, so it includes the latest reply. Right after a compaction, a rewind or a resume, `~` marks an estimate, until the next response measures it. |
+| `Ctx` | How full the context window is, and the token count. It measures against the same window as `/context`, which can be smaller than the model's. During a response the count climbs live: it is estimated from the text coming in, then set to the exact figure at the end of each model request, so it includes the latest reply. Right after a compaction, a rewind or a resume, `~` marks an estimate, until the next response measures it. |
+| `⇣ 17k` | Tokens left before automatic compaction, which runs before the window is full. It replaces the token count when the room is down to a tenth of the window. In the warning color, the last turn added more than what is left. |
 
-Colors turn to warning at 70% and to error at 90%. Quota figures appear after the first response of a session; an account without a plan quota shows none. A window that resets while you are away goes back to 0% at that moment.
+Colors turn to warning at 70% and to error at 90%; the context turns to error earlier when automatic compaction would come before that. Quota figures appear after the first response of a session; an account without a plan quota shows none. A window that resets while you are away goes back to 0% at that moment.
 
-When the terminal is narrow, the band drops the token counts first, then the reset times, then the bars. A `⚠` always stays.
+When the terminal is narrow, the band drops the token counts first, then the reset times, then the bars. A `⚠`, and a `⇣` in the warning color, always stay.
+
+## What fills the context
+
+Click `Ctx`, or press `ctrl+x` and then `l` at the prompt, even in the middle of a sentence, and the band turns over to show what the context is made of:
+
+```
+✻ Ctx 62%  ░░░▒▒▓▓▓▓███████████████···········┆···  █ tools ~150k (Read ~96k)  ▓ messages ~46k  ▒ attachments ~20k  ░ fixed ~32k
+```
+
+- **tools**: tool calls and their results, with the tool that takes the most.
+- **messages**: what you and Claude wrote.
+- **attachments**: what Claude Code adds to the conversation, such as files and reminders.
+- **fixed**: there before the conversation starts: system prompt, tools, skills, memory files. A compaction does not shrink it.
+- `┆`: where automatic compaction runs.
+
+The figures are Claude Code's own estimates. Click or press it again to turn the band back; it also turns back after 12 seconds or when a response starts. Your draft stays as it is. The shortcut needs Claude Code 2.1.337 or later, and does nothing if you have bound `ctrl+x l` to something else. Clicking works where Claude Code handles the mouse, which is its full-screen mode; it does not in the classic one, and tmux uses that by default. With `ctrl+x tab` you can also reach `Ctx` and press Enter.
 
 ## Install
 
@@ -49,7 +66,7 @@ The default, `auto`, follows the Claude Code language setting, then your system 
 
 ## Alerts
 
-When a quota window or the context crosses 70% or 90%, Claude Code shows a short notice and the item blinks for a few seconds, once per level. To turn this off, run `/plugin configure cockpit@cockpit` and set `alerts` to false.
+When a quota window or the context crosses 70% or its error level, Claude Code shows a short notice and the item blinks for a few seconds, once per level. To turn this off, run `/plugin configure cockpit@cockpit` and set `alerts` to false.
 
 ## Animations
 
@@ -57,8 +74,9 @@ While the model is responding, the next cell of each bar blinks in the icon's co
 
 ## What it reads, and what it does not do
 
-- Reads the model, effort and language settings, the quota, context and prompt cache figures of the session, and the `LC_ALL`, `LC_MESSAGES` and `LANG` environment variables.
+- Reads the model, effort and language settings, the quota, context and prompt cache figures of the session, and the `LC_ALL`, `LC_MESSAGES`, `LANG` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` environment variables.
 - Counts the characters of the reply as it streams, to estimate tokens. It does not keep, change or send the text.
+- Takes one shortcut at the prompt, `ctrl+x l`. It does not see your other keys or your draft.
 - Makes no network requests, runs no commands, and reads or writes no files.
 - Does not approve, block or change tool calls.
 
