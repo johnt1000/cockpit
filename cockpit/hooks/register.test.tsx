@@ -1808,7 +1808,7 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
 
   expect(await run('demo')).toBe(MESSAGES.en.command.demo)
   const shows: Record<SceneName, RegExp[]> = {
-    rest: [/^▶ demo 0:\d\d$/, /^34%$/, /^45%$/],
+    rest: [/^▶ demo 1:\d\d$/, /^34%$/, /^45%$/, /^ {2}1\/17 · The band at rest/],
     response: [/^~\d\d\.\dk\/400k$/],
     rise: [/^48%$/, /^↑14$/],
     pace: [/^62%$/, /^⚠ /],
@@ -1821,7 +1821,9 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
     tight: [/^↓8/, /^83%$/],
     compacting: [new RegExp(`^${MESSAGES.en.compacting}$`)],
     compacted: [/^~56\.0k\/400k$/],
-    agents: [/^×3$/, /^✗1$/, /^◆1$/],
+    agents: [/^×3$/, /^✗1$/, /^◆1$/, /^  14\/17 · ×3 agents at work/, /Review the change/, /storefront/],
+    lens: [/^  15\/17 · ctrl\+x l/, /System tools ~14k/],
+    spend: [/^  16\/17 · ctrl\+x u/, /Opus 5\.5/, /6\.1M/],
     model: [/^Sonnet 5\.5$/],
   }
   let at = 0
@@ -1853,4 +1855,11 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
   expect(await text(/^34%$/)).toBe('34%')
   await run('demo')
   expect(await text(/^34%$/)).toBe(undefined)
+})
+
+test('every scene of the demo has its line in every language, and none is wider than a narrow terminal', () => {
+  for (const [locale, t] of Object.entries(MESSAGES)) {
+    expect(Object.keys(t.demo).sort()).toEqual([...SCENES].sort())
+    for (const name of SCENES) expect(`${locale} ${name} ${cellWidth(t.demo[name]) <= 100}`).toBe(`${locale} ${name} true`)
+  }
 })

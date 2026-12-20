@@ -61,7 +61,7 @@ import {
 } from './band'
 import { MESSAGES, resolveLocale } from './i18n'
 import type { Locale, Messages } from './i18n'
-import { HEADED, imageExcess, lensOf, lensRows, rowGaps } from './lens'
+import { HEADED, fit, imageExcess, lensOf, lensRows, rowGaps } from './lens'
 import type { View } from './lens'
 import { HEARTBEAT_MS, PEER_PREFIX, isSamePeer, isSilent, livePeers, readPeer, shortTarget } from './peers'
 import { SPEND_PREFIX, isSpendWindow, readSpent, spendRows, sumSpent, toSpent, windowStart, withSpent } from './spend'
@@ -1374,7 +1374,8 @@ export const register: Register = (on, options) => {
     const isWorking = state.phase === 'working'
     const isCompacting = state.phase === 'compacting'
     const jobs: Work = scene ? scene.jobs : await read($, work)
-    const open = isClickable ? await read($, detail) : null
+    const open = scene ? (e.surface === 'terminal' ? scene.open : null) : isClickable ? await read($, detail) : null
+    const caption = scene ? scene.caption : ''
     const shownState = shownActivity(state, jobs, now)
     const atWork = agentsOf(jobs).length
     const failures = jobs.failed.filter(one => one.kind === 'agent').length
@@ -1543,11 +1544,11 @@ export const register: Register = (on, options) => {
     ].flat()
 
     // the band keeps its row, so the rest never scrolls; on a short terminal the rows take the margin too
-    const maxRows = e.props.maxRows ?? 24
+    const maxRows = (e.props.maxRows ?? 24) - (caption ? 1 : 0)
     const room = Math.min(open?.kind === 'work' ? WORK_ROWS : DETAIL_ROWS, maxRows - 1)
     const columns = e.props.bodyColumns ?? 80
     const under = (): View => {
-      if (open?.kind === 'work') return workRows(jobs, pulse, open.peers, t, now, columns, room, isAnimated ? breath(now) : AGENT_ICON)
+      if (open?.kind === 'work') return workRows(jobs, scene ? scene.pulse : pulse, open.peers, t, now, columns, room, isAnimated ? breath(now) : AGENT_ICON)
       if (open?.kind === 'spend') return { rows: spendRows(open.spend, t, now, columns, room), breaks: HEADED }
       return { rows: open?.kind === 'context' && context ? lensRows(aheadLens(open.lens, context.tokens - (data.context?.tokens ?? context.tokens)), t, columns, room) : [], breaks: HEADED }
     }
@@ -1596,6 +1597,11 @@ export const register: Register = (on, options) => {
           })}
           {cache ? isCounting ? <Text color="warning">{cache}</Text> : <Text dimColor>{cache}</Text> : null}
         </Box>
+        {caption ? (
+          <Box key="caption">
+            <Text color="suggestion">{fit([{ text: `  ${caption}` }], columns).map(one => one.text).join('')}</Text>
+          </Box>
+        ) : null}
         {rows.map((row, i) => (
           <Box key={`row-${i}`} marginTop={gaps[i] ?? 0}>
             {row.map((one, k) =>
