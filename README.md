@@ -4,12 +4,8 @@ A Claude Code mod that keeps your model, effort, plan quota and context usage in
 
 [Português](README.pt-BR.md)
 
-![The band in a terminal, in Portuguese](docs/band-pt-BR.png)
-
-The same band in English:
-
 ```
-✻ Sonnet 5.5  ◑ Medium  5h ▰▱▱▱▱ 10% ↑1 ↺ 23:30  7d ▰▰▱▱▱ 35% ↺ Thu 21:00  Ctx ▰▰▱▱▱ 40% 159.4k/400k
+✻ Opus 5.5 ×2  ◑ Medium  5h ▰▱▱▱▱ 10% ↺ 23:30  7d ▰▰▱▱▱ 35% ↺ Thu 21:00  Ctx ▰▰▱▱▱ 40%
 ```
 
 ## Reading the band
@@ -23,6 +19,7 @@ The same band in English:
 | `↑1` | The window went up 1 percentage point in the last reading. Shown for one minute; while agents work, it adds up from when they started. The quota is the whole account's, so other open sessions count too. |
 | `×2` | Agents working now, from a workflow or the Agent tool. The icon moves while there are any. |
 | `✗1` | Agents that failed since your last message. It goes away when you send the next one. |
+| `◆1` | Other sessions of this machine stopped until you answer a question or a permission. It takes a few seconds to show. Open the rows of [what is at work](#what-is-at-work) to see which. |
 | `↺` | When the window resets, in your local time. |
 | `⚠ out Wed 13:00` | At the current pace, the window runs out at that time, before it resets. It replaces `↺` while that holds. More than a day ahead it gives only the weekday. The weekly window warns later than the 5-hour one, since nights and days off slow the pace down. |
 | `✦` | The window has just reset. Shown for a few seconds. |
@@ -43,7 +40,7 @@ These items open into rows under the band. Click one, or press its shortcut at t
 
 | Click | Shortcut | Shows |
 | --- | --- | --- |
-| `×2` | `ctrl+x`, then `j` | What is at work |
+| The model, with `×2`, `✗1` and `◆1` | `ctrl+x`, then `j` | What is at work |
 | `Ctx` | `ctrl+x`, then `l` | What fills the context |
 | `5h` or `7d` | `ctrl+x`, then `u` | What each model used |
 

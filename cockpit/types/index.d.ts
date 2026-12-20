@@ -130,6 +130,8 @@ declare module 'claude-code' {
       effects: Effect[]
       work: Work
       detail: Detail | null
+      // how many other sessions wait for the person
+      waiting: number
       // turned off with /cockpit
       isOff: boolean
       // context tokens on screen while they climb ahead of the last measurement

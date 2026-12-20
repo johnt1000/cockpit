@@ -4,12 +4,8 @@ Mod para o Claude Code que mostra o modelo, o esforço, a cota do plano e o uso 
 
 [English](README.md)
 
-![A faixa em um terminal](docs/band-pt-BR.png)
-
-Em texto:
-
 ```
-✻ Sonnet 5.5  ◑ Médio  5h ▰▱▱▱▱ 10% ↑1 ↺ 23:30  7d ▰▰▱▱▱ 35% ↺ Qui 21:00  Ctx ▰▰▱▱▱ 40% 159,4k/400k
+✻ Opus 5.5 ×2  ◑ Médio  5h ▰▱▱▱▱ 10% ↺ 23:30  7d ▰▰▱▱▱ 35% ↺ Qui 21:00  Ctx ▰▰▱▱▱ 40%
 ```
 
 ## Como ler a faixa
@@ -23,6 +19,7 @@ Em texto:
 | `↑1` | A janela subiu 1 ponto percentual na última leitura. Aparece por um minuto; enquanto houver agentes trabalhando, soma desde que eles começaram. A cota é da conta inteira, então outras sessões abertas também contam. |
 | `×2` | Agentes trabalhando agora, de um workflow ou da ferramenta Agent. O ícone se move enquanto houver algum. |
 | `✗1` | Agentes que falharam desde a sua última mensagem. Some quando você envia a próxima. |
+| `◆1` | Outras sessões desta máquina paradas até você responder a uma pergunta ou a um pedido de permissão. Leva alguns segundos para aparecer. Abra as linhas de [o que está rodando](#o-que-está-rodando) para ver quais. |
 | `↺` | Quando a janela volta, no seu horário local. |
 | `⚠ acaba Qua 13:00` | No ritmo atual, a janela acaba nesse horário, antes de renovar. Substitui o `↺` enquanto isso valer. A mais de um dia de distância, mostra só o dia da semana. A janela semanal avisa mais tarde que a de 5 horas, porque noites e folgas diminuem o ritmo. |
 | `✦` | A janela acabou de renovar. Aparece por alguns segundos. |
@@ -43,7 +40,7 @@ Estes itens se abrem em linhas embaixo da faixa. Clique em um deles ou use o ata
 
 | Clique | Atalho | Mostra |
 | --- | --- | --- |
-| `×2` | `ctrl+x`, depois `j` | O que está rodando |
+| O modelo, com `×2`, `✗1` e `◆1` | `ctrl+x`, depois `j` | O que está rodando |
 | `Ctx` | `ctrl+x`, depois `l` | O que enche o contexto |
 | `5h` ou `7d` | `ctrl+x`, depois `u` | O que cada modelo usou |
 

@@ -1302,17 +1302,15 @@ test('the work rows open with a click, follow what runs, and give way to the con
   await end('a1')
   await $.session.state({ status: 'idle' } as never)
   // the shell is still there; the agent stays for a minute, as finished
-  expect(await text(/×|✓1|▪1/)).toBe('▪1')
+  expect(await text(/×|✓1|▪1/)).toBe(undefined)
   expect(await text(/^ +22k$/)).toBe('    22k')
   expect(await text(/^work a1/)).toBe('work a1         ')
   expect(await text(/^finished/)).toMatch(/^finished /)
   await clock.advance(61_000)
   expect(await text(/^work a1/)).toBe(undefined)
-  expect(await text(/×|▪1/)).toBe('▪1')
   expect(await text(/^Local dev/)).toBe('Local dev server')
   await $.session.append({ door: 'queue', origin: { kind: 'engine' }, uuid: 'q1', message: { type: 'user', role: 'user', content: [{ type: 'text', text: '<task-notification>\n<task-id>sh1</task-id>\n<status>completed</status>' }] } } as never)
   await clock.advance(1)
-  expect(await text(/✓1/)).toBe('✓1')
   expect(await text(/✓ 1/)).toBe('  ✓ 1 shell')
   // with nothing left to tell, the rows close by themselves
   await clock.advance(61_500)
@@ -1673,5 +1671,50 @@ test('the notice that an agent is over can come first: it still keeps the tokens
   await clock.advance(1)
   expect(await text(/✓ 1 agent/)).toBe('  ✓ 1 agent · 22k tokens')
   expect(await text(/^ +22k$/)).toBe('    22k')
+  await ui.unmount()
+})
+
+test('the band tells how many other sessions wait for the person, and a click shows them', async ($, on) => {
+  const held = storing(on, {})
+  on('session.id', () => ({ value: 'mine' }))
+  on('session.root', () => ({ value: '/home/me/cockpit' }))
+  on('session.info', () => ({ value: { transcriptPath: '', state: { status: 'idle' } } }) as never)
+  const { text, clock, start } = await working($, on)
+  expect(await text(/◆/)).toBe(undefined)
+  held['live:a'] = peer('storefront', { status: 'waiting' })
+  held['live:b'] = peer('tools')
+  await clock.advance(5_100)
+  expect(await text(/◆/)).toBe('◆1')
+  await start('a1')
+  expect(await text(/×/)).toBe('×1')
+  expect(await text(/◆/)).toBe('◆1')
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'work' })
+  await clock.advance(1)
+  expect((await ui.find({ type: 'Text', text: /^storefront/ }))?.text).toMatch(/^storefront/)
+  await ui.unmount()
+  held['live:a'] = peer('storefront', { at: NOW + 5_000 })
+  await clock.advance(5_100)
+  expect(await text(/◆\d/)).toBe(undefined)
+
+  // a menu the person opened is not a question, and a permission is
+  await $.session.state({ status: 'waiting', waitingFor: 'dialog open' } as never)
+  await clock.advance(2_100)
+  expect(held['live:mine']).toBe(undefined)
+  await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' } as never)
+  await clock.advance(2_100)
+  expect((held['live:mine'] as Peer).status).toBe('waiting')
+})
+
+test('the name of the model opens the rows with nothing at work, and closes them', async ($, on) => {
+  const { clock } = await working($, on)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const nothing = async () => (await ui.find({ type: 'Text', text: /nothing/ }))?.text
+  for (const shown of ['  nothing running', undefined]) {
+    await ui.press({ key: 'work' })
+    await clock.advance(1)
+    expect(await nothing()).toBe(shown)
+  }
   await ui.unmount()
 })

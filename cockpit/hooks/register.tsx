@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, Register, SessionState } from 'claude-code'
 
 import type { Activity, ContextUsage, Detail, Doing, Effect, Job, Lens, Peer, Reading, SharedQuota, Spend, UsageWindow, Work } from '../types'
 import {
@@ -72,6 +72,7 @@ const activity = atom({ plugin: 'cockpit', key: 'activity' } as const, IDLE)
 const effects = atom({ plugin: 'cockpit', key: 'effects' } as const, [])
 const work = atom({ plugin: 'cockpit', key: 'work' } as const, NONE)
 const detail = atom({ plugin: 'cockpit', key: 'detail' } as const, null)
+const waiting = atom({ plugin: 'cockpit', key: 'waiting' } as const, 0)
 const live = atom({ plugin: 'cockpit', key: 'live' } as const, null)
 const isOff = atom({ plugin: 'cockpit', key: 'isOff' } as const, false)
 const tick = atom({ plugin: 'cockpit', key: 'tick' } as const, 0)
@@ -422,6 +423,8 @@ async function refreshDetail($: EngineInterface): Promise<void> {
 // ---------- what the sessions tell each other ----------
 
 const PEERS_EVERY = 3
+const WATCH_MS = 5_000
+let watchTimer: Timer | null = null
 const ANNOUNCE_MS = 2_000
 // what this session says of itself; one with no one at the keyboard says nothing
 let isPresent = false
@@ -484,12 +487,24 @@ async function leaveOthers($: EngineInterface): Promise<void> {
   }
 }
 
+// A menu the person opened waits for no answer.
+const toStatus = (state: SessionState | undefined): SessionState['status'] =>
+  state?.status === 'waiting' && state.waitingFor === 'dialog open' ? (isInTurn ? 'busy' : 'idle') : (state?.status ?? 'idle')
+
+// The band tells how many of the others wait for the person, with no rows open.
+async function watchPeers($: EngineInterface): Promise<void> {
+  if (!(await read($, isOff))) await readPeers($)
+}
+
 async function readPeers($: EngineInterface): Promise<Peer[]> {
   try {
     const now = await $.clock.now()
     const mine = `${PEER_PREFIX}${await $.session.id()}`
     const names = (await $.store.keys()).filter(one => one.startsWith(PEER_PREFIX) && one !== mine)
-    return livePeers(await Promise.all(names.map(async one => readPeer(await $.store.get(one)))), now)
+    const peers = livePeers(await Promise.all(names.map(async one => readPeer(await $.store.get(one)))), now)
+    const count = peers.filter(one => one.status === 'waiting').length
+    if ((await read($, waiting)) !== count) await update($, waiting, () => count)
+    return peers
   } catch {
     return []
   }
@@ -879,6 +894,10 @@ export const register: Register = (on, options) => {
           void followOthers($, isAnimated)
           void tellOthers($)
         })
+        watchTimer?.cancel()
+        watchTimer = $.clock.every(WATCH_MS, () => {
+          void watchPeers($)
+        })
       }
       const { description } = MESSAGES[locale].command
       await $.command.register({ name: 'cockpit', description, argumentHint: '[on|off]', immediate: true })
@@ -887,7 +906,8 @@ export const register: Register = (on, options) => {
     }
     try {
       // a reload can come in the middle of a turn
-      if (isPresent) await setPresence($, (await $.session.info()).state?.status ?? 'idle')
+      if (isPresent) await watchPeers($)
+      if (isPresent) await setPresence($, toStatus((await $.session.info()).state))
     } catch {
       // the next change of state tells
     }
@@ -924,7 +944,7 @@ export const register: Register = (on, options) => {
   // At rest, the session has no turn and no background agent left.
   on('session.state', async ($, e, next) => {
     if (e.status === 'idle') await restWork($)
-    await setPresence($, e.status)
+    await setPresence($, toStatus(e))
     return next(e)
   })
 
@@ -1223,13 +1243,9 @@ export const register: Register = (on, options) => {
     const atWork = agentsOf(jobs).length
     const failures = jobs.failed.filter(one => one.kind === 'agent').length
     const failCount = failures ? `✗${failures}` : ''
-    // while its rows are open there is always something to click, to close them: the first of what they show, by its symbol
-    const doneCount = doneOf(jobs, now).length
-    const peerCount = open?.kind === 'work' ? open.peers.length : 0
-    const others = jobs.jobs.length ? `▪${jobs.jobs.length}` : doneCount ? `✓${doneCount}` : peerCount ? `●${peerCount}` : ''
-    const atRest = open?.kind === 'work' && !failCount ? others : ''
-    const agentCount = atWork ? `×${atWork}` : atRest
-    const marks = [agentCount, failCount].filter(Boolean).join(' ')
+    const agentCount = atWork ? `×${atWork}` : ''
+    const waitCount = (await read($, waiting)) ? `◆${await read($, waiting)}` : ''
+    const marks = [agentCount, failCount, waitCount].filter(Boolean).join(' ')
     // agents spend the quota, not this conversation's context
     const hasTip = (id: string) => isTipOn(id === 'context' ? state : shownState, now)
     const hasFailed = state.phase === 'failed' && isActive(state, now)
@@ -1367,10 +1383,19 @@ export const register: Register = (on, options) => {
 
     const isWorkOpen = open?.kind === 'work'
     const onHover = isClickable ? { underline: true } : undefined
-    const counts = [
+    // the name opens the rows of what is at work, with anything at work or not
+    const name = [
+      ...nameParts.map((part, i) => (
+        <Text key={`name-${i}`} color={part.isParticle ? 'warning' : 'claude'} bold={!part.isParticle} underline={isWorkOpen} hover={onHover}>
+          {part.text}
+        </Text>
+      )),
+      ...(marks ? [<Text key="marks" dimColor>{' '}</Text>] : []),
       agentCount ? [<Text key="count" color="claude" underline={isWorkOpen} hover={onHover}>{agentCount}</Text>] : [],
       agentCount && failCount ? [<Text key="space" dimColor>{' '}</Text>] : [],
       failCount ? [<Text key="failed" color="error" underline={isWorkOpen} hover={onHover}>{failCount}</Text>] : [],
+      (agentCount || failCount) && waitCount ? [<Text key="space-2" dimColor>{' '}</Text>] : [],
+      waitCount ? [<Text key="waiting" color="warning" underline={isWorkOpen} hover={onHover}>{waitCount}</Text>] : [],
     ].flat()
 
     // the band keeps its row, so the rest never scrolls; on a short terminal the rows take the margin too
@@ -1394,22 +1419,15 @@ export const register: Register = (on, options) => {
             <Text color={hasFailed ? 'error' : 'claude'} bold>
               {icon(shownState, now)}
             </Text>
-            <Box>
-              {nameParts.map((part, i) => (
-                <Text key={`name-${i}`} color={part.isParticle ? 'warning' : 'claude'} bold={!part.isParticle}>
-                  {part.text}
-                </Text>
-              ))}
-            </Box>
-            {marks && isClickable ? (
+            {isClickable ? (
               <Box key="work-hover">
                 <Button key="work" plain hover={CALM} onPress={() => toggleDetail($, 'work')}>
-                  {counts}
+                  {name}
                 </Button>
               </Box>
-            ) : marks ? (
-              <Box>{counts}</Box>
-            ) : null}
+            ) : (
+              <Box>{name}</Box>
+            )}
           </Box>
           {effort ? (
             <Text color="suggestion">
