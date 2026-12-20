@@ -10,6 +10,8 @@ import { NONE, age, clean, crewRise, doingOf, ended, forgiven, noticeEnd, rejoin
 import type { Pulse } from './work'
 import type { Job, Work } from '../types'
 
+// for the tests that play a whole minute of animation, frame by frame
+const SLOW_MS = 20_000
 const BAND = { plugin: 'cockpit', component: 'AbovePrompt', props: { hasSurvey: false } as never } as const
 const CONFIG_ROWS: never = [
   { key: 'model', label: 'Model', kind: 'enum', value: 'claude-opus-5-5', provider: { kind: 'settings' }, isLocked: false },
@@ -808,7 +810,7 @@ for (const [language, effort, context, used] of EXPECTED) {
 }
 
 for (const animations of [true, false]) {
-  test(`agents at work show on the band while the conversation rests${animations ? '' : ', still when animations are off'}`, { options: { animations } }, async ($, on) => {
+  test(`agents at work show on the band while the conversation rests${animations ? '' : ', still when animations are off'}`, { options: { animations }, timeoutMs: SLOW_MS }, async ($, on) => {
     const clock = mock.clock(on)
     const ids = ['a1', 'a2']
     on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -1136,15 +1138,14 @@ test('twenty at once give seven rows, and neither view is ever wider or taller t
   expect(workRows(CROWD, CROWD_PULSE, MESSAGES.en, NOW, 120, 0)).toEqual([])
   const lens = lensOf(FULL)
   if (!lens) throw new Error('no lens')
+  const tooBig: string[] = []
   for (const t of Object.values(MESSAGES))
     for (let columns = 0; columns <= 160; columns++)
       for (const limit of [1, 3, 7]) {
         const views = [workRows(CROWD, CROWD_PULSE, t, NOW, columns, limit), lensRows(lens, t, columns, limit), workRows(NONE, CROWD_PULSE, t, NOW, columns, limit)]
-        for (const rows of views) {
-          expect(rows.length <= limit).toBe(true)
-          expect(rows.every(row => spanWidth(row) <= columns)).toBe(true)
-        }
+        if (views.some(rows => rows.length > limit || rows.some(row => spanWidth(row) > columns))) tooBig.push(`${limit} rows, ${columns} columns`)
       }
+  expect(tooBig).toEqual([])
 })
 
 test('a click on the context opens its rows and closes them; they stay, and follow the context', async ($, on) => {
@@ -1210,7 +1211,7 @@ test('an agent that failed is told until the person writes again, not until a no
   expect(await text(/✗/)).toBe(undefined)
 })
 
-test('the work rows open with a click, follow what runs, and give way to the context', async ($, on) => {
+test('the work rows open with a click, follow what runs, and give way to the context', { timeoutMs: SLOW_MS }, async ($, on) => {
   on('turn.step', async function* () {
     const usage = { input_tokens: 1_000, cache_read_input_tokens: 20_000, cache_creation_input_tokens: 0, output_tokens: 500 }
     return { turnId: 'a1', index: 0, answer: '', toolUses: [{ name: 'Read', input: { file_path: '/x/band.ts' } }], stopReason: 'tool_use', usage } as never
@@ -1452,17 +1453,19 @@ test('the rows of the models stand side by side for both windows, and never ask 
   expect(linesOf(spendRows(some, MESSAGES.en, NOW, 40, 3))).toEqual(['                 5h      7d', '  Opus 5.5     310k    4.2M', '  Fable 5.2       0      2M'])
 
   const models = Array.from({ length: 9 }, (_, i) => ({ name: `Model ${i}`, fresh: [i * 1_000, 10 ** (9 - i)] }))
+  // one check at the end: tens of thousands of them take longer than a test may
+  const tooBig: string[] = []
   for (const t of Object.values(MESSAGES)) {
     for (const count of [0, 1, 3, 9]) {
       for (const rows of [0, 1, 2, 3, 4, 7]) {
         for (let columns = 0; columns <= 120; columns += 1) {
           const drawn = spendRows({ windows: some.windows, from: NOW, models: models.slice(0, count) }, t, NOW, columns, rows)
-          expect(drawn.length <= rows).toBe(true)
-          expect(drawn.every(row => spanWidth(row) <= columns)).toBe(true)
+          if (drawn.length > rows || drawn.some(row => spanWidth(row) > columns)) tooBig.push(`${count} models, ${rows} rows, ${columns} columns`)
         }
       }
     }
   }
+  expect(tooBig).toEqual([])
   expect(linesOf(spendRows({ ...some, models }, MESSAGES.en, NOW, 100, 7)).at(-1)).toBe('  +5')
 })
 
