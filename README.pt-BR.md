@@ -4,6 +4,10 @@ Mod para o Claude Code que mostra o modelo, o esforço, a cota do plano e o uso 
 
 [English](README.md)
 
+![A faixa em um terminal](docs/band-pt-BR.png)
+
+Em texto:
+
 ```
 ◆ Sonnet 5.5  ◑ médio  ◷ 5 h ▰▱▱▱▱ 7% ↑1 ↺ 23:30  ▦ semana ▰▰▱▱▱ 35% ↺ qui 21:00  ◧ contexto ▱▱▱▱▱ 5% 49k/1M
 ```

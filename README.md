@@ -4,6 +4,10 @@ A Claude Code mod that keeps your model, effort, plan quota and context usage in
 
 [Português](README.pt-BR.md)
 
+![The band in a terminal, in Portuguese](docs/band-pt-BR.png)
+
+The same band in English:
+
 ```
 ◆ Sonnet 5.5  ◑ medium  ◷ 5 h ▰▱▱▱▱ 7% ↑1 ↺ 23:30  ▦ week ▰▰▱▱▱ 35% ↺ Thu 21:00  ◧ context ▱▱▱▱▱ 5% 49k/1M
 ```
