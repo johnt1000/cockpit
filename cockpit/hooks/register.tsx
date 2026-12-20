@@ -1,172 +1,66 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { ContextUsage, Morph, Reading, UsageWindow } from '../types'
+import type { Activity, ContextUsage, Effect, Reading, UsageWindow } from '../types'
+import {
+  CACHE_COUNTDOWN_MS,
+  CELLS,
+  RISE_VISIBLE_MS,
+  TICK_MS,
+  alertLevel,
+  bar,
+  cellWidth,
+  effortIcon,
+  effortLabel,
+  estimateTokens,
+  icon,
+  isActive,
+  isBlinkOn,
+  isExpired,
+  isPlanRule,
+  isRunning,
+  isSameModel,
+  isSameWindow,
+  levelAt,
+  levels,
+  liveContext,
+  liveTokens,
+  localNumber,
+  modelName,
+  morphFrame,
+  morphStep,
+  paceEta,
+  pickDetail,
+  shortTokens,
+  timeLabel,
+  toContextUsage,
+  toWindows,
+  windowName,
+} from './band'
 import { MESSAGES, resolveLocale } from './i18n'
 import type { Locale, Messages } from './i18n'
 
+const IDLE: Activity = { phase: 'idle', since: 0 }
+
 const reading = atom({ plugin: 'cockpit', key: 'reading' } as const, null)
-// animation frame; it only advances while the model is responding, so the band stays still (and cheap) otherwise
-const frame = atom({ plugin: 'cockpit', key: 'frame' } as const, 0)
-const responding = atom({ plugin: 'cockpit', key: 'responding' } as const, false)
-const morph = atom({ plugin: 'cockpit', key: 'morph' } as const, null)
+const activity = atom({ plugin: 'cockpit', key: 'activity' } as const, IDLE)
+const effects = atom({ plugin: 'cockpit', key: 'effects' } as const, [])
+const live = atom({ plugin: 'cockpit', key: 'live' } as const, null)
+const tick = atom({ plugin: 'cockpit', key: 'tick' } as const, 0)
 
-const SPINNER = ['◐', '◓', '◑', '◒']
-const CELLS = 5
-const RISE_VISIBLE_MS = 60_000
-const MORPH_STEPS = 10
-const MORPH_TICK_MS = 100
-const PARTICLES = ['·', '✦', '⋆', '✧', ' ']
-
-// "claude-opus-5-5" becomes "Opus 5.5"; an alias ("opus") becomes "Opus"; anything else stays as is.
-export function modelName(id: string | null, t: Messages): string {
-  if (!id) return t.defaultModel
-  const clean = id.replace(/\[.*\]$/, '')
-  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2})(?!\d))?/.exec(clean)
-  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
-  if (m) return `${cap(m[1] ?? '')} ${m[2]}${m[3] ? `.${m[3]}` : ''}`
-  if (/^[a-z]+$/.test(clean)) return cap(clean)
-  return clean
-}
-
-// five_hour is "5h"; seven_day is "7d"; seven_day_<model> is "7d <Model>"; anything else stays as is.
-export function windowName(kind: string, t: Messages): string {
-  if (kind === 'five_hour') return '5h'
-  if (kind === 'seven_day') return '7d'
-  const m = /^seven_day_(.+)$/.exec(kind)
-  if (m) return `7d ${modelName(m[1] ?? '', t)}`
-  return kind.replace(/_/g, ' ')
-}
-
-// When it resets: the time (HH:MM) if today, otherwise weekday and time.
-export function resetLabel(iso: string | undefined, now: number, t: Messages): string {
-  if (!iso) return ''
-  const at = Date.parse(iso)
-  if (Number.isNaN(at)) return ''
-  const d = new Date(at)
-  const hh = String(d.getHours()).padStart(2, '0')
-  const mm = String(d.getMinutes()).padStart(2, '0')
-  const today = new Date(now)
-  const sameDay = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate()
-  return sameDay ? `${hh}:${mm}` : `${t.days[d.getDay()]} ${hh}:${mm}`
-}
-
-// A 5-cell bar (20% each), rounded to the nearest cell, with at least one filled once there is any usage. While the model is responding, the cell after the filled part blinks: that is where quota is being spent.
-export function bar(percent: number, animate: boolean, f: number): { filled: string; tip: string; empty: string } {
-  const filledCells = percent > 0 ? Math.max(1, Math.min(CELLS, Math.round(percent / (100 / CELLS)))) : 0
-  const hasTip = filledCells < CELLS
-  const tip = hasTip ? (animate ? (f % 2 === 0 ? '▰' : '▱') : '▱') : ''
-  const emptyCells = Math.max(0, CELLS - filledCells - (hasTip ? 1 : 0))
-  return { filled: '▰'.repeat(filledCells), tip, empty: '▱'.repeat(emptyCells) }
-}
-
-// "Opus" (an alias) and "Opus 5.5" (what it resolves to) are the same model: no animation between them.
-export function isSameModel(a: string, b: string): boolean {
-  return a.startsWith(b) || b.startsWith(a)
-}
-
-// "opusplan" is a rule (Opus in plan mode, Sonnet otherwise), not a model: the next request says which one it is.
-function isPlanRule(id: string | null): boolean {
-  return id === 'opusplan'
-}
-
-// One animation frame: letters of the old name break into particles, then the new name forms out of them.
-// Every frame is as wide as the longer name, so the rest of the band holds still.
-export function morphFrame(m: Morph): { text: string; isParticle: boolean }[] {
-  const from = [...m.from]
-  const to = [...m.to]
-  const half = MORPH_STEPS / 2
-  const isForming = m.step >= half
-  const progress = isForming ? (m.step - half) / half : m.step / half
-  const parts: { text: string; isParticle: boolean }[] = []
-  for (let i = 0; i < Math.max(from.length, to.length); i++) {
-    const threshold = ((i * 5 + 2) % 7) / 7
-    const isParticle = isForming ? progress <= threshold : progress > threshold
-    const letter = (isForming ? to[i] : from[i]) ?? ' '
-    const text = (isParticle ? (PARTICLES[(i * 3 + m.step) % PARTICLES.length] ?? ' ') : letter).replace(' ', '\u00a0')
-    const last = parts[parts.length - 1]
-    if (last && last.isParticle === isParticle) last.text += text
-    else parts.push({ text, isParticle })
-  }
-  return parts
-}
-
-// Terminal cells a text takes: CJK characters take two.
-export function cellWidth(text: string): number {
-  return [...text].reduce((n, c) => n + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff00-\uff60]/.test(c) ? 2 : 1), 0)
-}
-
-// What a narrow band gives up, in order: token counts, reset times, bars.
-export type Detail = { tokens: boolean; resets: boolean; bars: boolean }
-const DETAILS: readonly Detail[] = [
-  { tokens: true, resets: true, bars: true },
-  { tokens: false, resets: true, bars: true },
-  { tokens: false, resets: false, bars: true },
-  { tokens: false, resets: false, bars: false },
-]
-
-export function pickDetail(columns: number | undefined, width: (d: Detail) => number): Detail {
-  const least: Detail = { tokens: false, resets: false, bars: false }
-  if (columns === undefined) return DETAILS[0] ?? least
-  return DETAILS.find(d => width(d) <= columns) ?? least
-}
-
-// A one-character pie that fills with the effort level. Unknown: ○.
-const PIE: Record<string, string> = { low: '◔', medium: '◑', high: '◕', xhigh: '●', max: '◉' }
-export function effortIcon(effort: string | null): string {
-  return (effort && PIE[effort]) || '○'
-}
-
-export function effortLabel(effort: string | null, t: Messages): string {
-  if (!effort) return ''
-  return t.effort[effort as keyof Messages['effort']] ?? effort
-}
+type Timer = { cancel: () => void }
 
 const usageColor = (p: number) => (p >= 90 ? 'error' : p >= 70 ? 'warning' : 'success')
 
-export function localNumber(n: number, t: Messages): string {
-  return String(n).replace('.', t.decimal)
+function messagesFor(data: Reading): Messages {
+  return MESSAGES[(data.locale ?? 'en') as Locale] ?? MESSAGES.en
 }
 
-// 230000 becomes "230k"; 1000000 becomes "1M".
-export function shortTokens(n: number, t: Messages): string {
-  if (n >= 1_000_000) return `${localNumber(Math.round(n / 100_000) / 10, t)}M`
-  if (n >= 1_000) return `${Math.round(n / 1_000)}k`
-  return String(n)
+async function save($: EngineInterface, change: (previous: Reading) => Reading): Promise<void> {
+  await update($, reading, previous => change(previous ?? { windows: [], model: null, effort: null }))
 }
 
-export function toContextUsage(c: { tokens?: number; window: number; percent?: number } | undefined): ContextUsage | null {
-  if (!c || c.tokens === undefined || !c.window) return null
-  return { tokens: c.tokens, window: c.window, percent: c.percent ?? Math.round((c.tokens / c.window) * 100) }
-}
-
-// Measures against the window Claude Code compacts at when it is smaller than the model's, as /context does.
-export function withLimit(c: ContextUsage, limit: number | null | undefined): ContextUsage {
-  if (!limit || limit >= c.window) return c
-  return { tokens: c.tokens, window: limit, percent: Math.round((c.tokens / limit) * 100) }
-}
-
-// 5-hour first, then weekly, then the per-model weekly ones in alphabetical order.
-function sortKey(w: UsageWindow): string {
-  if (w.kind === 'five_hour') return '0'
-  if (w.kind === 'seven_day') return '1'
-  return `2${w.kind}`
-}
-
-function toWindows(
-  limits: readonly { kind: string; percentUsed: number; resetsAt?: string }[],
-  previous: UsageWindow[],
-  now: number,
-): UsageWindow[] {
-  return limits
-    .map(l => {
-      const old = previous.find(w => w.kind === l.kind)
-      const delta = old ? Math.round((l.percentUsed - old.percentUsed) * 10) / 10 : 0
-      const base = { kind: l.kind, percentUsed: l.percentUsed, resetsAt: l.resetsAt }
-      return delta > 0 ? { ...base, rise: delta, roseAt: now } : { ...base, rise: old?.rise, roseAt: old?.roseAt }
-    })
-    .sort((a, b) => sortKey(a).localeCompare(sortKey(b)))
-}
+// ---------- reading the session ----------
 
 async function fromConfig($: EngineInterface, keys: string[]): Promise<string | null> {
   try {
@@ -189,82 +83,275 @@ async function detectLocale($: EngineInterface, option: unknown): Promise<Locale
 }
 
 // A 'summary' breakdown is estimated locally and sends no request.
-async function fetchContextLimit($: EngineInterface): Promise<number | null> {
-  try {
-    return (await $.session.usage({ breakdown: 'summary' })).context.breakdown?.rawMaxTokens ?? null
-  } catch {
-    return null
-  }
-}
-
 async function refreshContextLimit($: EngineInterface): Promise<void> {
-  const contextLimit = await fetchContextLimit($)
+  let contextLimit: number | null = null
+  try {
+    contextLimit = (await $.session.usage({ breakdown: 'summary' })).context.breakdown?.rawMaxTokens ?? null
+  } catch {
+    contextLimit = null
+  }
   if (contextLimit !== null) await save($, previous => ({ ...previous, contextLimit }))
 }
 
-async function save($: EngineInterface, change: (previous: Reading) => Reading): Promise<void> {
-  await update($, reading, previous => change(previous ?? { windows: [], model: null, effort: null }))
-}
+// ---------- one clock for every animation ----------
+// It runs only while something moves. Effects carry when they started, and the drawing works out the frame.
 
-// The animation timer: one per session; it starts empty on every reload of the mod.
-let timer: { cancel: () => void } | null = null
+let ticker: Timer | null = null
+let wakes = 0
+let isAdvancing = false
 
-async function stop($: EngineInterface): Promise<void> {
-  timer?.cancel()
-  timer = null
-  await update($, responding, () => false)
-}
-
-async function start($: EngineInterface): Promise<void> {
-  if (timer !== null) return
-  await update($, responding, () => true)
-  timer = $.clock.every(350, () => {
-    void update($, frame, f => (f + 1) % 1000)
+function wake($: EngineInterface): void {
+  wakes += 1
+  if (ticker !== null) return
+  ticker = $.clock.every(TICK_MS, () => {
+    void advance($)
   })
 }
 
-let morphTimer: { cancel: () => void } | null = null
-
-async function stopMorph($: EngineInterface): Promise<void> {
-  morphTimer?.cancel()
-  morphTimer = null
-  await update($, morph, () => null)
+function sleep(): void {
+  ticker?.cancel()
+  ticker = null
 }
+
+async function advance($: EngineInterface): Promise<void> {
+  if (isAdvancing) return
+  isAdvancing = true
+  try {
+    const seen = wakes
+    const now = await $.clock.now()
+    const isClimbing = await climb($, now)
+    const running = (await read($, effects)).filter(one => isRunning(one, now))
+    if (running.length < (await read($, effects)).length) {
+      await update($, effects, list => list.filter(one => isRunning(one, now)))
+    }
+    const state = await read($, activity)
+    const isBusy = isActive(state, now)
+    if (!isBusy && state.phase !== 'idle') await update($, activity, one => (one.since === state.since ? IDLE : one))
+    await update($, tick, n => (n + 1) % 1_000_000)
+    // a wake that came meanwhile has something new to play
+    if (!isBusy && !isClimbing && running.length === 0 && seen === wakes) sleep()
+  } finally {
+    isAdvancing = false
+  }
+}
+
+async function play($: EngineInterface, effect: Effect): Promise<void> {
+  await update($, effects, list => [...list.filter(one => one.kind !== effect.kind || one.id !== effect.id), effect])
+  wake($)
+}
+
+async function enter($: EngineInterface, phase: Activity['phase']): Promise<void> {
+  const since = await $.clock.now()
+  await update($, activity, () => ({ phase, since }))
+  if (phase !== 'idle') wake($)
+}
+
+// ---------- the context count, live ----------
+// The exact figure comes at the end of each model request. Until then the text streaming in is counted roughly.
+
+let anchor: number | null = null
+let streamed = 0
+
+function liveTarget(): number | null {
+  return anchor === null ? null : Math.round(anchor + streamed)
+}
+
+function forgetLive(): void {
+  anchor = null
+  streamed = 0
+}
+
+// Moves the count a step closer to its target. It never goes back during a response; the correction waits for the end.
+async function climb($: EngineInterface, now: number): Promise<boolean> {
+  const target = liveTarget()
+  if (target === null) return false
+  const data = await read($, reading)
+  const shown = await read($, live)
+  const from = shown ?? data?.context?.tokens ?? target
+  const gap = target - from
+  if (gap <= 0) return false
+  const next = Math.min(target, from + Math.max(1, Math.ceil(gap * 0.25)))
+  await update($, live, () => next)
+  if (data) {
+    const before = liveContext(data, from)?.percent
+    const after = liveContext(data, next)?.percent
+    if (before !== undefined && after !== undefined && after > before) {
+      const rise: Effect = { kind: 'level', id: 'context', startedAt: now, from: before, to: after }
+      await update($, effects, list => [...list.filter(one => one.kind !== 'level' || one.id !== 'context'), rise])
+    }
+  }
+  return next < target
+}
+
+// The response is over: what is left to climb still climbs, and an estimate that ran high is corrected.
+async function settleLive($: EngineInterface, isAnimated: boolean): Promise<void> {
+  const target = liveTarget()
+  if (target === null) return
+  const shown = await read($, live)
+  if (!isAnimated || shown === null || shown > target) await update($, live, () => target)
+  else if (shown < target) wake($)
+}
+
+// ---------- changes worth showing ----------
 
 // Records the model and, when it is a different one, plays the change.
 async function changeModel($: EngineInterface, model: string | null, isAnimated: boolean): Promise<void> {
   const before = await read($, reading)
   if (isPlanRule(model) && before?.model) return
-  await save($, previous => ({ ...previous, model }))
+  if (before?.model !== model) await save($, previous => ({ ...previous, model }))
   if (!isAnimated || !before?.model || isPlanRule(before.model)) return
   const t = messagesFor(before)
   const from = modelName(before.model, t)
   const to = modelName(model, t)
-  if (isSameModel(from, to)) return
-  await stopMorph($)
-  await update($, morph, () => ({ from, to, step: 0 }))
-  morphTimer = $.clock.every(MORPH_TICK_MS, () => {
-    void advanceMorph($)
+  if (!isSameModel(from, to)) await play($, { kind: 'model', id: 'model', startedAt: await $.clock.now(), from, to })
+}
+
+// A percentage that went up counts up with its bar; a window that has reset drains and says so.
+async function playLevels($: EngineInterface, before: Reading | null, after: Reading, now: number): Promise<void> {
+  const old = levels(before)
+  for (const { id, percent, window } of levels(after)) {
+    if (!window) continue
+    const past = old.find(one => one.id === id)
+    if (past?.window && percent < past.percent && !isSameWindow(past.window, window)) {
+      await play($, { kind: 'level', id, startedAt: now, from: past.percent, to: percent })
+      await play($, { kind: 'fresh', id, startedAt: now })
+    } else if (Math.round(percent) > Math.round(past?.percent ?? 0)) {
+      await play($, { kind: 'level', id, startedAt: now, from: past?.percent ?? 0, to: percent })
+    }
+  }
+}
+
+// Announces an item crossing 70% or 90%, once per level. One seen for the first time is only recorded.
+async function syncAlerts(
+  $: EngineInterface,
+  before: Reading | null,
+  after: Reading,
+  now: number,
+  flags: { hasAlerts: boolean; isAnimated: boolean },
+): Promise<void> {
+  const t = messagesFor(after)
+  const known = levels(before)
+  const alerted: Record<string, number> = {}
+  for (const { id, percent, window } of levels(after)) {
+    const past = known.find(one => one.id === id)
+    const isRenewed = Boolean(past?.window && window && !isSameWindow(past.window, window))
+    const announced = isRenewed ? 0 : (after.alerted?.[id] ?? 0)
+    const reached = alertLevel(percent, announced)
+    alerted[id] = reached
+    if (!flags.hasAlerts || !past || reached <= announced) continue
+    const label = window ? windowName(window.kind, t) : t.contextName
+    const reset = window?.resetsAt ? timeLabel(Date.parse(window.resetsAt), now, t) : ''
+    const text = (reset ? t.alertReset : t.alert)
+      .replace('{label}', label)
+      .replace('{percent}', String(Math.round(percent)))
+      .replace('{time}', reset)
+    $.ui.toast(text, { timeoutMs: 8_000 })
+    if (flags.isAnimated) await play($, { kind: 'blink', id, startedAt: now })
+  }
+  await save($, previous => ({ ...previous, alerted }))
+}
+
+// After a compaction the context is unknown until the next response: its bar drains, then the item leaves.
+async function drainContext($: EngineInterface, isAnimated: boolean): Promise<void> {
+  const data = await read($, reading)
+  const context = data ? liveContext(data, await read($, live)) : null
+  forgetLive()
+  await update($, live, () => null)
+  if (!context) return
+  await save($, previous => ({ ...previous, context: null }))
+  if (isAnimated) await play($, { kind: 'level', id: 'context', startedAt: await $.clock.now(), from: context.percent, to: 0 })
+}
+
+// ---------- long waits ----------
+// Each one is replaced in one go, with nothing awaited between the cancel and the new timer: two calls cannot leave a stray.
+
+let expiryTimer: Timer | null = null
+let cacheTimer: Timer | null = null
+let riseTimer: Timer | null = null
+
+function stopWaits(): void {
+  for (const one of [expiryTimer, cacheTimer, riseTimer]) one?.cancel()
+  expiryTimer = null
+  cacheTimer = null
+  riseTimer = null
+}
+
+// A window that resets while the band is idle goes to zero at that moment, without waiting for the next response.
+async function armExpiry($: EngineInterface, isAnimated: boolean): Promise<void> {
+  const now = await $.clock.now()
+  const before = await read($, reading)
+  if (before?.windows.some(w => isExpired(w, now))) {
+    await save($, previous => ({
+      ...previous,
+      windows: previous.windows.map(w => (isExpired(w, now) ? { kind: w.kind, percentUsed: 0 } : w)),
+    }))
+    const after = await read($, reading)
+    if (after && isAnimated) await playLevels($, before, after, now)
+  }
+  const resets = ((await read($, reading))?.windows ?? []).map(w => (w.resetsAt ? Date.parse(w.resetsAt) : Number.NaN)).filter(at => at > now)
+  expiryTimer?.cancel()
+  expiryTimer = null
+  if (resets.length === 0) return
+  expiryTimer = $.clock.after(Math.min(...resets) - now + 1_000, () => {
+    void armExpiry($, isAnimated)
   })
 }
 
-async function advanceMorph($: EngineInterface): Promise<void> {
-  const current = await read($, morph)
-  if (current === null || current.step + 1 >= MORPH_STEPS) return stopMorph($)
-  await update($, morph, m => (m ? { ...m, step: m.step + 1 } : null))
+// Follows the prompt cache: asleep until its last minute, then a redraw a second for the countdown.
+async function armCache($: EngineInterface): Promise<void> {
+  let expiresAt: number | null = null
+  try {
+    const cache = (await $.session.usage()).promptCache
+    expiresAt = cache?.isWarm ? (cache.expiresAt ?? null) : null
+  } catch {
+    expiresAt = null
+  }
+  const now = await $.clock.now()
+  const until = expiresAt !== null && expiresAt > now ? expiresAt : null
+  await save($, previous => ({ ...previous, cacheExpiresAt: until }))
+  cacheTimer?.cancel()
+  cacheTimer = null
+  if (until === null) return
+  const left = until - now
+  if (left > CACHE_COUNTDOWN_MS) {
+    cacheTimer = $.clock.after(left - CACHE_COUNTDOWN_MS, () => {
+      void armCache($)
+    })
+    return
+  }
+  cacheTimer = $.clock.every(1_000, () => {
+    void (async () => {
+      if ((await $.clock.now()) >= until) return armCache($)
+      await update($, tick, n => (n + 1) % 1_000_000)
+    })()
+  })
 }
 
-function messagesFor(data: Reading): Messages {
-  return MESSAGES[(data.locale ?? 'en') as Locale] ?? MESSAGES.en
+// Nothing else redraws an idle band, so drop the "↑" from the state once its minute is over.
+function armRise($: EngineInterface): void {
+  riseTimer?.cancel()
+  riseTimer = $.clock.after(RISE_VISIBLE_MS, () => {
+    void (async () => {
+      const now = await $.clock.now()
+      await save($, previous => ({
+        ...previous,
+        windows: previous.windows.map(w =>
+          w.roseAt !== undefined && now - w.roseAt >= RISE_VISIBLE_MS ? { ...w, rise: undefined, roseAt: undefined } : w,
+        ),
+      }))
+    })()
+  })
 }
 
 export const register: Register = (on, options) => {
   const isAnimated = options.animations !== false
+  const hasAlerts = options.alerts !== false
 
   on('session.start', async ($, e, next) => {
     const r = await next(e)
     // a reload can cut an animation short
-    await stopMorph($)
+    await update($, effects, () => [])
+    await update($, activity, () => IDLE)
     const model = await fromConfig($, ['model'])
     const effort = await fromConfig($, ['effortLevel', 'effort'])
     const locale = await detectLocale($, options.language)
@@ -282,58 +369,95 @@ export const register: Register = (on, options) => {
       windows: windows.length ? windows : previous.windows,
       model: isPlanRule(model) ? (previous.model ?? model) : (model ?? previous.model),
       effort: effort ?? previous.effort ?? null,
-      context: context ?? previous.context ?? null,
+      context,
       contextLimit: previous.contextLimit ?? null,
       locale,
     }))
+    if (!context) await update($, live, () => null)
     await refreshContextLimit($)
+    const loaded = await read($, reading)
+    if (loaded) await syncAlerts($, null, loaded, now, { hasAlerts: false, isAnimated })
+    await armExpiry($, false)
+    await armCache($)
     return r
   })
 
-  // A turn of the main conversation starts: turn the animation on.
+  // A turn of the main conversation starts: the icon comes alive, and the count knows where it climbs from.
   on('turn.start', async ($, e, next) => {
-    if (!e.agentId && isAnimated) await start($)
+    if (!e.agentId) {
+      if (anchor === null) {
+        const tokens = Math.max((await read($, live)) ?? 0, (await read($, reading))?.context?.tokens ?? 0)
+        if (tokens > 0) anchor = tokens
+      }
+      if (isAnimated) await enter($, 'working')
+    }
     return next(e)
   })
 
   // Each model request carries the model and effort actually sent (after any adjustment).
-  // turn.step streams the response: the hook is a generator that only observes and passes everything on.
+  // turn.step streams the response: the hook only observes, and passes every chunk on as it came.
   on('turn.step', async function* ($, e, next) {
-    if (!e.agentId) {
-      const effort = typeof e.effort === 'string' ? e.effort : typeof e.effort === 'number' ? String(e.effort) : null
-      if (e.model) await changeModel($, e.model, isAnimated)
-      if (effort !== null) await save($, previous => ({ ...previous, effort }))
+    if (e.agentId) return yield* next(e)
+    const effort = typeof e.effort === 'string' ? e.effort : typeof e.effort === 'number' ? String(e.effort) : null
+    if (e.model) await changeModel($, e.model, isAnimated)
+    if (effort !== null) await save($, previous => ({ ...previous, effort }))
+
+    const stream = next(e)
+    for await (const chunk of stream) {
+      if (chunk.kind === 'text' || chunk.kind === 'thinking') streamed += estimateTokens(chunk.text)
+      else if (chunk.kind === 'input') streamed += estimateTokens(chunk.json)
+      else if (chunk.kind === 'stop' && chunk.usage) {
+        const u = chunk.usage
+        anchor = u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens + u.output_tokens
+        streamed = 0
+      }
+      yield chunk
     }
-    return yield* next(e)
+    return await stream.result
   })
 
-  // Quota windows arrive with each API response and when one of them moves a whole point.
+  // Quota windows arrive with the API responses and when one of them moves a whole point.
   // Context usage comes in the same event; it is missing right after a compaction, until the next response.
   on('session.measure', async ($, e, next) => {
+    const r = await next(e)
     const now = await $.clock.now()
+    const before = await read($, reading)
     const context = toContextUsage(e.context)
-    let rose = false
-    await save($, previous => {
-      const windows = e.rateLimits.length ? toWindows(e.rateLimits, previous.windows, now) : previous.windows
-      rose = windows.some(w => w.roseAt === now)
-      return { ...previous, windows, context }
-    })
-    // Nothing else redraws an idle band, so drop the "↑" from the state once its minute is over.
-    if (rose) {
-      $.clock.after(RISE_VISIBLE_MS, () => {
-        void save($, previous => ({
-          ...previous,
-          windows: previous.windows.map(w => (w.roseAt === now ? { ...w, rise: undefined, roseAt: undefined } : w)),
-        }))
-      })
+    await save($, previous => ({
+      ...previous,
+      windows: e.rateLimits.length ? toWindows(e.rateLimits, previous.windows, now) : previous.windows,
+      context,
+    }))
+    // a figure is back: stop draining the old one
+    if (context) await update($, effects, list => list.filter(one => one.kind !== 'level' || one.id !== 'context' || one.to > 0))
+    const after = await read($, reading)
+    if (after) {
+      if (after.windows.some(w => w.roseAt === now)) armRise($)
+      if (isAnimated) await playLevels($, before, after, now)
+      await syncAlerts($, before, after, now, { hasAlerts, isAnimated })
+      await armExpiry($, isAnimated)
     }
-    return next(e)
+    if (e.changed?.includes('promptCache')) await armCache($)
+    return r
+  })
+
+  on('session.compact', async ($, e, next) => {
+    const r = await next(e)
+    try {
+      if (!e.agentId && e.trigger !== 'precompute' && !('skip' in r)) await drainContext($, isAnimated)
+    } catch {
+      // the band is not worth failing a compaction for
+    }
+    return r
   })
 
   on('turn.complete', async ($, e, next) => {
     const r = await next(e)
     if (!e.agentId) {
-      await stop($)
+      await settleLive($, isAnimated)
+      const hasFailed = e.reason === 'error' || e.reason === 'refusal'
+      if (hasFailed) await enter($, 'failed')
+      else if (isAnimated) await enter($, e.reason === 'aborted' ? 'idle' : 'done')
       const model = e.usage?.model
       if (model) await changeModel($, model, isAnimated)
       await refreshContextLimit($)
@@ -341,9 +465,18 @@ export const register: Register = (on, options) => {
     return r
   })
 
+  // A /clear ends the conversation and no session.start follows it: forget what belonged to it, keep the quota.
   on('session.end', async ($, e, next) => {
-    await stop($)
-    await stopMorph($)
+    sleep()
+    stopWaits()
+    forgetLive()
+    if (e.reason !== 'unload') {
+      await update($, effects, () => [])
+      await update($, activity, () => IDLE)
+      await update($, live, () => null)
+      await save($, previous => ({ ...previous, context: null, cacheExpiresAt: null }))
+      if (e.reason === 'clear') await armExpiry($, isAnimated)
+    }
     return next(e)
   })
 
@@ -367,56 +500,99 @@ export const register: Register = (on, options) => {
     if (e.props.hasSurvey || data === null) return next(e)
 
     const { Box, Text } = $.ui.resolve(e)
+    await read($, tick)
     const now = await $.clock.now()
-    const animate = await read($, responding)
-    const f = await read($, frame)
-    const changing = await read($, morph)
+    const state = await read($, activity)
+    const running = (await read($, effects)).filter(one => isRunning(one, now))
     const t = messagesFor(data)
-    const name = modelName(data.model, t)
-    const nameParts = changing ? morphFrame(changing) : [{ text: name, isParticle: false }]
+    const isWorking = state.phase === 'working'
+    const hasFailed = state.phase === 'failed' && isActive(state, now)
+
+    const change = running.find(one => one.kind === 'model')
+    const nameParts =
+      change?.kind === 'model'
+        ? morphFrame({ from: change.from, to: change.to, step: morphStep(change, now) })
+        : [{ text: modelName(data.model, t), isParticle: false }]
     const effort = effortLabel(data.effort, t)
-    const items = data.windows.map(w => ({
-      key: w.kind,
-      label: windowName(w.kind, t),
-      percent: w.percentUsed,
-      bar: bar(w.percentUsed, animate, f),
-      rise: w.rise !== undefined && w.roseAt !== undefined && now - w.roseAt < RISE_VISIBLE_MS ? `↑${localNumber(w.rise, t)}` : '',
-      reset: resetLabel(w.resetsAt, now, t),
-      tokens: '',
-      isLive: animate,
-    }))
-    const context = data.context ? withLimit(data.context, data.contextLimit) : null
-    if (context) {
-      items.push({
-        key: 'context',
-        label: t.context,
-        percent: context.percent,
-        bar: bar(context.percent, false, 0),
+
+    const item = (id: string, label: string, percent: number, isLive = false) => {
+      const move = running.find(one => one.kind === 'level' && one.id === id)
+      const from = move?.kind === 'level' ? move.from : percent
+      const isRising = move?.kind === 'level' && move.to > move.from
+      // the live count already climbs by itself
+      const shown = move?.kind === 'level' && !isLive ? levelAt(move, now) : percent
+      const blink = running.find(one => one.kind === 'blink' && one.id === id)
+      return {
+        id,
+        label,
+        color: usageColor(shown),
+        bar: bar(shown, isRising ? from : shown),
+        // as wide as the figure it is going to, so nothing shifts on the way from 9 to 10
+        percent: `${String(Math.round(shown)).padStart(String(Math.round(percent)).length, '\u00a0')}%`,
+        isRising,
+        isBlinking: blink !== undefined && isBlinkOn(blink, now),
         rise: '',
+        warning: '',
+        warningWord: '',
         reset: '',
-        tokens: `${shortTokens(context.tokens, t)}/${shortTokens(context.window, t)}`,
-        isLive: false,
-      })
+        isFresh: running.some(one => one.kind === 'fresh' && one.id === id),
+        tokens: '',
+      }
     }
+
+    const items = levels(data)
+      .filter(level => level.window)
+      .map(({ id, percent, window: w }) => {
+        const base = item(id, windowName(id, t), percent)
+        if (!w) return base
+        const eta = paceEta(w, now)
+        const resetAt = w.resetsAt ? timeLabel(Date.parse(w.resetsAt), now, t) : ''
+        return {
+          ...base,
+          rise: w.rise !== undefined && w.roseAt !== undefined && now - w.roseAt < RISE_VISIBLE_MS ? `↑${localNumber(w.rise, t)}` : '',
+          // on pace to run out before the reset: say when, in place of the reset
+          warning: eta !== null ? timeLabel(eta, now, t) : '',
+          warningWord: t.runsOut,
+          reset: eta === null && resetAt ? `↺ ${resetAt}` : '',
+        }
+      })
+    const context = liveContext(data, await read($, live))
+    if (context) {
+      const tokens = `${liveTokens(context.tokens, t)}/${shortTokens(context.window, t)}`
+      items.push({ ...item('context', t.context, context.percent, true), tokens })
+    } else if (running.some(one => one.kind === 'level' && one.id === 'context')) {
+      // draining after a compaction
+      items.push(item('context', t.context, 0))
+    }
+
     const isPending = data.windows.length === 0
+    const cacheLeft = data.cacheExpiresAt ? data.cacheExpiresAt - now : 0
+    const cache =
+      !isWorking && cacheLeft > 0 && cacheLeft <= CACHE_COUNTDOWN_MS
+        ? `◷ ${t.cache} ${Math.floor(cacheLeft / 60_000)}:${String(Math.floor((cacheLeft % 60_000) / 1_000)).padStart(2, '0')}`
+        : ''
+
+    const warningText = (one: { warning: string; warningWord: string }, hasWord: boolean) =>
+      one.warning ? `⚠ ${hasWord ? `${one.warningWord} ` : ''}${one.warning}` : ''
 
     // 2 cells between groups, 1 inside a group
     const detail = pickDetail(e.props.bodyColumns, d => {
       const head = 2 + cellWidth(nameParts.map(p => p.text).join('')) + (effort ? 4 + cellWidth(effort) : 0)
       const pending = isPending ? 2 + cellWidth(t.quotaPending) : 0
-      return items.reduce((n, item) => {
-        const percent = `${Math.round(item.percent)}%`
-        const parts = [item.label, percent, item.rise, d.resets && item.reset ? `↺ ${item.reset}` : '', d.tokens ? item.tokens : '']
+      const tail = cache ? 2 + cellWidth(cache) : 0
+      return items.reduce((n, one) => {
+        const time = one.isFresh ? '✦' : d.resets ? one.reset : ''
+        const parts = [one.label, one.percent, one.rise, warningText(one, d.tokens), time, d.tokens ? one.tokens : '']
         return n + 1 + (d.bars ? CELLS + 1 : 0) + parts.reduce((m, part) => m + (part ? cellWidth(part) + 1 : 0), 0)
-      }, head + pending)
+      }, head + pending + tail)
     })
 
     return (
       <Box flexDirection="column" marginTop={1}>
         <Box gap="md">
           <Box gap="xs">
-            <Text color="claude" bold>
-              {changing ? '✦' : animate ? SPINNER[f % SPINNER.length] : '◆'}
+            <Text color={hasFailed ? 'error' : 'claude'} bold>
+              {icon(state, now)}
             </Text>
             <Box>
               {nameParts.map((part, i) => (
@@ -432,29 +608,30 @@ export const register: Register = (on, options) => {
             </Text>
           ) : null}
           {isPending ? <Text dimColor>{t.quotaPending}</Text> : null}
-          {items.map(item => (
-            <Box key={item.key} gap="xs">
-              <Text color={usageColor(item.percent)}>{item.label}</Text>
+          {items.map(one => (
+            <Box key={one.id} gap="xs">
+              <Text color={one.color} inverse={one.isBlinking}>
+                {one.label}
+              </Text>
               {/* the bar is one block: the outer Box's gap would put a space between the filled and empty parts */}
               {detail.bars ? (
                 <Box>
-                  <Text color={usageColor(item.percent)}>{item.bar.filled}</Text>
-                  {item.bar.tip ? (
-                    <Text color={item.isLive ? 'claude' : undefined} dimColor={!item.isLive}>
-                      {item.bar.tip}
-                    </Text>
-                  ) : null}
-                  <Text dimColor>{item.bar.empty}</Text>
+                  <Text color={one.color}>{one.bar.filled}</Text>
+                  {one.bar.gained ? <Text color="claude">{one.bar.gained}</Text> : null}
+                  <Text dimColor>{one.bar.empty}</Text>
                 </Box>
               ) : null}
-              <Text color={usageColor(item.percent)} bold>
-                {Math.round(item.percent)}%
+              <Text color={one.isRising ? 'claude' : one.color} bold>
+                {one.percent}
               </Text>
-              {item.rise ? <Text color="warning">{item.rise}</Text> : null}
-              {detail.resets && item.reset ? <Text dimColor>↺ {item.reset}</Text> : null}
-              {detail.tokens && item.tokens ? <Text dimColor>{item.tokens}</Text> : null}
+              {one.rise ? <Text color="warning">{one.rise}</Text> : null}
+              {one.warning ? <Text color="warning">{warningText(one, detail.tokens)}</Text> : null}
+              {one.isFresh ? <Text color="success">✦</Text> : null}
+              {!one.isFresh && detail.resets && one.reset ? <Text dimColor>{one.reset}</Text> : null}
+              {detail.tokens && one.tokens ? <Text dimColor={!isWorking}>{one.tokens}</Text> : null}
             </Box>
           ))}
+          {cache ? <Text color="warning">{cache}</Text> : null}
         </Box>
       </Box>
     )

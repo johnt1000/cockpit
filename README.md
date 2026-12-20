@@ -9,25 +9,27 @@ A Claude Code mod that keeps your model, effort, plan quota and context usage in
 The same band in English:
 
 ```
-◆ Sonnet 5.5  ◑ Medium  5h ▰▱▱▱▱ 10% ↑1 ↺ 23:30  7d ▰▰▱▱▱ 35% ↺ Thu 21:00  Ctx ▰▰▱▱▱ 40% 159k/400k
+✻ Sonnet 5.5  ◑ Medium  5h ▰▱▱▱▱ 10% ↑1 ↺ 23:30  7d ▰▰▱▱▱ 35% ↺ Thu 21:00  Ctx ▰▰▱▱▱ 40% 159.4k/400k
 ```
 
 ## Reading the band
 
 | Item | Meaning |
 | --- | --- |
-| `◆` | Model in use. It spins while the model is responding, and the name breaks into particles when you switch models. |
+| `✻` | Model in use. The icon breathes while the model is responding, blooms when it is done, and turns red for a moment if the response fails. The name breaks into particles when you switch models. |
 | `◔ ◑ ◕ ● ◉` | Effort level, from low to max. |
 | `5h` | Usage of the 5-hour quota window. |
 | `7d` | Usage of the weekly quota window. |
-| `7d <model>` | Weekly quota for one model, when your plan has it. |
 | `↑1` | The window went up 1 percentage point in the last reading. Shown for one minute. |
 | `↺` | When the window resets, in your local time. |
-| `Ctx` | How full the context window is, and the token count. It measures against the window Claude Code compacts at, as `/context` does, which can be smaller than the model's. |
+| `⚠ out Wed 13:00` | At the current pace, the window runs out at that time, before it resets. It replaces `↺` while that holds. |
+| `✦` | The window has just reset. Shown for a few seconds. |
+| `◷ cache 0:45` | The prompt cache expires in 45 seconds. Shown in its last minute only: a request after it expires costs more quota. |
+| `Ctx` | How full the context window is, and the token count. It measures against the window Claude Code compacts at, as `/context` does, which can be smaller than the model's. During a response the count climbs live: it is estimated from the text coming in, then set to the exact figure at the end of each model request, so it includes the latest reply. |
 
-Colors turn to warning at 70% and to error at 90%. Quota figures appear after the first response of a session.
+Colors turn to warning at 70% and to error at 90%. Quota figures appear after the first response of a session. A window that resets while you are away goes back to 0% at that moment.
 
-When the terminal is narrow, the band drops the token counts first, then the reset times, then the bars.
+When the terminal is narrow, the band drops the token counts first, then the reset times, then the bars. A `⚠` always stays.
 
 ## Install
 
@@ -44,13 +46,18 @@ English, Português (Brasil), Español, Français, Deutsch, 日本語, 简体中
 
 The default, `auto`, follows the Claude Code language setting, then your system locale, then English. To pick one, run `/plugin configure cockpit@cockpit`.
 
+## Alerts
+
+When a quota window or the context crosses 70% or 90%, Claude Code shows a short notice and the item blinks for a few seconds, once per level. To turn this off, run `/plugin configure cockpit@cockpit` and set `alerts` to false.
+
 ## Animations
 
-To turn off the particles, the spinner and the blinking bar, run `/plugin configure cockpit@cockpit` and set `animations` to false.
+Percentages and bars count up when they rise, and the context bar drains when the conversation is compacted. Nothing moves while Claude Code is idle. To turn off every animation, run `/plugin configure cockpit@cockpit` and set `animations` to false.
 
 ## What it reads, and what it does not do
 
-- Reads the model, effort and language settings, the quota and context figures of the session, and the `LC_ALL`, `LC_MESSAGES` and `LANG` environment variables.
+- Reads the model, effort and language settings, the quota, context and prompt cache figures of the session, and the `LC_ALL`, `LC_MESSAGES` and `LANG` environment variables.
+- Counts the characters of the reply as it streams, to estimate tokens. It does not keep, change or send the text.
 - Makes no network requests, runs no commands, and reads or writes no files.
 - Does not approve, block or change tool calls.
 

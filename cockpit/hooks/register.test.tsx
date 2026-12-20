@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { resolveLocale } from './i18n'
-import { bar, cellWidth, morphFrame } from './register'
+import { alertLevel, bar, cellWidth, estimateTokens, icon, morphFrame, paceEta } from './band'
 
 const BAND = { plugin: 'cockpit', component: 'AbovePrompt', props: { hasSurvey: false } as never } as const
 const CONFIG_ROWS: never = [
@@ -33,7 +33,7 @@ test('shows model, effort and quota windows with bars on every surface', async (
     expect((await ui.find({ type: 'Text', text: /High$/ }))?.text).toBe('◕ High')
     expect((await ui.find({ type: 'Text', text: /^5h$/ }))?.text).toBe('5h')
     expect((await ui.find({ type: 'Text', text: /^92%$/ }))?.text).toBe('92%')
-    expect((await ui.find({ type: 'Text', text: /Fable/ }))?.text).toBe('7d Fable')
+    expect((await ui.find({ type: 'Text', text: /^Fable$/ }))?.text).toBe('Fable')
     expect((await ui.find({ type: 'Text', text: /^13%$/ }))?.text).toBe('13%')
     // 92% rounds to 5 filled cells, and no text with a space inside the bar
     expect((await ui.find({ type: 'Text', text: /^▰{5}$/ }))?.text).toBe('▰▰▰▰▰')
@@ -42,14 +42,28 @@ test('shows model, effort and quota windows with bars on every surface', async (
   }
 })
 
-test('bar has 5 cells and the tip blinks only while responding', () => {
-  expect(bar(53, false, 0)).toEqual({ filled: '▰▰▰', tip: '▱', empty: '▱' })
-  expect(bar(1, false, 0).filled).toBe('▰')
-  expect(bar(35, false, 0).filled).toBe('▰▰')
-  expect(bar(53, true, 0).tip).toBe('▰')
-  expect(bar(53, true, 1).tip).toBe('▱')
-  expect(bar(100, true, 0)).toEqual({ filled: '▰▰▰▰▰', tip: '', empty: '' })
-  expect(bar(0, false, 0)).toEqual({ filled: '', tip: '▱', empty: '▱▱▱▱' })
+test('bar has 5 cells, and tells apart the ones it has just gained', () => {
+  expect(bar(53)).toEqual({ filled: '▰▰▰', gained: '', empty: '▱▱' })
+  expect(bar(53, 19)).toEqual({ filled: '▰', gained: '▰▰', empty: '▱▱' })
+  expect(bar(1).filled).toBe('▰')
+  expect(bar(35).filled).toBe('▰▰')
+  expect(bar(100)).toEqual({ filled: '▰▰▰▰▰', gained: '', empty: '' })
+  expect(bar(0)).toEqual({ filled: '', gained: '', empty: '▱▱▱▱▱' })
+})
+
+test('the icon breathes while working, blooms when done and rests', () => {
+  const frames = Array.from({ length: 10 }, (_, i) => icon({ phase: 'working', since: 0 }, i * 120)).join('')
+  expect(frames).toBe('·✢✶✻✽✽✻✶✢·')
+  expect(icon({ phase: 'done', since: 0 }, 100)).toBe('✽')
+  expect(icon({ phase: 'done', since: 0 }, 400)).toBe('✻')
+  expect(icon({ phase: 'idle', since: 0 }, 0)).toBe('✻')
+})
+
+test('alert levels hold within five points, so a figure hovering around 70 alerts once', () => {
+  expect(alertLevel(71)).toBe(70)
+  expect(alertLevel(68, 70)).toBe(70)
+  expect(alertLevel(60, 70)).toBe(0)
+  expect(alertLevel(92, 70)).toBe(90)
 })
 
 test('effort and model come from the request; a quota rise shows as ↑ for one minute', async ($, on) => {
@@ -92,7 +106,7 @@ test('shows context usage with short token counts', async ($, on) => {
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /^Ctx$/ }))?.text).toBe('Ctx')
   expect((await ui.find({ type: 'Text', text: /^23%$/ }))?.text).toBe('23%')
-  expect((await ui.find({ type: 'Text', text: /\// }))?.text).toBe('230k/1M')
+  expect((await ui.find({ type: 'Text', text: /\// }))?.text).toBe('230.0k/1M')
   await ui.unmount()
 })
 
@@ -111,7 +125,7 @@ test('measures context against the compaction window when it is smaller than the
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /\// }))?.text).toBe('160k/400k')
+  expect((await ui.find({ type: 'Text', text: /\// }))?.text).toBe('160.0k/400k')
   expect((await ui.find({ type: 'Text', text: /^40%$/ }))?.text).toBe('40%')
   await ui.unmount()
 })
@@ -142,16 +156,16 @@ test('a narrow band drops token counts, then reset times, then bars', async ($, 
   on('clock.now', () => ({ value: Date.parse('2026-12-17T23:29:00-03:00') }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
-  // full: "◆ Opus 5.5  ◕ High" 18, "  5h ▰▱▱▱▱ 10% ↺ 23:30" 22, "  Ctx ▰▰▱▱▱ 40% 159k/400k" 25
+  // full: "◆ Opus 5.5  ◕ High" 18, "  5h ▰▱▱▱▱ 10% ↺ 23:30" 22, "  Ctx ▰▰▱▱▱ 40% 159.0k/400k" 27
   const seen = async (columns: number) => {
     const ui = await $.ui.mount(bandAt(columns))
     const has = async (text: RegExp) => Boolean(await ui.find({ type: 'Text', text }))
-    const result = [await has(/159k/), await has(/↺/), await has(/▰/), await has(/^10%$/)]
+    const result = [await has(/159\.0k/), await has(/↺/), await has(/▰/), await has(/^10%$/)]
     await ui.unmount()
     return result
   }
-  expect(await seen(65)).toEqual([true, true, true, true])
-  expect(await seen(64)).toEqual([false, true, true, true])
+  expect(await seen(67)).toEqual([true, true, true, true])
+  expect(await seen(66)).toEqual([false, true, true, true])
   expect(await seen(54)).toEqual([false, false, true, true])
   expect(await seen(46)).toEqual([false, false, false, true])
   expect(await seen(10)).toEqual([false, false, false, true])
@@ -182,9 +196,10 @@ for (const animations of [true, false]) {
     for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'claude-sonnet-5-5', messageCount: 1 } as never)) {
       // just drain the stream
     }
-    expect(Boolean(await ui.find({ type: 'Text', text: /✦/ }))).toBe(animations)
+    await clock.advance(480)
+    expect(Boolean(await ui.find({ type: 'Text', text: /[⋆✧]/ }))).toBe(animations)
     await clock.advance(1_500)
-    expect(await ui.find({ type: 'Text', text: /✦/ })).toBeFalsy()
+    expect(await ui.find({ type: 'Text', text: /[⋆✧]/ })).toBeFalsy()
     expect((await ui.find({ type: 'Text', text: /Sonnet/ }))?.text).toBe('Sonnet 5.5')
     await ui.unmount()
   })
@@ -218,23 +233,354 @@ test('a settings change re-reads the context limit', async ($, on) => {
   on('clock.now', () => ({ value: 1_000 }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /\// }))?.text).toBe('159k/400k')
+  expect((await ui.find({ type: 'Text', text: /\// }))?.text).toBe('159.0k/400k')
 
   limit = 600_000
   await $.config.set({ key: 'autoCompact', value: true } as never)
-  expect((await ui.find({ type: 'Text', text: /\// }))?.text).toBe('159k/600k')
+  expect((await ui.find({ type: 'Text', text: /\// }))?.text).toBe('159.0k/600k')
   await ui.unmount()
 })
 
+// Sat 2026-12-19 22:05 in Brazil; the week resets on Thu 2026-12-24 21:00, so it started on Thu 2026-12-17 21:00
+const NOW = Date.parse('2026-12-19T22:05:00-03:00')
+const WEEK_RESET = '2026-12-24T21:00:00-03:00'
+
+test('pace: says when a window runs out, only when that is before the reset', () => {
+  const eta = paceEta({ kind: 'seven_day', percentUsed: 36, resetsAt: WEEK_RESET }, NOW)
+  // 49 h in at 36%: out after about 136 h, on Wednesday early afternoon
+  expect(new Date(eta ?? 0).toISOString().slice(0, 13)).toBe('2026-12-23T16')
+  expect(paceEta({ kind: 'seven_day', percentUsed: 20, resetsAt: WEEK_RESET }, NOW)).toBe(null)
+  // too early in the window to project
+  expect(paceEta({ kind: 'five_hour', percentUsed: 30, resetsAt: '2026-12-20T02:50:00-03:00' }, NOW)).toBe(null)
+  expect(paceEta({ kind: 'spend_limit', percentUsed: 80, resetsAt: WEEK_RESET }, NOW)).toBe(null)
+})
+
+test('the band shows the pace warning in place of the reset, and a model window only once it is used', async ($, on) => {
+  let fable = 0
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('config.list', () => ({ value: CONFIG_ROWS }))
+  on('env.get', () => ({ value: undefined }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [] } }))
+  on('session.measure', (_, e) => ({ changed: e.changed ?? [] }))
+  const clock = mock.clock(on, { now: NOW })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const measure = () =>
+    $.session.measure({
+      changed: ['rateLimits'],
+      rateLimits: [
+        { kind: 'seven_day', percentUsed: 36, resetsAt: WEEK_RESET },
+        { kind: 'seven_day_fable', percentUsed: fable, resetsAt: WEEK_RESET },
+      ],
+    } as never)
+
+  await measure()
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await ui.find({ type: 'Text', text: /⚠/ }))?.text).toMatch(/^⚠ out \S+ \d\d:\d\d$/)
+  expect(await ui.find({ type: 'Text', text: /↺/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /^Fable$/ })).toBeFalsy()
+
+  fable = 8
+  await measure()
+  await clock.advance(1_500)
+  expect((await ui.find({ type: 'Text', text: /^Fable$/ }))?.text).toBe('Fable')
+  expect((await ui.find({ type: 'Text', text: /^8%$/ }))?.text).toBe('8%')
+  await ui.unmount()
+})
+
+test('a window that resets while idle goes to zero, and a used-up model window leaves', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('config.list', () => ({ value: CONFIG_ROWS }))
+  on('env.get', () => ({ value: undefined }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [] } }))
+  on('session.measure', (_, e) => ({ changed: e.changed ?? [] }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const soon = new Date(NOW + 60_000).toISOString()
+  await $.session.measure({
+    changed: ['rateLimits'],
+    rateLimits: [
+      { kind: 'five_hour', percentUsed: 80, resetsAt: soon },
+      { kind: 'seven_day_fable', percentUsed: 40, resetsAt: soon },
+    ],
+  } as never)
+
+  await clock.advance(1_500)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await ui.find({ type: 'Text', text: /^80%$/ }))?.text).toBe('80%')
+  expect((await ui.find({ type: 'Text', text: /^Fable$/ }))?.text).toBe('Fable')
+  // the reset says so for a few seconds, then the band goes quiet
+  await clock.advance(60_500)
+  expect((await ui.find({ type: 'Text', text: /^✦$/ }))?.text).toBe('✦')
+  await clock.advance(5_000)
+  expect(await ui.find({ type: 'Text', text: /^✦$/ })).toBeFalsy()
+  expect((await ui.find({ type: 'Text', text: /^0%$/ }))?.text).toBe('0%')
+  expect(await ui.find({ type: 'Text', text: /^Fable$/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+for (const alerts of [true, false]) {
+  test(`crossing 70% and 90% ${alerts ? 'is announced once per level' : 'is silent with alerts off'}`, { options: { alerts, language: 'pt-BR' } }, async ($, on) => {
+    const toasts: string[] = []
+    mock.clock(on, { now: NOW })
+    on('ui.toast', (_, e) => {
+      toasts.push(e.text)
+      return { value: undefined }
+    })
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    on('config.list', () => ({ value: CONFIG_ROWS }))
+    on('env.get', () => ({ value: undefined }))
+    // a session that opens already past 70% is not news
+    on('session.usage', () => ({
+      value: { startedAt: 0, context: { tokens: 150_000, window: 200_000, percent: 75 }, rateLimits: [{ kind: 'five_hour', percentUsed: 50 }] },
+    }))
+    on('session.measure', (_, e) => ({ changed: e.changed ?? [] }))
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    const measure = (percentUsed: number) =>
+      $.session.measure({
+        changed: ['rateLimits'],
+        context: { tokens: 150_000, window: 200_000, percent: 75 },
+        rateLimits: [{ kind: 'five_hour', percentUsed, resetsAt: '2026-12-19T23:30:00-03:00' }],
+      } as never)
+
+    await measure(69)
+    expect(toasts).toEqual([])
+    await measure(71)
+    await measure(75)
+    await measure(91)
+    await measure(95)
+    expect(toasts).toEqual(alerts ? ['5h em 71%, renova 23:30', '5h em 91%, renova 23:30'] : [])
+  })
+}
+
+test('the last minute of the prompt cache counts down, then leaves', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const expiresAt = NOW + 300_000
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('config.list', () => ({ value: CONFIG_ROWS }))
+  on('env.get', () => ({ value: undefined }))
+  on('session.usage', () => ({
+    value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [], promptCache: { isWarm: true, expiresAt, ttl: '5m' } } as never,
+  }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /◷/ })).toBeFalsy()
+  await clock.advance(255_000)
+  expect((await ui.find({ type: 'Text', text: /◷/ }))?.text).toBe('◷ cache 0:45')
+  await clock.advance(50_000)
+  expect(await ui.find({ type: 'Text', text: /◷/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('a compaction drains the context bar, then the item leaves', async ($, on) => {
+  const clock = mock.clock(on)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('config.list', () => ({ value: CONFIG_ROWS }))
+  on('env.get', () => ({ value: undefined }))
+  on('session.usage', () => ({
+    value: { startedAt: 0, context: { tokens: 160_000, window: 200_000, percent: 80 }, rateLimits: [] },
+  }))
+  const kept = [{ role: 'user', text: 'summary', toolUses: [], toolResults: [] }]
+  on('session.compact', () => ({ messages: kept }) as never)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await ui.find({ type: 'Text', text: /^80%$/ }))?.text).toBe('80%')
+  await $.session.compact({ trigger: 'manual', messages: kept } as never)
+  expect((await ui.find({ type: 'Text', text: /^Ctx$/ }))?.text).toBe('Ctx')
+  await clock.advance(360)
+  expect((await ui.find({ type: 'Text', text: /^10%$/ }))?.text).toBe('10%')
+  await clock.advance(2_000)
+  expect(await ui.find({ type: 'Text', text: /^Ctx$/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+// A session with a measured context, whose turn.step streams what the test pushes
+const usageOf = (input: number, output: number) => ({ input_tokens: input, output_tokens: output, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })
+
+for (const animations of [true, false]) {
+  test(`the context count ${animations ? 'climbs while text streams' : 'moves only to exact figures with animations off'}`, { options: { animations } }, async ($, on) => {
+    const clock = mock.clock(on, { now: NOW })
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    on('config.list', () => ({ value: CONFIG_ROWS }))
+    on('env.get', () => ({ value: undefined }))
+    on('session.usage', () => ({
+      value: { startedAt: 0, context: { tokens: 100_000, window: 400_000, percent: 25 }, rateLimits: [] },
+    }))
+    on('turn.start', (_, e) => ({ turnId: e.turnId }) as never)
+    on('turn.complete', () => ({ text: '' }) as never)
+    on('turn.step', async function* () {
+      yield { kind: 'text', index: 0, text: 'x'.repeat(8_000) } as never
+      yield { kind: 'stop', stopReason: 'end_turn', usage: usageOf(101_000, 3_000) } as never
+      return { turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
+    })
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    const count = async () => (await ui.find({ type: 'Text', text: /\/400k$/ }))?.text
+    expect(await count()).toBe('100.0k/400k')
+
+    await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+    const stream = $.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-5', messageCount: 1 } as never)
+    const first = await stream.next()
+    expect((first.value as { text?: string }).text?.length).toBe(8_000)
+    await clock.advance(240)
+    const early = await count()
+    await clock.advance(6_000)
+    // 8,000 characters are about 2,000 tokens
+    expect(early === '100.0k/400k').toBe(!animations)
+    expect(await count()).toBe(animations ? '102.0k/400k' : '100.0k/400k')
+
+    for (let r = await stream.next(); !r.done; r = await stream.next()) {
+      // just drain the stream
+    }
+    await $.turn.complete({ turnId: 't1', reason: 'answer', answer: '', durationMs: 1 } as never)
+    await clock.advance(6_000)
+    expect(await count()).toBe('104.0k/400k')
+    await ui.unmount()
+  })
+}
+
+test('an estimate that ran high holds during the response and is corrected at its end', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('config.list', () => ({ value: CONFIG_ROWS }))
+  on('env.get', () => ({ value: undefined }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { tokens: 100_000, window: 400_000, percent: 25 }, rateLimits: [] } }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }) as never)
+  on('turn.complete', () => ({ text: '' }) as never)
+  on('turn.step', async function* () {
+    yield { kind: 'thinking', index: 0, text: 'x'.repeat(40_000) } as never
+    yield { kind: 'stop', stopReason: 'end_turn', usage: usageOf(101_000, 1_000) } as never
+    return { turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const count = async () => (await ui.find({ type: 'Text', text: /\/400k$/ }))?.text
+
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  const stream = $.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-5', messageCount: 1 } as never)
+  await stream.next()
+  await clock.advance(8_000)
+  expect(await count()).toBe('110.0k/400k')
+  await stream.next()
+  await clock.advance(1_000)
+  expect(await count()).toBe('110.0k/400k')
+  for (let r = await stream.next(); !r.done; r = await stream.next()) {
+    // just drain the stream
+  }
+  await $.turn.complete({ turnId: 't1', reason: 'answer', answer: '', durationMs: 1 } as never)
+  expect(await count()).toBe('102.0k/400k')
+  await ui.unmount()
+})
+
+test('a percentage counts up to its new figure', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('config.list', () => ({ value: CONFIG_ROWS }))
+  on('env.get', () => ({ value: undefined }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [{ kind: 'five_hour', percentUsed: 10 }] } }))
+  on('session.measure', (_, e) => ({ changed: e.changed ?? [] }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const percent = async () => Number.parseInt((await ui.find({ type: 'Text', text: /%$/ }))?.text ?? '', 10)
+
+  await $.session.measure({ changed: ['rateLimits'], rateLimits: [{ kind: 'five_hour', percentUsed: 50 }] } as never)
+  expect(await percent()).toBe(10)
+  await clock.advance(240)
+  const midway = await percent()
+  expect(midway > 10 && midway < 50).toBe(true)
+  await clock.advance(1_500)
+  expect(await percent()).toBe(50)
+  await ui.unmount()
+})
+
+test('a window already past its reset when the session opens reads zero, and alerts start over', async ($, on) => {
+  const toasts: string[] = []
+  const clock = mock.clock(on, { now: NOW })
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('config.list', () => ({ value: CONFIG_ROWS }))
+  on('env.get', () => ({ value: undefined }))
+  on('session.usage', () => ({
+    value: {
+      startedAt: 0,
+      context: { window: 200_000 },
+      rateLimits: [{ kind: 'five_hour', percentUsed: 95, resetsAt: new Date(NOW - 1_000).toISOString() }],
+    },
+  }))
+  on('session.measure', (_, e) => ({ changed: e.changed ?? [] }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await ui.find({ type: 'Text', text: /%$/ }))?.text).toBe('0%')
+
+  // first reading of the new window, already past 70%: announced, and no false "↑"
+  await $.session.measure({
+    changed: ['rateLimits'],
+    rateLimits: [{ kind: 'five_hour', percentUsed: 75, resetsAt: new Date(NOW + 5 * 3_600_000).toISOString() }],
+  } as never)
+  await clock.advance(1_500)
+  expect(toasts.length).toBe(1)
+  expect(await ui.find({ type: 'Text', text: /↑/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('two items crossing a level together both blink', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  on('ui.toast', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('config.list', () => ({ value: CONFIG_ROWS }))
+  on('env.get', () => ({ value: undefined }))
+  on('session.usage', () => ({
+    value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [{ kind: 'five_hour', percentUsed: 60 }, { kind: 'seven_day', percentUsed: 60 }] },
+  }))
+  on('session.measure', (_, e) => ({ changed: e.changed ?? [] }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.session.measure({
+    changed: ['rateLimits'],
+    rateLimits: [{ kind: 'five_hour', percentUsed: 72 }, { kind: 'seven_day', percentUsed: 72 }],
+  } as never)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  for (const label of [/^5h$/, /^7d$/]) {
+    expect((await ui.find({ type: 'Text', text: label }))?.props.inverse).toBe(true)
+  }
+  await ui.unmount()
+})
+
+test('/clear forgets the context and keeps the quota', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }) as never)
+  on('config.list', () => ({ value: CONFIG_ROWS }))
+  on('env.get', () => ({ value: undefined }))
+  on('session.usage', () => ({
+    value: { startedAt: 0, context: { tokens: 100_000, window: 400_000, percent: 25 }, rateLimits: [{ kind: 'five_hour', percentUsed: 33 }] },
+  }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await ui.find({ type: 'Text', text: /^Ctx$/ }))?.text).toBe('Ctx')
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: {} } as never)
+  expect(await ui.find({ type: 'Text', text: /^Ctx$/ })).toBeFalsy()
+  expect((await ui.find({ type: 'Text', text: /^33%$/ }))?.text).toBe('33%')
+  await ui.unmount()
+})
+
+test('token estimate: four characters to a token, one for a CJK character', () => {
+  expect(estimateTokens('abcdefgh')).toBe(2)
+  expect(estimateTokens('上下文')).toBe(3)
+})
+
 const EXPECTED = [
-  ['en', 'Medium', 'Ctx', '1.5M'],
-  ['pt-BR', 'Médio', 'Ctx', '1,5M'],
-  ['es', 'Medio', 'Ctx', '1,5M'],
-  ['fr', 'Moyen', 'Ctx', '1,5M'],
-  ['de', 'Mittel', 'Ctx', '1,5M'],
-  ['ja', '中', 'コンテキスト', '1.5M'],
-  ['zh-CN', '中', '上下文', '1.5M'],
-  ['ko', '보통', '컨텍스트', '1.5M'],
+  ['en', 'Medium', 'Ctx', '1.50M'],
+  ['pt-BR', 'Médio', 'Ctx', '1,50M'],
+  ['es', 'Medio', 'Ctx', '1,50M'],
+  ['fr', 'Moyen', 'Ctx', '1,50M'],
+  ['de', 'Mittel', 'Ctx', '1,50M'],
+  ['ja', '中', 'コンテキスト', '1.50M'],
+  ['zh-CN', '中', '上下文', '1.50M'],
+  ['ko', '보통', '컨텍스트', '1.50M'],
 ] as const
 
 for (const [language, effort, context, used] of EXPECTED) {

@@ -5,6 +5,14 @@ export type Locale = (typeof LOCALES)[number]
 export type Messages = {
   defaultModel: string
   context: string
+  // the full word, for alerts
+  contextName: string
+  alert: string
+  alertReset: string
+  // before the moment a window runs out at the current pace
+  runsOut: string
+  // the prompt cache countdown
+  cache: string
   quotaPending: string
   decimal: string
   // Sunday first, as Date.getDay() counts.
@@ -16,6 +24,11 @@ export const MESSAGES: Record<Locale, Messages> = {
   en: {
     defaultModel: 'Default',
     context: 'Ctx',
+    contextName: 'Context',
+    alert: '{label} at {percent}%',
+    alertReset: '{label} at {percent}%, resets {time}',
+    runsOut: 'out',
+    cache: 'cache',
     quotaPending: 'Quota: shows up after the first response',
     decimal: '.',
     days: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
@@ -24,6 +37,11 @@ export const MESSAGES: Record<Locale, Messages> = {
   'pt-BR': {
     defaultModel: 'Padrão',
     context: 'Ctx',
+    contextName: 'Contexto',
+    alert: '{label} em {percent}%',
+    alertReset: '{label} em {percent}%, renova {time}',
+    runsOut: 'acaba',
+    cache: 'cache',
     quotaPending: 'Cota: aparece depois da primeira resposta',
     decimal: ',',
     days: ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
@@ -32,6 +50,11 @@ export const MESSAGES: Record<Locale, Messages> = {
   es: {
     defaultModel: 'Predeterminado',
     context: 'Ctx',
+    contextName: 'Contexto',
+    alert: '{label} al {percent}%',
+    alertReset: '{label} al {percent}%, se renueva {time}',
+    runsOut: 'se agota',
+    cache: 'caché',
     quotaPending: 'Cuota: aparece tras la primera respuesta',
     decimal: ',',
     days: ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'],
@@ -40,6 +63,11 @@ export const MESSAGES: Record<Locale, Messages> = {
   fr: {
     defaultModel: 'Par défaut',
     context: 'Ctx',
+    contextName: 'Contexte',
+    alert: '{label} à {percent} %',
+    alertReset: '{label} à {percent} %, réinitialisation {time}',
+    runsOut: 'épuisé',
+    cache: 'cache',
     quotaPending: 'Quota : s’affiche après la première réponse',
     decimal: ',',
     days: ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'],
@@ -48,6 +76,11 @@ export const MESSAGES: Record<Locale, Messages> = {
   de: {
     defaultModel: 'Standard',
     context: 'Ctx',
+    contextName: 'Kontext',
+    alert: '{label} bei {percent} %',
+    alertReset: '{label} bei {percent} %, Zurücksetzung {time}',
+    runsOut: 'leer',
+    cache: 'Cache',
     quotaPending: 'Kontingent: erscheint nach der ersten Antwort',
     decimal: ',',
     days: ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'],
@@ -56,6 +89,11 @@ export const MESSAGES: Record<Locale, Messages> = {
   ja: {
     defaultModel: 'デフォルト',
     context: 'コンテキスト',
+    contextName: 'コンテキスト',
+    alert: '{label} が {percent}% に到達',
+    alertReset: '{label} が {percent}% に到達、リセット {time}',
+    runsOut: '枯渇',
+    cache: 'キャッシュ',
     quotaPending: '使用量：最初の応答後に表示されます',
     decimal: '.',
     days: ['日', '月', '火', '水', '木', '金', '土'],
@@ -64,6 +102,11 @@ export const MESSAGES: Record<Locale, Messages> = {
   'zh-CN': {
     defaultModel: '默认',
     context: '上下文',
+    contextName: '上下文',
+    alert: '{label} 已达 {percent}%',
+    alertReset: '{label} 已达 {percent}%，{time} 重置',
+    runsOut: '耗尽',
+    cache: '缓存',
     quotaPending: '配额：首次回复后显示',
     decimal: '.',
     days: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'],
@@ -72,6 +115,11 @@ export const MESSAGES: Record<Locale, Messages> = {
   ko: {
     defaultModel: '기본값',
     context: '컨텍스트',
+    contextName: '컨텍스트',
+    alert: '{label} {percent}% 도달',
+    alertReset: '{label} {percent}% 도달, 초기화 {time}',
+    runsOut: '소진',
+    cache: '캐시',
     quotaPending: '사용량: 첫 응답 후 표시됩니다',
     decimal: '.',
     days: ['일', '월', '화', '수', '목', '금', '토'],

@@ -1,6 +1,6 @@
 {
   "name": "cockpit",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A band above the prompt with the current model, effort, plan quota (5-hour, weekly and per-model weekly) and context usage.",
   "author": { "name": "johnt1000" },
   "license": "MIT",
@@ -16,7 +16,13 @@
     "animations": {
       "type": "boolean",
       "title": "Animations",
-      "description": "Particles when the model changes, and the spinner and blinking bar while it responds.",
+      "description": "The icon while it responds, figures and bars that count up, the live context count, and particles when the model changes.",
+      "default": true
+    },
+    "alerts": {
+      "type": "boolean",
+      "title": "Alerts",
+      "description": "A notice, and a blinking item, when a quota window or the context crosses 70% or 90%.",
       "default": true
     }
   }
