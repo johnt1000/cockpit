@@ -36,13 +36,15 @@ export function fit(spans: readonly Span[], columns: number): Span[] {
   return kept
 }
 
-// Empty rows above each row, as far as there is room to spare: one under the band, then one under the headline,
-// where a bar or a title is followed by a table.
-export function rowGaps(rows: number, kind: 'work' | 'context' | 'spend', spare: number): number[] {
-  const gaps = Array.from({ length: rows }, () => 0)
-  if (rows > 0 && spare > 0) gaps[0] = 1
-  if (rows > 1 && spare > 1 && kind !== 'work') gaps[1] = 1
-  return gaps
+// Rows to draw, and the ones that want an empty row above them, the most wanted first.
+export type View = { rows: Span[][]; breaks: number[] }
+// under a headline, where a bar or a title is followed by a table
+export const HEADED = [0, 1]
+
+// Empty rows above each row, as far as there is room to spare.
+export function rowGaps(view: View, spare: number): number[] {
+  const given = new Set(view.breaks.filter(i => i < view.rows.length).slice(0, Math.max(0, spare)))
+  return view.rows.map((_, i) => (given.has(i) ? 1 : 0))
 }
 
 // In the order they stand on the bar. The shading tells them apart without the color.

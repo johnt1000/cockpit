@@ -47,27 +47,38 @@ These items open into rows under the band. Click one, or press its shortcut at t
 | `Ctx` | `ctrl+x`, then `l` | What fills the context |
 | `5h` or `7d` | `ctrl+x`, then `u` | What each model used |
 
-There are up to seven rows, fewer in a short terminal. The shortcuts need Claude Code 2.1.337 or later, and do nothing if you have bound them to something else. Clicking works where Claude Code handles the mouse, which is its full-screen mode; it does not in the classic one, and tmux uses that by default.
+There are up to seven rows, or ten for what is at work, and fewer in a short terminal. The shortcuts need Claude Code 2.1.337 or later, and do nothing if you have bound them to something else. Clicking works where Claude Code handles the mouse, which is its full-screen mode; it does not in the classic one, and tmux uses that by default.
 
 ### What is at work
 
 ```
-✻ Opus 5.5 ×4 ✗1  ◑ Medium  5h ▰▱▱▱▱ 23% ↑3 ↺ 04:30  7d ▰▰▱▱▱ 40% ↺ Thu 21:00  Ctx ▰▰▱▱▱ 40% 159.4k/400k
+✻ Opus 5.5 ×3 ✗1  ◑ Medium  5h ▰▱▱▱▱ 23% ↑3 ↺ 04:30  7d ▰▰▱▱▱ 40% ↺ Thu 21:00  Ctx ▰▰▱▱▱ 40% 159.4k/400k
 
-  ✗ check:api         failed 14:32
-  ● review:types      Bash Run unit tests · 6m     9m    84k
-  ● review:tests      thinking                     9m    77k
-  ● find callers      Read band.ts +2              3m    41k
-  ▪ Local dev server  shell                       22m
+  3 agents · 1 shell · 177k tokens
+
+  ✗ check:api         Haiku 5.5   failed 14:32                  2m    12k
+  ● review:types      Opus 5.5    Bash  Run unit tests · 6m     9m    84k
+  ● review:tests      Haiku 5.5   thinking                      9m    52k
+  ● find callers      Haiku 5.5   Read  band.ts +2              3m    41k
+  ▪ Local dev server              shell                        22m
+  ✓ read the API      Haiku 5.5   finished 14:33                1m    18k
+
+  other sessions
+  ◆ storefront        Opus 5.5    waiting for you              12m
+  ● tools             Sonnet 5.5  Edit  search.ts ×2            4m
 ```
 
-- `●` an agent: the tool it is using, how long it has been at work, and its tokens. `+2` means it asked for two more tools at once.
+- The first row adds up what is at work now.
+- `●` an agent: its model, the tool it is using, how long it has been at work, and its tokens. `+2` means it asked for two more tools at once.
 - `· 6m`: how long it has been on that same step, shown from one minute. From five it takes the warning color and moves up, since the agent may be stuck, or waiting for you.
 - `▪` a background shell or a monitor. Claude Code moves a command that runs past its time limit to the background, so one can be there without you asking.
 - `✗` what failed since your last message.
+- `✓` what finished well in the last minute.
+- With nothing left to show, the rows close by themselves after a few seconds.
+- **Other sessions** open on this machine, by the folder of their project: `●` at work, with the agents it has (`×2`), and `◆` stopped until you answer a question or a permission. Those at rest are left out. The news takes a few seconds, and a session that was killed leaves after a little over a minute. They need this mod at 0.8.0 or later.
 - `+7`: how many more did not fit.
 
-The tokens are those of the agent's last request plus all it wrote. They compare agents; they are not the quota each one spent.
+A narrow terminal drops the model first. The tokens are those of the agent's last request plus all it wrote, in bold when one is well above the others. They compare agents; they are not the quota each one spent.
 
 ### What fills the context
 
@@ -144,7 +155,7 @@ While the model is responding, the next cell of each bar blinks in the icon's co
 - Goes over the conversation while the context rows are open, for the size of its images alone. It keeps nothing of it.
 - Hears when you send a message and when one is queued, to clear `✗` and to know that a background task is over. It keeps nothing of the text.
 - Takes three shortcuts at the prompt, `ctrl+x j`, `ctrl+x l` and `ctrl+x u`. It does not see your other keys or your draft.
-- Keeps three things on your machine, in the storage Claude Code gives each plugin: whether the band is off; the last quota reading (percentages and reset times), so that open sessions can share it; and the tokens each session used, by model and ten minutes, for a week.
+- Keeps four things on your machine, in the storage Claude Code gives each plugin: whether the band is off; the last quota reading (percentages and reset times), so that open sessions can share it; and the tokens each session used, by model and ten minutes, for a week; and, only while a session works or waits for you, a line for the other sessions with its project folder's name, model, number of agents, and the tool in use with what it is about (a description, a file name, a search).
 - Makes no network requests, runs no commands, and touches none of your files.
 - Does not approve, block or change tool calls.
 

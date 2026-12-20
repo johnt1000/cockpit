@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Activity, ContextUsage, Detail, Effect, Job, Lens, Reading, SharedQuota, Spend, UsageWindow, Work } from '../types'
+import type { Activity, ContextUsage, Detail, Doing, Effect, Job, Lens, Peer, Reading, SharedQuota, Spend, UsageWindow, Work } from '../types'
 import {
   CACHE_COUNTDOWN_MS,
   CELLS,
@@ -57,12 +57,13 @@ import {
 } from './band'
 import { MESSAGES, resolveLocale } from './i18n'
 import type { Locale, Messages } from './i18n'
-import { imageExcess, lensOf, lensRows, rowGaps } from './lens'
-import type { Span } from './lens'
+import { HEADED, imageExcess, lensOf, lensRows, rowGaps } from './lens'
+import type { View } from './lens'
+import { HEARTBEAT_MS, PEER_PREFIX, isSamePeer, isSilent, livePeers, readPeer, shortTarget } from './peers'
 import { SPEND_PREFIX, isSpendWindow, readSpent, spendRows, sumSpent, toSpent, windowStart, withSpent } from './spend'
 import type { Spent } from './spend'
-import { NONE, agentsOf, clean, crewRise, doingOf, ended, forgiven, noticeEnd, rejoined, rested, settled, shownActivity, started, workRows } from './work'
-import type { Pulse } from './work'
+import { NONE, agentsOf, clean, crewRise, doingOf, doneOf, ended, forgiven, noticeEnd, rejoined, rested, settled, shownActivity, started, workRows } from './work'
+import type { Outcome, Pulse } from './work'
 
 const IDLE: Activity = { phase: 'idle', since: 0 }
 
@@ -80,6 +81,7 @@ type Timer = { cancel: () => void }
 // Under the pointer a Button swaps its colors, which garbles a colored item: it keeps them, and its name is underlined.
 const CALM = { inverse: false } as const
 const DETAIL_ROWS = 7
+const WORK_ROWS = 10
 
 const usageColor = (p: number, top = 90) => (p >= top ? 'error' : p >= 70 ? 'warning' : 'success')
 
@@ -189,7 +191,7 @@ async function enter($: EngineInterface, phase: Activity['phase']): Promise<void
 // ---------- agents, shells and monitors ----------
 // What the band counts is state. What an agent is doing stays in memory: it changes at every step, and only the open rows read it.
 
-const spawned = new Map<string, Pick<Job, 'label' | 'runId' | 'parentId'>>()
+const spawned = new Map<string, Pick<Job, 'label' | 'model' | 'runId' | 'parentId'>>()
 // when the turn each agent has open started
 const begun = new Map<string, number>()
 const pulse = new Map<string, Pulse>()
@@ -201,6 +203,7 @@ async function agentStarted($: EngineInterface, id: string, isAnimated: boolean)
   if (!known || startedAt === undefined) return
   const windows = (await read($, reading))?.windows ?? []
   await update($, work, one => (begun.has(id) ? started(one, { id, kind: 'agent', ...known, startedAt }, startedAt, windows) : one))
+  announce($)
   if (isAnimated) wake($)
 }
 
@@ -209,9 +212,12 @@ async function taskStarted($: EngineInterface, id: string, kind: 'shell' | 'moni
   await update($, work, one => started(one, { id, kind, label: clean(label), startedAt: now, parentId }, now, []))
 }
 
-async function jobEnded($: EngineInterface, id: string, hasFailed: boolean): Promise<void> {
+// The notice that an agent is over can come before its last turn ends: whichever is first takes its tokens along.
+async function jobEnded($: EngineInterface, id: string, outcome: Outcome): Promise<void> {
+  const tokens = pulse.get(id)?.tokens ?? 0
   const now = await $.clock.now()
-  await update($, work, one => ended(one, id, hasFailed, now))
+  await update($, work, one => ended(one, id, outcome, now, tokens))
+  announce($)
 }
 
 // The session rests: no agent is left. What the quota went up by stays one more minute, as any rise does.
@@ -358,7 +364,7 @@ async function measureLens($: EngineInterface): Promise<Lens | null> {
 }
 
 async function measureDetail($: EngineInterface, kind: Detail['kind']): Promise<Detail | null> {
-  if (kind === 'work') return { kind }
+  if (kind === 'work') return { kind, peers: await readPeers($) }
   if (kind === 'context') {
     const lens = await measureLens($)
     return lens && { kind, lens }
@@ -379,8 +385,11 @@ async function toggleDetail($: EngineInterface, kind: Detail['kind']): Promise<v
   await update($, detail, () => next)
   // the times of the agents move by themselves, with the animations off too; other sessions write when they please
   if (kind === 'work') {
+    emptyFor = 0
+    let seconds = 0
     detailTimer = $.clock.every(1_000, () => {
-      void update($, tick, n => (n + 1) % 1_000_000)
+      seconds += 1
+      void followWork($, seconds % PEERS_EVERY === 0)
     })
   } else if (kind === 'spend') {
     detailTimer = $.clock.every(SPEND_MS, () => {
@@ -389,12 +398,101 @@ async function toggleDetail($: EngineInterface, kind: Detail['kind']): Promise<v
   }
 }
 
+// Rows with nothing left to tell close by themselves, after long enough to read that there is nothing.
+const EMPTY_S = 5
+let emptyFor = 0
+async function followWork($: EngineInterface, isRead: boolean): Promise<void> {
+  const open = await read($, detail)
+  if (open?.kind !== 'work') return
+  const one = await read($, work)
+  const isEmpty = one.jobs.length + one.failed.length + doneOf(one, await $.clock.now()).length + open.peers.length === 0
+  emptyFor = isEmpty ? emptyFor + 1 : 0
+  if (emptyFor >= EMPTY_S) return closeDetail($, 'work')
+  await (isRead ? refreshDetail($) : update($, tick, n => (n + 1) % 1_000_000))
+}
+
 async function refreshDetail($: EngineInterface): Promise<void> {
   const kind = (await read($, detail))?.kind
-  if (!kind || kind === 'work') return
+  if (!kind) return
   const turn = detailTurn
   const next = await measureDetail($, kind)
   if (next && turn === detailTurn) await update($, detail, () => next)
+}
+
+// ---------- what the sessions tell each other ----------
+
+const PEERS_EVERY = 3
+const ANNOUNCE_MS = 2_000
+// what this session says of itself; one with no one at the keyboard says nothing
+let isPresent = false
+let presence: { status: 'busy' | 'waiting' | 'idle'; since: number } = { status: 'idle', since: 0 }
+let mainDoing: Doing | null = null
+let announced: { key: string; peer: Peer } | null = null
+let announceTimer: Timer | null = null
+
+// Soon, and once for all that changes meanwhile.
+function announce($: EngineInterface): void {
+  if (!isPresent) return
+  announceTimer ??= $.clock.after(ANNOUNCE_MS, () => {
+    announceTimer = null
+    void tellOthers($)
+  })
+}
+
+async function setPresence($: EngineInterface, status: 'busy' | 'waiting' | 'idle'): Promise<void> {
+  if (presence.status === status) return
+  presence = { status, since: await $.clock.now() }
+  announce($)
+}
+
+async function tellOthers($: EngineInterface): Promise<void> {
+  if (!isPresent) return
+  const { status, since } = presence
+  if (status === 'idle') return leaveOthers($)
+  try {
+    const now = await $.clock.now()
+    const key = `${PEER_PREFIX}${await $.session.id()}`
+    const peer: Peer = {
+      at: now,
+      name: clean((await $.session.root()).split(/[\\/]/).filter(Boolean).pop() ?? ''),
+      model: (await read($, reading))?.model ?? null,
+      status,
+      since,
+      doing: mainDoing && { tool: mainDoing.tool, target: shortTarget(mainDoing.target) },
+      isInTurn,
+      agents: agentsOf(await read($, work)).length,
+    }
+    if (announced?.key === key && isSamePeer(announced.peer, peer) && now - announced.peer.at < HEARTBEAT_MS) return
+    if (announced && announced.key !== key) await $.store.delete(announced.key)
+    announced = { key, peer }
+    await $.store.set(key, peer)
+  } catch {
+    // the others do without
+  }
+}
+
+async function leaveOthers($: EngineInterface): Promise<void> {
+  announceTimer?.cancel()
+  announceTimer = null
+  if (!announced) return
+  const { key } = announced
+  announced = null
+  try {
+    await $.store.delete(key)
+  } catch {
+    // it goes silent, and they drop it
+  }
+}
+
+async function readPeers($: EngineInterface): Promise<Peer[]> {
+  try {
+    const now = await $.clock.now()
+    const mine = `${PEER_PREFIX}${await $.session.id()}`
+    const names = (await $.store.keys()).filter(one => one.startsWith(PEER_PREFIX) && one !== mine)
+    return livePeers(await Promise.all(names.map(async one => readPeer(await $.store.get(one)))), now)
+  } catch {
+    return []
+  }
 }
 
 // ---------- what each model used ----------
@@ -467,6 +565,11 @@ async function tidySpent($: EngineInterface): Promise<void> {
       if (withSpent(readSpent(await $.store.get(one)), [], now).length > 0) continue
       const { value, version } = await $.store.get(one, { isVersioned: true })
       if (withSpent(readSpent(value), [], now).length === 0) await $.store.delete(one, { ifVersion: version })
+    }
+    // the lines of sessions that were killed
+    for (const one of (await $.store.keys()).filter(name => name.startsWith(PEER_PREFIX))) {
+      const { value, version } = await $.store.get(one, { isVersioned: true })
+      if (isSilent(readPeer(value), now)) await $.store.delete(one, { ifVersion: version })
     }
   } catch {
     // another session will
@@ -770,15 +873,23 @@ export const register: Register = (on, options) => {
     await tidySpent($)
     try {
       if (e.isInteractive) {
+        isPresent = true
         shareTimer?.cancel()
         shareTimer = $.clock.every(SHARE_MS, () => {
           void followOthers($, isAnimated)
+          void tellOthers($)
         })
       }
       const { description } = MESSAGES[locale].command
       await $.command.register({ name: 'cockpit', description, argumentHint: '[on|off]', immediate: true })
     } catch {
       // the band does without
+    }
+    try {
+      // a reload can come in the middle of a turn
+      if (isPresent) await setPresence($, (await $.session.info()).state?.status ?? 'idle')
+    } catch {
+      // the next change of state tells
     }
     return r
   })
@@ -804,7 +915,7 @@ export const register: Register = (on, options) => {
     if (r.agentId) {
       const label = clean(e.description) || e.subagentType
       // sent back to work, it keeps its name
-      if (!e.resume || !spawned.has(r.agentId)) spawned.set(r.agentId, { label, runId: e.workflow?.runId, parentId: e.parentAgentId })
+      if (!e.resume || !spawned.has(r.agentId)) spawned.set(r.agentId, { label, model: r.model, runId: e.workflow?.runId, parentId: e.parentAgentId })
       await agentStarted($, r.agentId, isAnimated)
     }
     return r
@@ -813,6 +924,7 @@ export const register: Register = (on, options) => {
   // At rest, the session has no turn and no background agent left.
   on('session.state', async ($, e, next) => {
     if (e.status === 'idle') await restWork($)
+    await setPresence($, e.status)
     return next(e)
   })
 
@@ -824,7 +936,7 @@ export const register: Register = (on, options) => {
       const label = e.tool === 'TaskStop' ? '' : e.description || (e.command ?? '').trim().split(/\s/)[0] || ''
       if (e.tool === 'Bash' && result?.backgroundTaskId) await taskStarted($, result.backgroundTaskId, 'shell', label, e.agentId)
       if (e.tool === 'Monitor' && result?.taskId) await taskStarted($, result.taskId, 'monitor', label, e.agentId)
-      if (e.tool === 'TaskStop' && result?.task_id) await jobEnded($, result.task_id, false)
+      if (e.tool === 'TaskStop' && result?.task_id) await jobEnded($, result.task_id, 'stopped')
     } catch {
       // the list of background tasks puts it right
     }
@@ -835,7 +947,7 @@ export const register: Register = (on, options) => {
   on('session.append', { door: 'queue' }, async ($, e, next) => {
     try {
       const end = noticeEnd(e.message.content.map(block => ('text' in block && typeof block.text === 'string' ? block.text : '')).join(''))
-      if (end) await jobEnded($, end.id, end.hasFailed)
+      if (end) await jobEnded($, end.id, end.outcome)
     } catch {
       // the list of background tasks puts it right
     }
@@ -866,6 +978,8 @@ export const register: Register = (on, options) => {
   on('turn.start', async ($, e, next) => {
     if (!e.agentId) {
       isInTurn = true
+      mainDoing = null
+      announce($)
       isMeasured = false
       if ((await read($, reading))?.coldTokens) await save($, previous => ({ ...previous, coldTokens: null }))
       if (anchor === null) {
@@ -905,6 +1019,8 @@ export const register: Register = (on, options) => {
     // a model without effort levels sends none
     if ((await read($, reading))?.effort !== effort) await save($, previous => ({ ...previous, effort }))
 
+    mainDoing = null
+    announce($)
     const stream = next(e)
     for await (const chunk of stream) {
       if (chunk.kind === 'text' || chunk.kind === 'thinking') streamed += estimateTokens(chunk.text)
@@ -920,7 +1036,10 @@ export const register: Register = (on, options) => {
       }
       yield chunk
     }
-    return await stream.result
+    const r = await stream.result
+    mainDoing = doingOf(r?.toolUses ?? [])
+    announce($)
+    return r
   })
 
   // Quota windows arrive with the API responses and when one of them moves a whole point.
@@ -980,10 +1099,12 @@ export const register: Register = (on, options) => {
     const r = await next(e)
     if (e.agentId) {
       begun.delete(e.agentId)
+      await jobEnded($, e.agentId, e.reason === 'answer' ? 'done' : e.reason === 'error' || e.reason === 'refusal' ? 'failed' : 'stopped')
       pulse.delete(e.agentId)
-      await jobEnded($, e.agentId, e.reason === 'error' || e.reason === 'refusal')
     } else {
       isInTurn = false
+      mainDoing = null
+      announce($)
       await settleLive($, isAnimated)
       await saveGrowth($)
       if (e.reason === 'answer') await save($, previous => ({ ...previous, hasNoQuota: previous.windows.length === 0 }))
@@ -1023,6 +1144,8 @@ export const register: Register = (on, options) => {
     sleep()
     stopWaits()
     await saveSpent($)
+    await leaveOthers($)
+    mainDoing = null
     await closeDetail($)
     forgetLive()
     compactions = 0
@@ -1100,8 +1223,12 @@ export const register: Register = (on, options) => {
     const atWork = agentsOf(jobs).length
     const failures = jobs.failed.filter(one => one.kind === 'agent').length
     const failCount = failures ? `✗${failures}` : ''
-    // while its rows are open the count stays, to close them with a click
-    const agentCount = atWork || (open?.kind === 'work' && !failCount) ? `×${atWork}` : ''
+    // while its rows are open there is always something to click, to close them: the first of what they show, by its symbol
+    const doneCount = doneOf(jobs, now).length
+    const peerCount = open?.kind === 'work' ? open.peers.length : 0
+    const others = jobs.jobs.length ? `▪${jobs.jobs.length}` : doneCount ? `✓${doneCount}` : peerCount ? `●${peerCount}` : ''
+    const atRest = open?.kind === 'work' && !failCount ? others : ''
+    const agentCount = atWork ? `×${atWork}` : atRest
     const marks = [agentCount, failCount].filter(Boolean).join(' ')
     // agents spend the quota, not this conversation's context
     const hasTip = (id: string) => isTipOn(id === 'context' ? state : shownState, now)
@@ -1248,11 +1375,17 @@ export const register: Register = (on, options) => {
 
     // the band keeps its row, so the rest never scrolls; on a short terminal the rows take the margin too
     const maxRows = e.props.maxRows ?? 24
-    const room = Math.min(DETAIL_ROWS, maxRows - 1)
+    const room = Math.min(open?.kind === 'work' ? WORK_ROWS : DETAIL_ROWS, maxRows - 1)
     const columns = e.props.bodyColumns ?? 80
-    const rows: Span[][] = !open ? [] : open.kind === 'work' ? workRows(jobs, pulse, t, now, columns, room) : open.kind === 'spend' ? spendRows(open.spend, t, now, columns, room) : context ? lensRows(open.lens, t, columns, room) : []
+    const under = (): View => {
+      if (open?.kind === 'work') return workRows(jobs, pulse, open.peers, t, now, columns, room)
+      if (open?.kind === 'spend') return { rows: spendRows(open.spend, t, now, columns, room), breaks: HEADED }
+      return { rows: open?.kind === 'context' && context ? lensRows(open.lens, t, columns, room) : [], breaks: HEADED }
+    }
+    const view = under()
+    const { rows } = view
 
-    const gaps = rowGaps(rows.length, open?.kind ?? 'work', maxRows - 2 - rows.length)
+    const gaps = rowGaps(view, maxRows - 2 - rows.length)
 
     return (
       <Box flexDirection="column" marginTop={rows.length > 0 && rows.length + 2 > maxRows ? 0 : 1}>

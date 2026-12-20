@@ -1,8 +1,8 @@
-import type { Activity, Failure, Job, JobKind, UsageWindow, Work } from '../types'
-import { cellWidth, isActive, isSameWindow, shortTokens, timeLabel } from './band'
+import type { Activity, Doing, Ended, Job, JobKind, Peer, UsageWindow, Work } from '../types'
+import { cellWidth, isActive, isSameWindow, modelName, shortTokens, timeLabel } from './band'
 import type { Messages } from './i18n'
-import { fit, spanWidth, toolName } from './lens'
-import type { Span } from './lens'
+import { fit, toolName } from './lens'
+import type { Span, View } from './lens'
 
 // Pure logic of what goes on beside the conversation: agents, background shells and monitors.
 
@@ -12,7 +12,7 @@ const QUIET_MS = 300_000
 const NOTICE = '<task-notification>'
 
 // what an agent does now, and since when; with no tool named, a request is open
-export type Pulse = { doing: string | null; since: number; tokens: number; out: number }
+export type Pulse = { doing: Doing | null; since: number; tokens: number; out: number }
 
 // ---------- what starts and ends ----------
 
@@ -26,12 +26,20 @@ export function started(w: Work, job: Job, now: number, windows: UsageWindow[]):
 
 // The same end can be told more than once: only the first one counts. The shells of a workflow's agent end with it, and no
 // notice says so; those of any other agent go on.
-export function ended(w: Work, id: string, hasFailed: boolean, now: number): Work {
+export type Outcome = 'done' | 'failed' | 'stopped'
+export function ended(w: Work, id: string, outcome: Outcome, now: number, tokens = 0): Work {
   const job = w.jobs.find(j => j.id === id)
   if (!job) return w
   const jobs = w.jobs.filter(j => j !== job && (j.kind === 'agent' || j.parentId !== id || job.runId === undefined))
-  return { ...w, jobs, failed: hasFailed ? [{ id, kind: job.kind, label: job.label, at: now }, ...w.failed] : w.failed }
+  if (outcome === 'stopped') return { ...w, jobs }
+  const { kind, label, model, startedAt } = job
+  const one: Ended = { id, kind, label, at: now, model, ms: startedAt === null ? undefined : now - startedAt, tokens }
+  return outcome === 'failed' ? { ...w, jobs, failed: [one, ...w.failed] } : { ...w, jobs, done: [one, ...doneOf(w, now)] }
 }
+
+// What finished well stays on the rows for a minute.
+const DONE_MS = 60_000
+export const doneOf = (w: Work, now: number): Ended[] => (w.done ?? []).filter(one => now - one.at < DONE_MS)
 
 // The session rests: no agent is left. Shells and monitors may be.
 export const rested = (w: Work): Work => (w.from || agentsOf(w).length ? { ...w, jobs: w.jobs.filter(j => j.kind !== 'agent'), from: null } : w)
@@ -67,11 +75,12 @@ export function settled(w: Work, tasks: readonly { id: string; type: string; des
 }
 
 // The end of a background task, from the notice Claude gets. The event of a monitor has no status: it goes on.
-export function noticeEnd(text: string): { id: string; hasFailed: boolean } | null {
+export function noticeEnd(text: string): { id: string; outcome: Outcome } | null {
   if (!text.trimStart().startsWith(NOTICE)) return null
   const id = /<task-id>([^<]+)<\/task-id>/.exec(text)?.[1]
   const status = /<status>(\w+)<\/status>/.exec(text)?.[1]
-  return id && status && status !== 'running' ? { id, hasFailed: status === 'failed' } : null
+  if (!id || !status || status === 'running') return null
+  return { id, outcome: status === 'failed' ? 'failed' : status === 'completed' ? 'done' : 'stopped' }
 }
 
 // ---------- what the band shows ----------
@@ -124,41 +133,53 @@ function targetOf(input: unknown): string {
 }
 
 // The tools an agent has just asked for: the first one with its target, and how many more.
-export function doingOf(toolUses: readonly { name: string; input?: unknown }[]): string | null {
+export function doingOf(toolUses: readonly { name: string; input?: unknown }[]): Doing | null {
   // the engine's own, at the end of a run
   const uses = toolUses.filter(use => use.name !== 'SubagentHandback')
   const first = uses[0]
   if (!first) return null
   const target = targetOf(first.input)
-  return `${toolName(first.name)}${target ? ` ${target}` : ''}${uses.length > 1 ? ` +${uses.length - 1}` : ''}`
+  return { tool: toolName(first.name), target: [target, uses.length > 1 ? `+${uses.length - 1}` : ''].filter(Boolean).join(' ') }
 }
 
 // ---------- the rows ----------
 
 const LABEL_MAX = 28
-const DOING = { min: 10, max: 40 }
+const TOOL_MAX = 12
+// kept wide, so that the figures stay in place as the words change
+const DOING = { min: 10, besideModel: 24, usual: 30, max: 48 }
 const FIGURE = 5
 const FAILED_MAX = 3
+// one that spends this much more than the next one stands out
+const HEAVY = 1.5
 const MARKS: Record<JobKind, Span> = { agent: { text: '●', color: 'claude' }, shell: { text: '▪', color: 'inactive' }, monitor: { text: '▪', color: 'inactive' } }
 
-type Row = { mark: Span; label: string; doing: string; suffix: string; color?: Span['color']; time: string; tokens: number }
+// `tool` has a column of its own, with `words` beside it; with no tool, the words take both
+type Row = { mark: Span; label: string; model: string; tool: string; words: string; suffix: string; color?: Span['color']; time: string; tokens: number }
+const BLANK: Omit<Row, 'mark' | 'label'> = { model: '', tool: '', words: '', suffix: '', time: '', tokens: 0 }
 
-const failedRow = (one: Failure, t: Messages, now: number): Row => ({
-  mark: { text: '✗', color: 'error' },
-  label: one.label,
-  doing: `${t.work.failed} ${timeLabel(one.at, now, t)}`,
-  suffix: '',
-  color: 'error',
-  time: '',
-  tokens: 0,
-})
+function endedRow(one: Ended, hasFailed: boolean, t: Messages, now: number): Row {
+  return {
+    mark: hasFailed ? { text: '✗', color: 'error' } : { text: '✓', color: 'success' },
+    label: one.label,
+    model: one.model ? modelName(one.model, t) : '',
+    tool: '',
+    words: `${hasFailed ? t.work.failed : t.work.done} ${timeLabel(one.at, now, t)}`,
+    suffix: '',
+    color: hasFailed ? 'error' : undefined,
+    time: one.ms === undefined ? '' : age(one.ms),
+    tokens: one.tokens ?? 0,
+  }
+}
 
 function jobRow(job: Job, one: Pulse | undefined, isQuiet: boolean, t: Messages, now: number): Row {
   const still = one ? now - one.since : 0
   return {
     mark: MARKS[job.kind],
     label: job.label,
-    doing: job.kind === 'agent' ? (one ? (one.doing ?? t.work.thinking) : '') : t.work[job.kind],
+    model: job.model ? modelName(job.model, t) : '',
+    tool: one?.doing?.tool ?? '',
+    words: job.kind !== 'agent' ? t.work[job.kind] : one ? (one.doing ? one.doing.target : t.work.thinking) : '',
     suffix: still >= 60_000 ? ` · ${age(still)}` : '',
     color: isQuiet ? 'warning' : undefined,
     time: job.startedAt === null ? '' : age(now - job.startedAt),
@@ -166,51 +187,110 @@ function jobRow(job: Job, one: Pulse | undefined, isQuiet: boolean, t: Messages,
   }
 }
 
+const countOf = (kind: JobKind, n: number, t: Messages) => t.counts[kind][n === 1 ? 0 : 1].replace('{n}', String(n))
+
+function peerRow(one: Peer, t: Messages, now: number): Row {
+  const isWaiting = one.status === 'waiting'
+  const row = { ...BLANK, label: one.name, model: one.model ? modelName(one.model, t) : '', time: age(now - one.since) }
+  if (isWaiting) return { ...row, mark: { text: '◆', color: 'warning' }, words: t.work.waiting, color: 'warning' }
+  const mark: Span = { text: '●', color: 'suggestion' }
+  // its agents go on by themselves
+  if (!one.isInTurn) return { ...row, mark, words: one.agents ? countOf('agent', one.agents, t) : '' }
+  return { ...row, mark, tool: one.doing?.tool ?? '', words: one.doing ? one.doing.target : t.work.thinking, suffix: one.agents ? ` ×${one.agents}` : '' }
+}
+
 const cut = (text: string, columns: number) => fit([{ text }], columns).map(one => one.text).join('')
 
 function padded(text: string, columns: number): string {
   const short = cut(text, columns)
-  return short + ' '.repeat(Math.max(0, columns - spanWidth([{ text: short }])))
+  return short + ' '.repeat(Math.max(0, columns - cellWidth(short)))
 }
 
-// One row for each thing at work: failures first, then what has been still for long.
-// At most `rows` of them, the last one counting what is left out, and none wider than `columns`.
-// A single row goes to the first thing: the band itself has the count.
-export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, t: Messages, now: number, columns: number, rows: number): Span[][] {
-  if (rows < 1) return []
+// The rows of one table, in columns as wide as what they hold. A narrow band gives up the model first, then the tokens,
+// the time, and what each one is doing.
+function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
+  const widest = (text: (one: Row) => string) => Math.max(0, ...all.map(one => cellWidth(text(one))))
+  const tool = Math.min(TOOL_MAX, widest(one => one.tool))
+  const besideTool = (one: Row) => (one.tool ? tool + (one.words || one.suffix ? 2 : 0) : 0)
+  const words = Math.min(DOING.max, Math.max(0, ...all.map(one => besideTool(one) + cellWidth(one.words + one.suffix))))
+  const doing = Math.max(DOING.usual, words)
+  const label = Math.min(LABEL_MAX, Math.floor(columns * 0.4), widest(one => one.label))
+  const full = {
+    model: widest(one => one.model) && 2 + widest(one => one.model),
+    time: all.some(one => one.time) ? 2 + FIGURE : 0,
+    tokens: all.some(one => one.tokens > 0) ? 2 + FIGURE : 0,
+  }
+  const left = columns - 4 - label - 2
+  const size = [full, { ...full, model: 0 }, { ...full, model: 0, tokens: 0 }, { model: 0, time: 0, tokens: 0 }].find(
+    one => left - one.model - one.time - one.tokens >= Math.min(one.model ? DOING.besideModel : DOING.min, words),
+  )
+  const [first = 0, second = 0] = all.map(one => one.tokens).sort((a, b) => b - a)
+
+  return all.map((one): Span[] => {
+    const head: Span[] = [{ text: '  ' }, one.mark, { text: ' ' }]
+    if (!size) return fit([...head, { text: one.label }], columns)
+    const room = Math.min(doing, left - size.model - size.time - size.tokens)
+    const tone: Pick<Span, 'color' | 'isDim'> = one.color ? { color: one.color } : { isDim: true }
+    const spans: Span[] = [...head, { text: padded(one.label, label) }]
+    if (size.model) spans.push({ text: `  ${padded(one.model, size.model - 2)}`, isDim: true })
+    spans.push({ text: '  ' })
+    const inTool = Math.min(room, besideTool(one))
+    if (inTool) spans.push({ text: padded(one.tool, inTool), ...(one.color ? { color: one.color } : {}) })
+    const beside = room - inTool
+    spans.push({ text: padded(cut(one.words, beside - cellWidth(one.suffix)) + one.suffix, beside), ...tone })
+    if (size.time) spans.push({ text: one.time.padStart(size.time), isDim: true })
+    if (size.tokens) {
+      const isHeavy = one.tokens === first && second > 0 && first >= second * HEAVY
+      spans.push({ text: (one.tokens ? shortTokens(one.tokens, t) : '').padStart(size.tokens), ...(isHeavy ? { isBold: true } : { isDim: true }) })
+    }
+    return fit(spans, columns)
+  })
+}
+
+// How many of each kind are at work, or have just finished when none is, and the tokens of the agents among them.
+function title(w: Work, pulse: ReadonlyMap<string, Pulse>, t: Messages, now: number): string {
+  const isOver = w.jobs.length === 0
+  const done = doneOf(w, now)
+  const all = isOver ? done : w.jobs
+  const counts = (['agent', 'shell', 'monitor'] as const).map(kind => ({ kind, n: all.filter(j => j.kind === kind).length })).filter(one => one.n > 0)
+  if (counts.length === 0) return t.work.empty
+  const tokens = isOver ? done.reduce((n, one) => n + (one.tokens ?? 0), 0) : agentsOf(w).reduce((n, j) => n + (pulse.get(j.id)?.tokens ?? 0), 0)
+  return [...counts.map(one => `${isOver ? '✓ ' : ''}${countOf(one.kind, one.n, t)}`), ...(tokens ? [t.counts.tokens.replace('{n}', shortTokens(tokens, t))] : [])].join(' · ')
+}
+
+// A title, then one row for each thing at work: failures first, then what has been still for long, and at the end what has just
+// finished. The other sessions come under them, and keep two rows when there is much to show.
+// At most `rows` rows, none wider than `columns`. A single one goes to the first thing: the band itself has the count.
+export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: readonly Peer[], t: Messages, now: number, columns: number, rows: number): View {
+  if (rows < 1) return { rows: [], breaks: [] }
+  const dim = (text: string) => fit([{ text: `  ${text}`, isDim: true }], columns)
   const parents = new Set(agentsOf(w).map(j => j.parentId))
   const isQuiet = (j: Job) => j.kind === 'agent' && !parents.has(j.id) && now - (pulse.get(j.id)?.since ?? now) >= QUIET_MS
   const rank = (j: Job) => (j.kind !== 'agent' ? 2 : isQuiet(j) ? 0 : 1)
   const jobs = [...w.jobs].sort((a, b) => rank(a) - rank(b) || (a.startedAt ?? Number.MAX_VALUE) - (b.startedAt ?? Number.MAX_VALUE))
   const total = w.failed.length + jobs.length
-  if (total === 0) return [fit([{ text: `  ${t.work.empty}`, isDim: true }], columns)]
-  const entries = [...w.failed.slice(0, FAILED_MAX).map(one => failedRow(one, t, now)), ...jobs.map(j => jobRow(j, pulse.get(j.id), isQuiet(j), t, now))]
-  const shown = entries.length === total && total <= rows ? entries : entries.slice(0, Math.max(1, rows - 1))
-  const more: Span[][] = shown.length < total && rows > 1 ? [fit([{ text: `  +${total - shown.length}`, isDim: true }], columns)] : []
+  const own = [
+    ...w.failed.slice(0, FAILED_MAX).map(one => endedRow(one, true, t, now)),
+    ...jobs.map(j => jobRow(j, pulse.get(j.id), isQuiet(j), t, now)),
+    // news of what is over never takes the place of what goes on
+    ...doneOf(w, now).map(one => endedRow(one, false, t, now)),
+  ]
+  const hidden = total - Math.min(w.failed.length, FAILED_MAX) - jobs.length
 
-  const widest = (text: (one: Row) => string) => Math.max(0, ...shown.map(one => cellWidth(text(one))))
-  const doing = Math.min(DOING.max, widest(one => one.doing + one.suffix))
-  const label = Math.min(LABEL_MAX, Math.floor(columns * 0.4), widest(one => one.label))
-  const time = shown.some(one => one.time) ? 2 + FIGURE : 0
-  const tokens = shown.some(one => one.tokens > 0) ? 2 + FIGURE : 0
-  const left = columns - 4 - label - 2
-  // tokens go first, then the time, then what it is doing
-  const size = [{ time, tokens }, { time, tokens: 0 }, { time: 0, tokens: 0 }].find(one => left - one.time - one.tokens >= Math.min(DOING.min, doing))
-  const top = Math.max(0, ...shown.map(one => one.tokens))
-  const hasTop = shown.filter(one => one.tokens > 0).length > 1
+  const heads = (own.length ? rows > 3 : peers.length === 0) ? 1 : 0
+  const kept = peers.length > 0 && rows >= 7 ? 1 + Math.min(2, peers.length) : 0
+  const room = rows - heads - kept
+  // what is over is dropped without a word
+  const counted = total - hidden
+  const shown = own.slice(0, (counted > room || hidden > 0) && room > 1 ? room - 1 : room)
+  const missing = hidden + Math.max(0, counted - shown.length)
+  const more = missing > 0 && room > 1 ? [dim(`+${missing}`)] : []
+  const left = rows - heads - shown.length - more.length
+  const others = peers.slice(0, Math.max(0, left - 1))
 
-  const line = (one: Row): Span[] => {
-    const head: Span[] = [{ text: '  ' }, one.mark, { text: ' ' }]
-    if (!size) return fit([...head, { text: one.label }], columns)
-    const room = Math.min(doing, left - size.time - size.tokens)
-    const words = cut(one.doing, room - cellWidth(one.suffix)) + one.suffix
-    const spans: Span[] = [...head, { text: padded(one.label, label) }, { text: '  ' }, { text: padded(words, room), ...(one.color ? { color: one.color } : { isDim: true }) }]
-    if (size.time) spans.push({ text: one.time.padStart(size.time), isDim: true })
-    if (size.tokens) {
-      const figure = (one.tokens ? shortTokens(one.tokens, t) : '').padStart(size.tokens)
-      spans.push(hasTop && one.tokens === top ? { text: figure, isBold: true } : { text: figure, isDim: true })
-    }
-    return spans
-  }
-  return [...shown.map(line), ...more]
+  const lines = table([...shown, ...others.map(one => peerRow(one, t, now))], t, columns)
+  const top = [...(heads ? [dim(title(w, pulse, t, now))] : []), ...lines.slice(0, shown.length), ...more]
+  if (others.length === 0) return { rows: top, breaks: heads ? [0, 1] : [0] }
+  const rest = peers.length - others.length
+  return { rows: [...top, dim(`${t.work.others}${rest ? ` · +${rest}` : ''}`), ...lines.slice(shown.length)], breaks: [0, ...(top.length ? [top.length] : []), ...(heads && top.length > 1 ? [1] : [])] }
 }

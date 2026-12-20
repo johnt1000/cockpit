@@ -52,16 +52,21 @@ export type Job = {
   label: string
   // null when only the list of background tasks told of it
   startedAt: number | null
+  // what an agent runs on
+  model?: string
   // an agent of a workflow
   runId?: string
   // the agent that started it, when one did
   parentId?: string
 }
-export type Failure = { id: string; kind: JobKind; label: string; at: number }
+// work that is over: when it ended, how long it took, and the tokens of an agent
+export type Ended = { id: string; kind: JobKind; label: string; at: number; model?: string; ms?: number; tokens?: number }
 export type Work = {
   jobs: Job[]
   // since the person's last message, newest first
-  failed: Failure[]
+  failed: Ended[]
+  // what finished well a moment ago, newest first
+  done?: Ended[]
   // the quota when the first agent began, to tell how much it went up meanwhile; null with no agents
   from: UsageWindow[] | null
   // when the agents now at work began
@@ -84,8 +89,27 @@ export type ModelSpend = { name: string; fresh: number[] }
 // `from`: when the longest window began, or when the mod began to write, if later
 export type Spend = { windows: string[]; from: number; models: ModelSpend[] }
 
+// a tool and what it is used on
+export type Doing = { tool: string; target: string }
+// what another open session wrote about itself, kept in $.store while it works or waits
+export type Peer = {
+  // when it was written
+  at: number
+  // the folder of its project
+  name: string
+  model: string | null
+  status: 'busy' | 'waiting'
+  // when that status began
+  since: number
+  // null while it thinks, and with no turn of its own
+  doing: Doing | null
+  // the main conversation is in a turn, and not only its agents
+  isInTurn: boolean
+  agents: number
+}
+
 // the rows open under the band, one kind at a time
-export type Detail = { kind: 'work' } | { kind: 'context'; lens: Lens } | { kind: 'spend'; spend: Spend }
+export type Detail = { kind: 'work'; peers: Peer[] } | { kind: 'context'; lens: Lens } | { kind: 'spend'; spend: Spend }
 
 // a short animation; every frame is worked out from startedAt, so a late or lost tick does no harm
 export type Effect =

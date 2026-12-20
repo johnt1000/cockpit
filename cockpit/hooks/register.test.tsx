@@ -4,11 +4,12 @@ import { MESSAGES, resolveLocale } from './i18n'
 import { alertLevel, bar, barParts, cellWidth, coldCache, contextCount, estimateTokens, fullerModel, icon, isSameAccount, isTipOn, loadedContext, morphFrame, paceEta, readShared, runsOutLabel, timeLabel, topLevel } from './band'
 import { imageExcess, lensCells, lensOf, lensRows, rowGaps, spanWidth, toolName } from './lens'
 import type { Span } from './lens'
+import { isSamePeer, livePeers, readPeer } from './peers'
 import { readSpent, spendRows, sumSpent, toSpent, windowStart, withSpent } from './spend'
 import type { Spent } from './spend'
 import { NONE, age, clean, crewRise, doingOf, ended, forgiven, noticeEnd, rejoined, settled, started, workRows } from './work'
 import type { Pulse } from './work'
-import type { Job, Work } from '../types'
+import type { Job, Peer, Work } from '../types'
 
 // for the tests that play a whole minute of animation, frame by frame
 const SLOW_MS = 20_000
@@ -1042,7 +1043,11 @@ test('the context rows: the bar with the room left, then each part with its heav
 })
 
 const agent = (id: string, startedAt = 0, more: Partial<Job> = {}): Job => ({ id, kind: 'agent', label: id, startedAt, ...more })
-const doing = (what: string | null, since: number, tokens = 0): Pulse => ({ doing: what, since, tokens, out: 0 })
+const doing = (what: string | null, since: number, tokens = 0): Pulse => {
+  const [tool = '', ...target] = (what ?? '').split(' ')
+  return { doing: what === null ? null : { tool, target: target.join(' ') }, since, tokens, out: 0 }
+}
+const peer = (name: string, more: Partial<Peer> = {}): Peer => ({ at: NOW, name, model: 'claude-opus-5-5', status: 'busy', since: NOW - 4 * MIN, doing: null, isInTurn: true, agents: 0, ...more })
 const MIN = 60_000
 
 test('the list of background tasks has the last word, but for what it does not name', () => {
@@ -1063,21 +1068,25 @@ test('the list of background tasks has the last word, but for what it does not n
 
 test('the notice of an end is read once, and never from anything but a notice', () => {
   const notice = (status: string) => `<task-notification>\n<task-id>b1</task-id>\n<status>${status}</status>\n<summary>failed</summary>\n</task-notification>`
-  expect(noticeEnd(notice('completed'))).toEqual({ id: 'b1', hasFailed: false })
-  expect(noticeEnd(notice('failed'))).toEqual({ id: 'b1', hasFailed: true })
+  expect(noticeEnd(notice('completed'))).toEqual({ id: 'b1', outcome: 'done' })
+  expect(noticeEnd(notice('failed'))).toEqual({ id: 'b1', outcome: 'failed' })
+  expect(noticeEnd(notice('killed'))).toEqual({ id: 'b1', outcome: 'stopped' })
   expect(noticeEnd(notice('running'))).toBe(null)
   expect(noticeEnd('<task-notification>\n<task-id>m1</task-id>\n<event>x</event>')).toBe(null)
   expect(noticeEnd(`look at this: ${notice('failed')}`)).toBe(null)
   const one = started(NONE, { id: 'b1', kind: 'shell', label: 'tests', startedAt: 0 }, 0, [])
-  const after = ended(one, 'b1', true, 5)
-  expect(after.failed).toEqual([{ id: 'b1', kind: 'shell', label: 'tests', at: 5 }])
-  expect(ended(after, 'b1', true, 6)).toBe(after)
+  const after = ended(one, 'b1', 'failed', 5)
+  expect(after.failed).toEqual([{ id: 'b1', kind: 'shell', label: 'tests', at: 5, model: undefined, ms: 5, tokens: 0 }])
+  expect(after.done).toBe(undefined)
+  expect(ended(one, 'b1', 'stopped', 5)).toEqual({ ...NONE })
+  expect(ended({ ...one, done: [{ id: 'old', kind: 'agent', label: 'old', at: -60_000 }] }, 'b1', 'done', 5).done?.map(it => it.id)).toEqual(['b1'])
+  expect(ended(after, 'b1', 'failed', 6)).toBe(after)
   expect(forgiven(NONE)).toBe(NONE)
   // an agent of a workflow takes its shells along; any other leaves them running
   const tree: Work = { ...NONE, jobs: [agent('a'), agent('b', 0, { parentId: 'a' }), { id: 's', kind: 'shell', label: 's', startedAt: 0, parentId: 'a' }] }
-  expect(ended(tree, 'a', false, 1).jobs.map(j => j.id)).toEqual(['b', 's'])
+  expect(ended(tree, 'a', 'done', 1).jobs.map(j => j.id)).toEqual(['b', 's'])
   const run = { ...tree, jobs: tree.jobs.map(j => (j.id === 'a' ? { ...j, runId: 'wf_1' } : j)) }
-  expect(ended(run, 'a', false, 1).jobs.map(j => j.id)).toEqual(['b'])
+  expect(ended(run, 'a', 'done', 1).jobs.map(j => j.id)).toEqual(['b'])
 })
 
 // Only Claude Code itself can swap a conversation: the crossing itself is checked in a live session.
@@ -1088,40 +1097,85 @@ test('what was at work crosses a /clear, but for what ended meanwhile', () => {
 })
 
 test('what an agent is doing: the tool and its target, never the command', () => {
-  expect(doingOf([{ name: 'Bash', input: { command: 'curl -H "Authorization: x"', description: 'Call the API' } }])).toBe('Bash Call the API')
-  expect(doingOf([{ name: 'Bash', input: { command: 'secret' } }])).toBe('Bash')
-  expect(doingOf([{ name: 'Read', input: { file_path: '/a/b/band.ts' } }, { name: 'Grep' }, { name: 'Grep' }])).toBe('Read band.ts +2')
-  expect(doingOf([{ name: 'WebFetch', input: { url: 'https://user:pass@docs.python.org:443/3/?q=1' } }])).toBe('WebFetch docs.python.org')
+  expect(doingOf([{ name: 'Bash', input: { command: 'curl -H "Authorization: x"', description: 'Call the API' } }])).toEqual({ tool: 'Bash', target: 'Call the API' })
+  expect(doingOf([{ name: 'Bash', input: { command: 'secret' } }])).toEqual({ tool: 'Bash', target: '' })
+  expect(doingOf([{ name: 'Read', input: { file_path: '/a/b/band.ts' } }, { name: 'Grep' }, { name: 'Grep' }])).toEqual({ tool: 'Read', target: 'band.ts +2' })
+  expect(doingOf([{ name: 'WebFetch', input: { url: 'https://user:pass@docs.python.org:443/3/?q=1' } }])).toEqual({ tool: 'WebFetch', target: 'docs.python.org' })
   expect(doingOf([{ name: 'SubagentHandback' }])).toBe(null)
   expect(clean('a\n\tb\u0007 🚀 c')).toBe('a b c')
   expect([12_000, 9 * MIN, 65 * MIN, 49 * 60 * MIN].map(age)).toEqual(['12s', '9m', '1h05', '2d'])
 })
 
-test('the work rows: failures, then the quiet ones, then the rest, with the heaviest in bold', () => {
-  const now = NOW
-  const w: Work = {
-    ...NONE,
-    failed: [{ id: 'f', kind: 'agent', label: 'check:api', at: now }],
-    jobs: [agent('parent', now - 12 * MIN), agent('inner', now - 2 * MIN, { parentId: 'parent' }), agent('review:types', now - 9 * MIN), { id: 's', kind: 'shell', label: 'Dev server', startedAt: now - 22 * MIN }],
-  }
-  const pulse = new Map([
-    ['parent', doing('Agent inner', now - 8 * MIN, 12_000)],
-    ['inner', doing(null, now - 1_000, 18_000)],
-    ['review:types', doing('Bash Run unit tests', now - 6 * MIN, 84_000)],
+const HAIKU = 'claude-haiku-5-5'
+const BUSY: Work = {
+  ...NONE,
+  failed: [{ id: 'f', kind: 'agent', label: 'check:api', at: NOW, model: HAIKU, ms: 65_000, tokens: 9_000 }],
+  jobs: [agent('parent', NOW - 12 * MIN), agent('inner', NOW - 2 * MIN, { parentId: 'parent', model: HAIKU }), agent('review:types', NOW - 9 * MIN, { model: 'claude-opus-5-5' }), { id: 's', kind: 'shell', label: 'Dev server', startedAt: NOW - 22 * MIN }],
+  done: [{ id: 'd', kind: 'agent', label: 'read the API', at: NOW - 30_000, model: HAIKU, ms: 61_000, tokens: 18_000 }, { id: 'old', kind: 'agent', label: 'long gone', at: NOW - 61_000 }],
+}
+const BUSY_PULSE = new Map([
+  ['parent', doing('Agent inner', NOW - 8 * MIN, 12_000)],
+  ['inner', doing(null, NOW - 1_000, 18_000)],
+  ['review:types', doing('Bash Run unit tests', NOW - 6 * MIN, 84_000)],
+])
+
+test('the work rows: a title, failures, the quiet ones, the rest, and what has just finished', () => {
+  const view = workRows(BUSY, BUSY_PULSE, [], MESSAGES.en, NOW, 100, 10)
+  const at = (ms: number) => timeLabel(ms, NOW, MESSAGES.en)
+  expect(plain(view.rows)).toEqual([
+    '  3 agents · 1 shell · 114k tokens',
+    `  ✗ check:api     Haiku 5.5  failed ${at(NOW)}                       1m     9k`,
+    '  ● review:types  Opus 5.5   Bash   Run unit tests · 6m         9m    84k',
+    '  ● parent                   Agent  inner · 8m                 12m    12k',
+    '  ● inner         Haiku 5.5  thinking                           2m    18k',
+    '  ▪ Dev server               shell                             22m',
+    `  ✓ read the API  Haiku 5.5  finished ${at(NOW - 30_000)}                     1m    18k`,
   ])
-  const rows = workRows(w, pulse, MESSAGES.en, now, 90, 7)
-  expect(plain(rows)).toEqual([
-    `  ✗ check:api     failed ${timeLabel(now, now, MESSAGES.en)}`,
-    '  ● review:types  Bash Run unit tests · 6m     9m    84k',
-    '  ● parent        Agent inner · 8m            12m    12k',
-    '  ● inner         thinking                     2m    18k',
-    '  ▪ Dev server    shell                       22m',
-  ])
-  expect(rows[1]?.find(one => one.text.includes('6m'))?.color).toBe('warning')
+  expect(view.breaks).toEqual([0, 1])
+  const { rows } = view
+  expect(rows[2]?.find(one => one.text.includes('6m'))?.color).toBe('warning')
   // one that waits for an agent of its own is not quiet
-  expect(rows[2]?.find(one => one.text.includes('8m'))?.color).toBe(undefined)
-  expect(rows.map(row => row.some(one => one.isBold))).toEqual([false, true, false, false, false])
-  expect(plain(workRows(NONE, pulse, MESSAGES.en, now, 90, 7))).toEqual(['  nothing running'])
+  expect(rows[3]?.find(one => one.text.includes('8m'))?.color).toBe(undefined)
+  // only a figure well above the others stands out
+  expect(rows.map(row => row.some(one => one.isBold))).toEqual([false, false, true, false, false, false, false])
+  const even = new Map(BUSY.jobs.map(j => [j.id, doing(null, NOW, 33_000)]))
+  expect(workRows(BUSY, even, [], MESSAGES.en, NOW, 100, 10).rows.some(row => row.some(one => one.isBold))).toBe(false)
+  expect(plain(workRows(NONE, BUSY_PULSE, [], MESSAGES.en, NOW, 90, 7).rows)).toEqual(['  nothing running'])
+  // the model is the first to go
+  const narrow = plain(workRows(BUSY, BUSY_PULSE, [], MESSAGES.en, NOW, 64, 10).rows)
+  expect(narrow[2]).toBe('  ● review:types  Bash   Run unit tests · 6m         9m    84k')
+})
+
+const PEERS = [
+  peer('tools', { model: 'claude-sonnet-5-5', doing: { tool: 'Edit', target: 'search.ts' }, agents: 2 }),
+  peer('cms', { isInTurn: false, agents: 1, since: NOW - 2 * MIN }),
+  peer('storefront', { status: 'waiting', since: NOW - 12 * MIN }),
+]
+
+test('the other sessions come under the work of this one, those that wait for the person first', () => {
+  const live = livePeers(PEERS, NOW)
+  const view = workRows(NONE, new Map(), live, MESSAGES.en, NOW, 100, 10)
+  expect(plain(view.rows)).toEqual([
+    '  other sessions',
+    '  ◆ storefront  Opus 5.5    waiting for you                   12m',
+    '  ● tools       Sonnet 5.5  Edit  search.ts ×2                 4m',
+    '  ● cms         Opus 5.5    1 agent                            2m',
+  ])
+  expect(view.breaks).toEqual([0])
+  // with much to show, they still keep their rows
+  const full = workRows(CROWD, CROWD_PULSE, live, MESSAGES.en, NOW, 120, 10)
+  expect(full.rows.length).toBe(10)
+  expect(plain(full.rows)[6]).toBe('  +15')
+  expect(plain(full.rows)[7]).toBe('  other sessions · +1')
+  expect(full.breaks).toEqual([0, 7, 1])
+})
+
+test('a session gone silent does not count, and neither does what cannot be read', () => {
+  expect(livePeers([peer('a', { at: NOW - 80_000 }), null, peer('b', { at: NOW - 70_000 })], NOW).map(one => one.name)).toEqual(['b'])
+  expect(readPeer(peer('a'))).toEqual(peer('a'))
+  for (const broken of [null, 'x', {}, { ...peer('a'), status: 'idle' }, { ...peer('a'), doing: {} }, { ...peer('a'), at: 'now' }]) expect(readPeer(broken)).toBe(null)
+  expect(isSamePeer(peer('a'), peer('a', { at: 5 }))).toBe(true)
+  expect(isSamePeer(peer('a'), peer('a', { agents: 1 }))).toBe(false)
 })
 
 const CROWD: Work = {
@@ -1131,18 +1185,21 @@ const CROWD: Work = {
 }
 const CROWD_PULSE = new Map(CROWD.jobs.map((j, i) => [j.id, doing(i % 3 ? `Bash ${'実行する '.repeat(i)}` : null, NOW - i * 30_000, i * 70_000)]))
 
-test('twenty at once give seven rows, and neither view is ever wider or taller than its room', () => {
-  expect(plain(workRows(CROWD, CROWD_PULSE, MESSAGES.en, NOW, 120, 7)).length).toBe(7)
-  expect(plain(workRows(CROWD, CROWD_PULSE, MESSAGES.en, NOW, 120, 7))[6]).toBe('  +14')
-  expect(plain(workRows(CROWD, CROWD_PULSE, MESSAGES.en, NOW, 120, 1))).toEqual([`  ✗ audit:失敗0  failed ${timeLabel(NOW, NOW, MESSAGES.en)}`])
-  expect(workRows(CROWD, CROWD_PULSE, MESSAGES.en, NOW, 120, 0)).toEqual([])
+test('twenty at once give seven rows, and neither view is ever wider or taller than its room', { timeoutMs: SLOW_MS }, () => {
+  expect(plain(workRows(CROWD, CROWD_PULSE, [], MESSAGES.en, NOW, 120, 7).rows).length).toBe(7)
+  expect(plain(workRows(CROWD, CROWD_PULSE, [], MESSAGES.en, NOW, 120, 7).rows)[6]).toBe('  +15')
+  expect(plain(workRows(CROWD, CROWD_PULSE, [], MESSAGES.en, NOW, 120, 1).rows)).toEqual([`  ✗ audit:失敗0  failed ${timeLabel(NOW, NOW, MESSAGES.en)}`])
+  expect(workRows(CROWD, CROWD_PULSE, [], MESSAGES.en, NOW, 120, 0).rows).toEqual([])
   const lens = lensOf(FULL)
   if (!lens) throw new Error('no lens')
   const tooBig: string[] = []
   for (const t of Object.values(MESSAGES))
     for (let columns = 0; columns <= 160; columns++)
-      for (const limit of [1, 3, 7]) {
-        const views = [workRows(CROWD, CROWD_PULSE, t, NOW, columns, limit), lensRows(lens, t, columns, limit), workRows(NONE, CROWD_PULSE, t, NOW, columns, limit)]
+      for (const limit of [1, 4, 10]) {
+        const views = [
+          lensRows(lens, t, columns, limit),
+          ...[CROWD, BUSY, NONE].map(w => workRows(w, CROWD_PULSE, w === BUSY ? [] : PEERS, t, NOW, columns, limit).rows),
+        ]
         if (views.some(rows => rows.length > limit || rows.some(row => spanWidth(row) > columns))) tooBig.push(`${limit} rows, ${columns} columns`)
       }
   expect(tooBig).toEqual([])
@@ -1232,7 +1289,7 @@ test('the work rows open with a click, follow what runs, and give way to the con
     // just drain the stream
   }
   await clock.advance(61_000)
-  expect(await text(/band\.ts/)).toBe('Read band.ts · 1m')
+  expect((await text(/band\.ts/))?.trimEnd()).toBe('band.ts · 1m')
   expect(await text(/^ +22k$/)).toBe('    22k')
 
   await click('context')
@@ -1244,14 +1301,25 @@ test('the work rows open with a click, follow what runs, and give way to the con
   // the shell outlives the agents, and the count stays to close the rows with a click
   await end('a1')
   await $.session.state({ status: 'idle' } as never)
+  // the shell is still there; the agent stays for a minute, as finished
+  expect(await text(/×|✓1|▪1/)).toBe('▪1')
+  expect(await text(/^ +22k$/)).toBe('    22k')
+  expect(await text(/^work a1/)).toBe('work a1         ')
+  expect(await text(/^finished/)).toMatch(/^finished /)
+  await clock.advance(61_000)
   expect(await text(/^work a1/)).toBe(undefined)
-  expect(await text(/×/)).toBe('×0')
+  expect(await text(/×|▪1/)).toBe('▪1')
   expect(await text(/^Local dev/)).toBe('Local dev server')
   await $.session.append({ door: 'queue', origin: { kind: 'engine' }, uuid: 'q1', message: { type: 'user', role: 'user', content: [{ type: 'text', text: '<task-notification>\n<task-id>sh1</task-id>\n<status>completed</status>' }] } } as never)
   await clock.advance(1)
+  expect(await text(/✓1/)).toBe('✓1')
+  expect(await text(/✓ 1/)).toBe('  ✓ 1 shell')
+  // with nothing left to tell, the rows close by themselves
+  await clock.advance(61_500)
   expect(await text(/nothing/)).toBe('  nothing running')
-  await click('work')
-  expect(await text(/nothing|×/)).toBe(undefined)
+  expect(await text(/×|✓/)).toBe(undefined)
+  await clock.advance(6_000)
+  expect(await text(/nothing/)).toBe(undefined)
   await ui.unmount()
 })
 
@@ -1260,7 +1328,7 @@ test('a short terminal gives the rows less room, and they never ask for more', a
   for (let i = 0; i < 20; i++) await start(`a${i}`)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { hasSurvey: false, maxRows: 5, bodyColumns: 80 } as never })
   await ui.press({ key: 'work' })
-  expect((await ui.find({ type: 'Text', text: /^ {2}\+/ }))?.text).toBe('  +17')
+  expect((await ui.find({ type: 'Text', text: /^ {2}\+/ }))?.text).toBe('  +18')
   await ui.unmount()
   // the least a terminal of 24 rows was seen to give
   const least = await $.ui.mount({ ...BAND, surface: 'terminal', props: { hasSurvey: false, maxRows: 2, bodyColumns: 80 } as never })
@@ -1530,12 +1598,14 @@ test('what could not be written goes with the next one, and old sessions are dro
 })
 
 test('the rows breathe only where there is room to spare', () => {
-  expect(rowGaps(5, 'context', 9)).toEqual([1, 1, 0, 0, 0])
-  expect(rowGaps(3, 'work', 9)).toEqual([1, 0, 0])
-  expect(rowGaps(3, 'spend', 1)).toEqual([1, 0, 0])
-  expect(rowGaps(3, 'spend', 0)).toEqual([0, 0, 0])
-  expect(rowGaps(1, 'context', -1)).toEqual([0])
-  expect(rowGaps(0, 'context', 9)).toEqual([])
+  const view = (rows: number, breaks: number[]) => ({ rows: Array.from({ length: rows }, () => []), breaks })
+  expect(rowGaps(view(5, [0, 1]), 9)).toEqual([1, 1, 0, 0, 0])
+  expect(rowGaps(view(5, [0, 3, 1]), 2)).toEqual([1, 0, 0, 1, 0])
+  expect(rowGaps(view(3, [0, 1]), 1)).toEqual([1, 0, 0])
+  expect(rowGaps(view(3, [0, 1]), 0)).toEqual([0, 0, 0])
+  expect(rowGaps(view(1, [0, 1]), -1)).toEqual([0])
+  expect(rowGaps(view(1, [0, 1]), 2)).toEqual([1])
+  expect(rowGaps(view(0, [0, 1]), 9)).toEqual([])
 })
 
 test('an alias in the settings does not hide the version a request named', () => {
@@ -1544,4 +1614,64 @@ test('an alias in the settings does not hide the version a request named', () =>
   expect(fullerModel('haiku', 'claude-opus-5-5')).toBe('haiku')
   expect(fullerModel(null, 'claude-opus-5-5')).toBe('claude-opus-5-5')
   expect(fullerModel('opus', null)).toBe('opus')
+})
+
+// ---------- what the sessions tell each other ----------
+
+test('a session at work tells the others, and takes its line away when it rests', async ($, on) => {
+  const held = storing(on, { 'live:killed': peer('killed', { at: NOW - HOUR }), 'live:other': peer('tools', { status: 'waiting' }) })
+  on('session.id', () => ({ value: 'mine' }))
+  on('session.root', () => ({ value: '/home/me/cockpit' }))
+  on('session.info', () => ({ value: { transcriptPath: '', state: { status: 'idle' } } }) as never)
+  on('turn.step', async function* () {
+    return { turnId: 't1', index: 0, answer: '', toolUses: [{ name: 'Bash', input: { command: 'curl secret', description: 'Call the API' } }], stopReason: 'tool_use', usage: null } as never
+  })
+  const { text, clock, step, start } = await working($, on)
+  expect(held['live:killed']).toBe(undefined)
+  expect(held['live:mine']).toBe(undefined)
+
+  await $.session.state({ status: 'busy' } as never)
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  await step()
+  await start('a1')
+  await clock.advance(2_100)
+  expect(held['live:mine']).toEqual({ at: NOW + 2_000, name: 'cockpit', model: 'claude-opus-5-5', status: 'busy', since: NOW, doing: { tool: 'Bash', target: 'Call the API' }, isInTurn: true, agents: 1 })
+
+  // it sees the other one, and not itself
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'work' })
+  await clock.advance(1)
+  expect(await text(/^tools/)).toMatch(/^tools/)
+  expect(await text(/waiting/)).toMatch(/^waiting for you/)
+  expect(await text(/^cockpit/)).toBe(undefined)
+  delete held['live:other']
+  await clock.advance(4_000)
+  expect(await text(/tools/)).toBe(undefined)
+
+  await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' } as never)
+  await clock.advance(2_100)
+  expect((held['live:mine'] as Peer).status).toBe('waiting')
+  await $.session.state({ status: 'idle' } as never)
+  await clock.advance(2_100)
+  expect(held['live:mine']).toBe(undefined)
+  await ui.unmount()
+})
+
+test('the notice that an agent is over can come first: it still keeps the tokens', async ($, on) => {
+  on('turn.step', async function* () {
+    const usage = { input_tokens: 1_000, cache_read_input_tokens: 20_000, cache_creation_input_tokens: 0, output_tokens: 500 }
+    return { turnId: 'a1', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage } as never
+  })
+  const { start, text, clock } = await working($, on)
+  await start('a1')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'work' })
+  for await (const _ of $.turn.step({ turnId: 'a1', agentId: 'a1', index: 0, model: 'haiku', messageCount: 1 } as never)) {
+    // just drain the stream
+  }
+  await $.session.append({ door: 'queue', origin: { kind: 'engine' }, uuid: 'q1', message: { type: 'user', role: 'user', content: [{ type: 'text', text: '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>' }] } } as never)
+  await clock.advance(1)
+  expect(await text(/✓ 1 agent/)).toBe('  ✓ 1 agent · 22k tokens')
+  expect(await text(/^ +22k$/)).toBe('    22k')
+  await ui.unmount()
 })

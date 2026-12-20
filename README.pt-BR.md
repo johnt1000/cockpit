@@ -47,27 +47,38 @@ Estes itens se abrem em linhas embaixo da faixa. Clique em um deles ou use o ata
 | `Ctx` | `ctrl+x`, depois `l` | O que enche o contexto |
 | `5h` ou `7d` | `ctrl+x`, depois `u` | O que cada modelo usou |
 
-São até sete linhas, menos em um terminal baixo. Os atalhos requerem o Claude Code 2.1.337 ou mais recente e não fazem nada se você já os usa para outra coisa. O clique funciona onde o Claude Code controla o mouse, que é o modo de tela cheia; não funciona no modo clássico, que o tmux usa por padrão.
+São até sete linhas, ou dez para o que está rodando, e menos em um terminal baixo. Os atalhos requerem o Claude Code 2.1.337 ou mais recente e não fazem nada se você já os usa para outra coisa. O clique funciona onde o Claude Code controla o mouse, que é o modo de tela cheia; não funciona no modo clássico, que o tmux usa por padrão.
 
 ### O que está rodando
 
 ```
-✻ Opus 5.5 ×4 ✗1  ◑ Médio  5h ▰▱▱▱▱ 23% ↑3 ↺ 04:30  7d ▰▰▱▱▱ 40% ↺ Qui 21:00  Ctx ▰▰▱▱▱ 40% 159,4k/400k
+✻ Opus 5.5 ×3 ✗1  ◑ Médio  5h ▰▱▱▱▱ 23% ↑3 ↺ 04:30  7d ▰▰▱▱▱ 40% ↺ Qui 21:00  Ctx ▰▰▱▱▱ 40% 159,4k/400k
 
-  ✗ check:api         falhou 14:32
-  ● review:types      Bash Run unit tests · 6m     9m    84k
-  ● review:tests      pensando                     9m    77k
-  ● find callers      Read band.ts +2              3m    41k
-  ▪ Local dev server  shell                       22m
+  3 agentes · 1 shell · 177k tokens
+
+  ✗ check:api         Haiku 5.5   falhou 14:32                  2m    12k
+  ● review:types      Opus 5.5    Bash  Run unit tests · 6m     9m    84k
+  ● review:tests      Haiku 5.5   pensando                      9m    52k
+  ● find callers      Haiku 5.5   Read  band.ts +2              3m    41k
+  ▪ Local dev server              shell                        22m
+  ✓ read the API      Haiku 5.5   terminou 14:33                1m    18k
+
+  outras sessões
+  ◆ storefront        Opus 5.5    esperando você               12m
+  ● tools             Sonnet 5.5  Edit  search.ts ×2            4m
 ```
 
-- `●` um agente: a ferramenta que ele está usando, há quanto tempo trabalha e os seus tokens. `+2` quer dizer que ele pediu mais duas ferramentas de uma vez.
+- A primeira linha soma o que está rodando agora.
+- `●` um agente: o modelo, a ferramenta que ele está usando, há quanto tempo trabalha e os seus tokens. `+2` quer dizer que ele pediu mais duas ferramentas de uma vez.
 - `· 6m`: há quanto tempo ele está nesse mesmo passo, a partir de um minuto. Aos cinco, fica na cor de alerta e sobe na lista, porque o agente pode estar travado ou esperando por você.
 - `▪` um shell em segundo plano ou um monitor. O Claude Code passa para segundo plano o comando que estoura o tempo limite, então pode haver um ali sem você ter pedido.
 - `✗` o que falhou desde a sua última mensagem.
+- `✓` o que terminou bem no último minuto.
+- Sem nada para mostrar, as linhas se fecham sozinhas depois de alguns segundos.
+- **Outras sessões** abertas nesta máquina, pelo nome da pasta do projeto: `●` trabalhando, com os agentes que tem (`×2`), e `◆` parada até você responder a uma pergunta ou a um pedido de permissão. As que estão em repouso não aparecem. A novidade leva alguns segundos, e uma sessão encerrada à força some depois de pouco mais de um minuto. Elas precisam deste mod na versão 0.8.0 ou mais recente.
 - `+7`: quantos não couberam.
 
-Os tokens são os do último pedido do agente mais tudo o que ele escreveu. Servem para comparar agentes; não são a cota que cada um gastou.
+Um terminal estreito deixa de mostrar primeiro o modelo. Os tokens são os do último pedido do agente mais tudo o que ele escreveu, em negrito quando um está bem acima dos outros. Servem para comparar agentes; não são a cota que cada um gastou.
 
 ### O que enche o contexto
 
@@ -144,7 +155,7 @@ Enquanto o modelo responde, a próxima célula de cada barra pisca na cor do íc
 - Percorre a conversa enquanto as linhas do contexto estão abertas, só para saber o tamanho das imagens. Não guarda nada dela.
 - Percebe quando você envia uma mensagem e quando uma entra na fila, para apagar o `✗` e saber que uma tarefa em segundo plano terminou. Não guarda nada do texto.
 - Usa três atalhos no prompt, `ctrl+x j`, `ctrl+x l` e `ctrl+x u`. Não vê as outras teclas nem o seu rascunho.
-- Guarda três coisas na sua máquina, no espaço que o Claude Code dá a cada plugin: se a faixa está desligada; a última leitura da cota (porcentagens e horários de renovação), para as sessões abertas compartilharem; e os tokens que cada sessão usou, por modelo e a cada dez minutos, durante uma semana.
+- Guarda quatro coisas na sua máquina, no espaço que o Claude Code dá a cada plugin: se a faixa está desligada; a última leitura da cota (porcentagens e horários de renovação), para as sessões abertas compartilharem; e os tokens que cada sessão usou, por modelo e a cada dez minutos, durante uma semana; e, só enquanto uma sessão trabalha ou espera por você, uma linha para as outras sessões com o nome da pasta do projeto, o modelo, o número de agentes e a ferramenta em uso com o assunto dela (uma descrição, um nome de arquivo, uma busca).
 - Não acessa a rede, não executa comandos e não mexe nos seus arquivos.
 - Não aprova, bloqueia nem altera chamadas de ferramentas.
 
