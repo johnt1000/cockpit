@@ -19,6 +19,7 @@ import {
   icon,
   isActive,
   isBlinkOn,
+  isCut,
   isExpired,
   isPlanRule,
   isRunning,
@@ -29,12 +30,15 @@ import {
   levels,
   liveContext,
   liveTokens,
+  loadedContext,
   localNumber,
   modelName,
   morphFrame,
   morphStep,
   paceEta,
+  paceStaleAt,
   pickDetail,
+  runsOutLabel,
   shortTokens,
   squeezedBar,
   timeLabel,
@@ -267,6 +271,16 @@ async function measureFixed($: EngineInterface): Promise<number | null> {
   }
 }
 
+// The conversation turned out shorter than the band shows: take the exact figure at once.
+async function correctContext($: EngineInterface, tokens: number): Promise<void> {
+  await update($, live, () => null)
+  await save($, previous => {
+    if (!previous.context) return previous
+    const { window } = previous.context
+    return { ...previous, context: { tokens, window, percent: Math.round((tokens / window) * 100) } }
+  })
+}
+
 // After a compaction the bar falls to the estimated new level. With no estimate it drains, and the item leaves until the next response.
 async function dropContext($: EngineInterface, before: ContextUsage | null, after: ContextUsage | null, isAnimated: boolean): Promise<void> {
   const data = await read($, reading)
@@ -286,12 +300,29 @@ async function dropContext($: EngineInterface, before: ContextUsage | null, afte
 let expiryTimer: Timer | null = null
 let cacheTimer: Timer | null = null
 let riseTimer: Timer | null = null
+let paceTimer: Timer | null = null
 
 function stopWaits(): void {
-  for (const one of [expiryTimer, cacheTimer, riseTimer]) one?.cancel()
+  for (const one of [expiryTimer, cacheTimer, riseTimer, paceTimer]) one?.cancel()
   expiryTimer = null
   cacheTimer = null
   riseTimer = null
+  paceTimer = null
+}
+
+// One redraw when a pace warning stops being true, so an idle band never names a moment already past.
+async function armPace($: EngineInterface): Promise<void> {
+  const now = await $.clock.now()
+  const moments = ((await read($, reading))?.windows ?? []).map(w => paceStaleAt(w, now)).filter(at => at !== null)
+  paceTimer?.cancel()
+  paceTimer = null
+  if (moments.length === 0) return
+  paceTimer = $.clock.after(Math.max(0, Math.min(...moments) - now) + 1_000, () => {
+    void (async () => {
+      await update($, tick, n => (n + 1) % 1_000_000)
+      await armPace($)
+    })()
+  })
 }
 
 // A window that resets while the band is idle goes to zero at that moment, without waiting for the next response.
@@ -306,6 +337,7 @@ async function armExpiry($: EngineInterface, isAnimated: boolean): Promise<void>
     const after = await read($, reading)
     if (after && isAnimated) await playLevels($, before, after, now)
   }
+  await armPace($)
   const resets = ((await read($, reading))?.windows ?? []).map(w => (w.resetsAt ? Date.parse(w.resetsAt) : Number.NaN)).filter(at => at > now)
   expiryTimer?.cancel()
   expiryTimer = null
@@ -389,6 +421,7 @@ export const register: Register = (on, options) => {
       effort: effort ?? previous.effort ?? null,
       context: context ?? (previous.context?.isEstimate ? previous.context : null),
       contextLimit: previous.contextLimit ?? null,
+      hasNoQuota: previous.hasNoQuota,
       locale,
     }))
     if (!context) await update($, live, () => null)
@@ -418,7 +451,8 @@ export const register: Register = (on, options) => {
     if (e.agentId) return yield* next(e)
     const effort = typeof e.effort === 'string' ? e.effort : typeof e.effort === 'number' ? String(e.effort) : null
     if (e.model) await changeModel($, e.model, isAnimated)
-    if (effort !== null) await save($, previous => ({ ...previous, effort }))
+    // a model without effort levels sends none
+    if ((await read($, reading))?.effort !== effort) await save($, previous => ({ ...previous, effort }))
 
     const stream = next(e)
     for await (const chunk of stream) {
@@ -426,8 +460,10 @@ export const register: Register = (on, options) => {
       else if (chunk.kind === 'input') streamed += estimateTokens(chunk.json)
       else if (chunk.kind === 'stop' && chunk.usage) {
         const u = chunk.usage
+        const before = anchor
         anchor = u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens + u.output_tokens
         streamed = 0
+        if (isCut(anchor, before)) await correctContext($, anchor)
       }
       yield chunk
     }
@@ -487,6 +523,7 @@ export const register: Register = (on, options) => {
     const r = await next(e)
     if (!e.agentId) {
       await settleLive($, isAnimated)
+      if (e.reason === 'answer') await save($, previous => ({ ...previous, hasNoQuota: previous.windows.length === 0 }))
       const hasFailed = e.reason === 'error' || e.reason === 'refusal'
       if (hasFailed) await enter($, 'failed')
       else if (isAnimated) await enter($, e.reason === 'aborted' ? 'idle' : 'done')
@@ -494,6 +531,25 @@ export const register: Register = (on, options) => {
       if (model) await changeModel($, model, isAnimated)
       await refreshContextLimit($)
     }
+    return r
+  })
+
+  // A rewind, a resume or a branch swaps the conversation: the count starts again from a local estimate of the new one.
+  on('session.load', async ($, e, next) => {
+    const r = await next(e)
+    if (r.skip !== undefined) return r
+    forgetLive()
+    let context: ContextUsage | null = null
+    try {
+      // neither an id nor messages: a new, empty conversation
+      if (e.id !== undefined || e.messages) context = loadedContext((await $.session.usage({ breakdown: 'summary' })).context)
+    } catch {
+      context = null
+    }
+    await update($, live, () => null)
+    await save($, previous => ({ ...previous, context }))
+    await armExpiry($, isAnimated)
+    await armCache($)
     return r
   })
 
@@ -508,7 +564,7 @@ export const register: Register = (on, options) => {
       await update($, activity, () => IDLE)
       await update($, live, () => null)
       await save($, previous => ({ ...previous, context: null, cacheExpiresAt: null }))
-      if (e.reason === 'clear') await armExpiry($, isAnimated)
+      if (e.reason === 'clear' || e.reason === 'resume') await armExpiry($, isAnimated)
     }
     return next(e)
   })
@@ -586,7 +642,7 @@ export const register: Register = (on, options) => {
           ...base,
           rise: w.rise !== undefined && w.roseAt !== undefined && now - w.roseAt < RISE_VISIBLE_MS ? `↑${localNumber(w.rise, t)}` : '',
           // on pace to run out before the reset: say when, in place of the reset
-          warning: eta !== null ? timeLabel(eta, now, t) : '',
+          warning: eta !== null ? runsOutLabel(eta, now, t) : '',
           warningWord: t.runsOut,
           reset: eta === null && resetAt ? `↺ ${resetAt}` : '',
         }
@@ -601,7 +657,7 @@ export const register: Register = (on, options) => {
       items.push(item('context', t.context, 0))
     }
 
-    const isPending = data.windows.length === 0
+    const isPending = data.windows.length === 0 && !data.hasNoQuota
     const cacheLeft = data.cacheExpiresAt ? data.cacheExpiresAt - now : 0
     const cache =
       !isWorking && !isCompacting && cacheLeft > 0 && cacheLeft <= CACHE_COUNTDOWN_MS

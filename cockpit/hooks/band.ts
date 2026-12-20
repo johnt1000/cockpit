@@ -10,9 +10,9 @@ export const CACHE_COUNTDOWN_MS = 60_000
 const HOUR_MS = 3_600_000
 const MORPH_STEPS = 10
 const PARTICLES = ['·', '✦', '⋆', '✧', ' ']
-// no pace warning in the first tenth of a window: too little to project from
-const PACE_MIN_ELAPSED = 0.1
-const PACE_MARGIN = 0.05
+// When a pace is worth a warning: how much of the window must have passed, and how long before the reset it must run out,
+// both as a share of the window. Nobody works around the clock, so a week needs a whole day first and a wider margin.
+const PACE = { hours: { minElapsed: 0.1, margin: 0.05 }, week: { minElapsed: 1 / 7, margin: 0.2 } }
 
 // ---------- names and labels ----------
 
@@ -68,6 +68,11 @@ export function timeLabel(at: number, now: number, t: Messages): string {
   return sameDay ? `${hh}:${mm}` : `${t.days[d.getDay()]} ${hh}:${mm}`
 }
 
+// When a window runs out. More than a day ahead, the weekday alone: a projection that long is not good to the minute.
+export function runsOutLabel(at: number, now: number, t: Messages): string {
+  return at - now < 24 * HOUR_MS ? timeLabel(at, now, t) : (t.days[new Date(at).getDay()] ?? '')
+}
+
 export function localNumber(n: number | string, t: Messages): string {
   return String(n).replace('.', t.decimal)
 }
@@ -118,16 +123,29 @@ export function isSameWindow(a: { resetsAt?: string }, b: { resetsAt?: string })
   return Math.abs(resetTime(a) - resetTime(b)) < HOUR_MS
 }
 
+const paceRule = (kind: string) => (kind === 'five_hour' ? PACE.hours : PACE.week)
+
 // When the window runs out if usage keeps its pace, or null when it lasts until the reset.
 export function paceEta(w: UsageWindow, now: number): number | null {
   const duration = windowDuration(w.kind)
   const reset = resetTime(w)
   if (duration === null || Number.isNaN(reset) || w.percentUsed <= 0 || w.percentUsed >= 100 || now >= reset) return null
+  const { minElapsed, margin } = paceRule(w.kind)
   const startedAt = reset - duration
   const elapsed = now - startedAt
-  if (elapsed < duration * PACE_MIN_ELAPSED) return null
+  if (elapsed < duration * minElapsed) return null
   const eta = startedAt + (elapsed * 100) / w.percentUsed
-  return eta < reset - duration * PACE_MARGIN ? eta : null
+  return eta < reset - duration * margin ? eta : null
+}
+
+// With no more usage the projection moves away by itself. This is when the warning on screen stops being true:
+// the moment it names has come, or the window now lasts until the reset.
+export function paceStaleAt(w: UsageWindow, now: number): number | null {
+  const eta = paceEta(w, now)
+  const duration = windowDuration(w.kind)
+  if (eta === null || duration === null) return null
+  const startedAt = resetTime(w) - duration
+  return Math.min(eta, startedAt + (duration * (1 - paceRule(w.kind).margin) * w.percentUsed) / 100)
 }
 
 // 5-hour first, then weekly, then the per-model weekly ones in alphabetical order.
@@ -144,10 +162,12 @@ export function toWindows(
 ): UsageWindow[] {
   return limits
     .map(l => {
-      const base = { kind: l.kind, percentUsed: l.percentUsed, resetsAt: l.resetsAt }
+      const read: UsageWindow = { kind: l.kind, percentUsed: l.percentUsed, resetsAt: l.resetsAt }
+      // the last response can predate the reset: its figure belongs to a window that is over
+      const base: UsageWindow = isExpired(read, now) ? { kind: l.kind, percentUsed: 0 } : read
       const old = previous.find(w => w.kind === l.kind)
-      if (!old || !isSameWindow(old, l)) return base
-      const delta = Math.round((l.percentUsed - old.percentUsed) * 10) / 10
+      if (!old || !isSameWindow(old, base)) return base
+      const delta = Math.round((base.percentUsed - old.percentUsed) * 10) / 10
       return delta > 0 ? { ...base, rise: delta, roseAt: now } : { ...base, rise: old.rise, roseAt: old.roseAt }
     })
     .sort((a, b) => sortKey(a).localeCompare(sortKey(b)))
@@ -185,6 +205,18 @@ export function compactedContext(before: ContextUsage, fixed: number | null, con
   if (fixed === null || conversation === undefined) return null
   const tokens = Math.min(before.tokens, fixed + conversation)
   return { tokens, window: before.window, percent: Math.round((tokens / before.window) * 100), isEstimate: true }
+}
+
+// The context of a conversation just swapped in (a rewind, a resume), from the local estimate of what it holds.
+export function loadedContext(usage: { window: number; breakdown?: { totalTokens: number } }): ContextUsage | null {
+  const tokens = usage.breakdown?.totalTokens
+  if (tokens === undefined || !usage.window) return null
+  return { tokens, window: usage.window, percent: Math.round((tokens / usage.window) * 100), isEstimate: true }
+}
+
+// An exact figure this far below the one before means the conversation was cut, not that an estimate ran high.
+export function isCut(exact: number, before: number | null): boolean {
+  return before !== null && exact < before * 0.9
 }
 
 // A rough count for text still streaming: about four characters to a token, one for a CJK character.

@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { MESSAGES, resolveLocale } from './i18n'
-import { alertLevel, bar, barParts, cellWidth, estimateTokens, icon, isTipOn, morphFrame, paceEta, timeLabel } from './band'
+import { alertLevel, bar, barParts, cellWidth, estimateTokens, icon, isTipOn, loadedContext, morphFrame, paceEta, runsOutLabel, timeLabel } from './band'
 
 const BAND = { plugin: 'cockpit', component: 'AbovePrompt', props: { hasSurvey: false } as never } as const
 const CONFIG_ROWS: never = [
@@ -259,9 +259,13 @@ const NOW = Date.parse('2026-12-19T22:05:00-03:00')
 const WEEK_RESET = '2026-12-24T21:00:00-03:00'
 
 test('pace: says when a window runs out, only when that is before the reset', () => {
-  const eta = paceEta({ kind: 'seven_day', percentUsed: 36, resetsAt: WEEK_RESET }, NOW)
-  // 49 h in at 36%: out after about 136 h, on Wednesday early afternoon
-  expect(new Date(eta ?? 0).toISOString().slice(0, 13)).toBe('2026-12-23T16')
+  const eta = paceEta({ kind: 'seven_day', percentUsed: 50, resetsAt: WEEK_RESET }, NOW)
+  // 49 h in at 50%: out after about 98 h, on Monday night
+  expect(new Date(eta ?? 0).toISOString().slice(0, 13)).toBe('2026-12-22T02')
+  expect(runsOutLabel(eta ?? 0, NOW, MESSAGES.en)).toMatch(/^(Mon|Tue)$/)
+  expect(runsOutLabel(NOW + 60_000, NOW, MESSAGES.en)).toMatch(/\d\d:\d\d$/)
+  // 36% would run out a day and a half early at a constant pace, but nights and days off are still to come
+  expect(paceEta({ kind: 'seven_day', percentUsed: 36, resetsAt: WEEK_RESET }, NOW)).toBe(null)
   expect(paceEta({ kind: 'seven_day', percentUsed: 20, resetsAt: WEEK_RESET }, NOW)).toBe(null)
   // too early in the window to project
   expect(paceEta({ kind: 'five_hour', percentUsed: 30, resetsAt: '2026-12-20T02:50:00-03:00' }, NOW)).toBe(null)
@@ -281,14 +285,14 @@ test('the band shows the pace warning in place of the reset, and a model window 
     $.session.measure({
       changed: ['rateLimits'],
       rateLimits: [
-        { kind: 'seven_day', percentUsed: 36, resetsAt: WEEK_RESET },
+        { kind: 'seven_day', percentUsed: 50, resetsAt: WEEK_RESET },
         { kind: 'seven_day_fable', percentUsed: fable, resetsAt: WEEK_RESET },
       ],
     } as never)
 
   await measure()
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /⚠/ }))?.text).toMatch(/^⚠ out \S+ \d\d:\d\d$/)
+  expect((await ui.find({ type: 'Text', text: /⚠/ }))?.text).toMatch(/^⚠ out \S+$/)
   expect(await ui.find({ type: 'Text', text: /↺/ })).toBeFalsy()
   expect(await ui.find({ type: 'Text', text: /^Fable$/ })).toBeFalsy()
 
@@ -638,6 +642,127 @@ test('/clear forgets the context and keeps the quota', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: /^Ctx$/ })).toBeFalsy()
   expect((await ui.find({ type: 'Text', text: /^33%$/ }))?.text).toBe('33%')
   await ui.unmount()
+})
+
+// ---------- figures that must not outlive what they measured ----------
+
+const HOUR = 3_600_000
+const at = (ms: number) => new Date(NOW + ms).toISOString()
+
+// A session whose usage the test can change, with every event the band follows answered.
+async function open($: any, on: any, usage: { context?: object; rateLimits?: object[] }) {
+  const clock = mock.clock(on, { now: NOW })
+  const toasts: string[] = []
+  const session = { context: { window: 400_000 }, rateLimits: [], ...usage }
+  on('ui.toast', (_: unknown, e: { text: string }) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  on('session.end', () => ({ sessionId: 's1' }))
+  on('session.load', () => ({ skip: 'on hold' }))
+  on('session.measure', (_: unknown, e: { changed?: string[] }) => ({ changed: e.changed ?? [] }))
+  on('session.usage', () => ({ value: { startedAt: 0, ...session } }))
+  on('config.list', () => ({ value: CONFIG_ROWS }))
+  on('env.get', () => ({ value: undefined }))
+  on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const text = async (pattern: RegExp): Promise<string | undefined> => (await ui.find({ type: 'Text', text: pattern }))?.text
+  const step = async (model = 'claude-opus-5-5', effort?: string) => {
+    for await (const _ of $.turn.step({ turnId: 't1', index: 0, model, effort, messageCount: 1 })) {
+      // just drain the stream
+    }
+  }
+  const complete = (reason: string) => $.turn.complete({ turnId: 't1', reason, answer: '', durationMs: 1 })
+  return { clock, toasts, session, text, step, complete }
+}
+
+const answering = (input: () => number) =>
+  async function* () {
+    yield { kind: 'stop', stopReason: 'end_turn', usage: usageOf(input(), 0) } as never
+    return { turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
+  }
+
+// Only Claude Code itself can answer that a conversation was swapped, so a test can drive the refusal alone.
+test('a rewind that is refused leaves the context as it is; the estimate after one comes from the breakdown', async ($, on) => {
+  const { text } = await open($, on, { context: { tokens: 240_000, window: 400_000, percent: 60 } })
+  await $.session.load({ id: 'refused' } as never)
+  expect(await text(/400k$/)).toBe('240.0k/400k')
+  expect(loadedContext({ window: 400_000, breakdown: { totalTokens: 82_000 } })).toEqual({ tokens: 82_000, window: 400_000, percent: 21, isEstimate: true })
+  expect(loadedContext({ window: 400_000 })).toBe(null)
+})
+
+test('a context that shrank unannounced is corrected by the next request, not at the end of the turn', async ($, on) => {
+  on('turn.step', answering(() => 80_000))
+  const { text, clock, step } = await open($, on, { context: { tokens: 250_000, window: 400_000, percent: 63 } })
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  await step()
+  await clock.advance(2_000)
+  expect(await text(/400k$/)).toBe('80.0k/400k')
+})
+
+test('a reading from before the reset does not bring the old window back, nor alert', async ($, on) => {
+  const limits = [{ kind: 'five_hour', percentUsed: 92, resetsAt: at(60_000) }]
+  const { text, clock, toasts } = await open($, on, { rateLimits: limits })
+  await clock.advance(70_000)
+  expect(await text(/%$/)).toBe('0%')
+  await $.session.measure({ changed: ['cost'], context: { window: 400_000 }, rateLimits: limits } as never)
+  await clock.advance(2_000)
+  expect(await text(/%$/)).toBe('0%')
+  expect(toasts).toEqual([])
+})
+
+test('an idle band never names a moment already past as the one a window runs out', async ($, on) => {
+  const w = { kind: 'five_hour', percentUsed: 90, resetsAt: at(1.7 * HOUR) }
+  const { text, clock } = await open($, on, { rateLimits: [w] })
+  let redraws = 0
+  let shown = await text(/⚠/)
+  expect(shown).toBeTruthy()
+  // nobody touches the band for an hour and a half: only its own timer can have redrawn it
+  for (let minute = 1; minute <= 90; minute++) {
+    await clock.advance(60_000)
+    const now = NOW + minute * 60_000
+    const label = await text(/⚠/)
+    const ahead = Array.from({ length: 103 - minute }, (_, i) => `⚠ out ${timeLabel(now + i * 60_000, now, MESSAGES.en)}`)
+    if (label !== undefined) expect(ahead).toContain(label)
+    if (label !== shown) redraws += 1
+    shown = label
+  }
+  expect(shown).toBeFalsy()
+  expect(redraws < 12).toBe(true)
+  expect(await text(/↺/)).toBeTruthy()
+})
+
+test('after a /resume an idle window still resets on time', async ($, on) => {
+  const { text, clock } = await open($, on, { rateLimits: [{ kind: 'five_hour', percentUsed: 85, resetsAt: at(600_000) }] })
+  await $.session.end({ reason: 'resume', sessionId: 's1', resume: { id: 's1' } } as never)
+  expect(await text(/%$/)).toBe('85%')
+  await clock.advance(660_000)
+  expect(await text(/%$/)).toBe('0%')
+})
+
+test('a model without effort levels shows none', async ($, on) => {
+  on('turn.step', answering(() => 1_000))
+  const { text, clock, step } = await open($, on, {})
+  expect(await text(/High$/)).toBe('◕ High')
+  await step('claude-haiku-4-5')
+  await clock.advance(3_000)
+  expect(await text(/Haiku/)).toBe('Haiku 4.5')
+  expect(await text(/High$/)).toBeFalsy()
+  await step('claude-opus-5-5', 'high')
+  expect(await text(/High$/)).toBe('◕ High')
+})
+
+test('the quota notice leaves once a response shows there is no quota, and the windows come if they arrive later', async ($, on) => {
+  const { text, complete } = await open($, on, {})
+  await complete('error')
+  expect(await text(/^Quota/)).toBeTruthy()
+  await complete('answer')
+  expect(await text(/^Quota/)).toBeFalsy()
+  await $.session.measure({ changed: ['rateLimits'], context: { window: 400_000 }, rateLimits: [{ kind: 'five_hour', percentUsed: 3 }] } as never)
+  expect(await text(/^5h$/)).toBe('5h')
 })
 
 test('token estimate: four characters to a token, one for a CJK character', () => {

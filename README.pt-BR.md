@@ -22,18 +22,18 @@ Em texto:
 | `7d` | Uso da janela de cota semanal. |
 | `↑1` | A janela subiu 1 ponto percentual na última leitura. Aparece por um minuto. |
 | `↺` | Quando a janela volta, no seu horário local. |
-| `⚠ acaba Qua 13:00` | No ritmo atual, a janela acaba nesse horário, antes de renovar. Substitui o `↺` enquanto isso valer. |
+| `⚠ acaba Qua 13:00` | No ritmo atual, a janela acaba nesse horário, antes de renovar. Substitui o `↺` enquanto isso valer. A mais de um dia de distância, mostra só o dia da semana. A janela semanal avisa mais tarde que a de 5 horas, porque noites e folgas diminuem o ritmo. |
 | `✦` | A janela acabou de renovar. Aparece por alguns segundos. |
 | `◷ cache 0:45` | O cache do prompt expira em 45 segundos. Aparece só no último minuto: um pedido feito depois que ele expira gasta mais cota. |
-| `Ctx` | Quanto da janela de contexto está ocupado, e a contagem de tokens. Usa a janela em que o Claude Code compacta a conversa, como o `/context`, que pode ser menor que a do modelo. Durante a resposta, a contagem sobe ao vivo: é estimada pelo texto que chega e corrigida com o valor exato ao fim de cada pedido ao modelo, então inclui a última resposta. Logo depois de uma compactação, o `~` marca uma estimativa, até a próxima resposta trazer a medida. |
+| `Ctx` | Quanto da janela de contexto está ocupado, e a contagem de tokens. Usa a janela em que o Claude Code compacta a conversa, como o `/context`, que pode ser menor que a do modelo. Durante a resposta, a contagem sobe ao vivo: é estimada pelo texto que chega e corrigida com o valor exato ao fim de cada pedido ao modelo, então inclui a última resposta. Logo depois de uma compactação, de um `/rewind` ou de um `/resume`, o `~` marca uma estimativa, até a próxima resposta trazer a medida. |
 
-As cores passam para alerta em 70% e para erro em 90%. A cota aparece depois da primeira resposta da sessão. Uma janela que renova enquanto você está fora volta a 0% naquele momento.
+As cores passam para alerta em 70% e para erro em 90%. A cota aparece depois da primeira resposta da sessão; uma conta sem cota de plano não mostra nenhuma. Uma janela que renova enquanto você está fora volta a 0% naquele momento.
 
 Em terminal estreito, a faixa esconde primeiro os tokens, depois os horários e por fim as barras. O `⚠` sempre fica.
 
 ## Instalação
 
-Requer o Claude Code 2.1.287 ou mais recente.
+Requer o Claude Code 2.1.333 ou mais recente.
 
 ```
 /plugin marketplace add johnt1000/cockpit

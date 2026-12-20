@@ -11,12 +11,17 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # the oldest version the README promises, and the one in use
+        claude-code: ['2.1.333', '2.1.353']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: npm install -g @anthropic-ai/claude-code@2.1.353
+      - run: npm install -g @anthropic-ai/claude-code@${{ matrix.claude-code }}
       - run: claude plugin validate .
       - run: claude plugin validate ./cockpit
       - run: claude plugin test ./cockpit

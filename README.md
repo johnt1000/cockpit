@@ -22,18 +22,18 @@ The same band in English:
 | `7d` | Usage of the weekly quota window. |
 | `↑1` | The window went up 1 percentage point in the last reading. Shown for one minute. |
 | `↺` | When the window resets, in your local time. |
-| `⚠ out Wed 13:00` | At the current pace, the window runs out at that time, before it resets. It replaces `↺` while that holds. |
+| `⚠ out Wed 13:00` | At the current pace, the window runs out at that time, before it resets. It replaces `↺` while that holds. More than a day ahead it gives only the weekday. The weekly window warns later than the 5-hour one, since nights and days off slow the pace down. |
 | `✦` | The window has just reset. Shown for a few seconds. |
 | `◷ cache 0:45` | The prompt cache expires in 45 seconds. Shown in its last minute only: a request after it expires costs more quota. |
-| `Ctx` | How full the context window is, and the token count. It measures against the window Claude Code compacts at, as `/context` does, which can be smaller than the model's. During a response the count climbs live: it is estimated from the text coming in, then set to the exact figure at the end of each model request, so it includes the latest reply. Right after a compaction, `~` marks an estimate, until the next response measures it. |
+| `Ctx` | How full the context window is, and the token count. It measures against the window Claude Code compacts at, as `/context` does, which can be smaller than the model's. During a response the count climbs live: it is estimated from the text coming in, then set to the exact figure at the end of each model request, so it includes the latest reply. Right after a compaction, a rewind or a resume, `~` marks an estimate, until the next response measures it. |
 
-Colors turn to warning at 70% and to error at 90%. Quota figures appear after the first response of a session. A window that resets while you are away goes back to 0% at that moment.
+Colors turn to warning at 70% and to error at 90%. Quota figures appear after the first response of a session; an account without a plan quota shows none. A window that resets while you are away goes back to 0% at that moment.
 
 When the terminal is narrow, the band drops the token counts first, then the reset times, then the bars. A `⚠` always stays.
 
 ## Install
 
-Requires Claude Code 2.1.287 or later.
+Requires Claude Code 2.1.333 or later.
 
 ```
 /plugin marketplace add johnt1000/cockpit

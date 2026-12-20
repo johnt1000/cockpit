@@ -1,7 +1,7 @@
 {
   "name": "cockpit",
-  "version": "0.4.1",
-  "description": "A band above the prompt with the current model, effort, plan quota (5-hour, weekly and per-model weekly) and context usage.",
+  "version": "0.4.2",
+  "description": "A band above the prompt with the current model, effort, plan quota (5-hour and weekly) and context usage.",
   "author": { "name": "johnt1000" },
   "license": "MIT",
   "types": "./types/index.d.ts",

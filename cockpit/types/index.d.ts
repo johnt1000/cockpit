@@ -8,7 +8,7 @@ export type UsageWindow = {
 }
 
 // context window usage at the last response: input tokens over the model's window size.
-// Right after a compaction it is an estimate, until the next response measures it.
+// Right after a compaction, a rewind or a resume it is an estimate, until the next response measures it.
 export type ContextUsage = { tokens: number; window: number; percent: number; isEstimate?: boolean }
 
 export type Reading = {
@@ -23,6 +23,8 @@ export type Reading = {
   alerted?: Record<string, number>
   // when the prompt cache expires, in $.clock.now()'s milliseconds
   cacheExpiresAt?: number | null
+  // a response came with no quota window: this account has none to show
+  hasNoQuota?: boolean
 }
 
 // what the main conversation is doing, and since when; it drives the icon
