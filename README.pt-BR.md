@@ -25,7 +25,7 @@ Em texto:
 | `⚠ acaba Qua 13:00` | No ritmo atual, a janela acaba nesse horário, antes de renovar. Substitui o `↺` enquanto isso valer. |
 | `✦` | A janela acabou de renovar. Aparece por alguns segundos. |
 | `◷ cache 0:45` | O cache do prompt expira em 45 segundos. Aparece só no último minuto: um pedido feito depois que ele expira gasta mais cota. |
-| `Ctx` | Quanto da janela de contexto está ocupado, e a contagem de tokens. Usa a janela em que o Claude Code compacta a conversa, como o `/context`, que pode ser menor que a do modelo. Durante a resposta, a contagem sobe ao vivo: é estimada pelo texto que chega e corrigida com o valor exato ao fim de cada pedido ao modelo, então inclui a última resposta. |
+| `Ctx` | Quanto da janela de contexto está ocupado, e a contagem de tokens. Usa a janela em que o Claude Code compacta a conversa, como o `/context`, que pode ser menor que a do modelo. Durante a resposta, a contagem sobe ao vivo: é estimada pelo texto que chega e corrigida com o valor exato ao fim de cada pedido ao modelo, então inclui a última resposta. Logo depois de uma compactação, o `~` marca uma estimativa, até a próxima resposta trazer a medida. |
 
 As cores passam para alerta em 70% e para erro em 90%. A cota aparece depois da primeira resposta da sessão. Uma janela que renova enquanto você está fora volta a 0% naquele momento.
 
@@ -52,7 +52,7 @@ Quando uma janela de cota ou o contexto passa de 70% ou de 90%, o Claude Code mo
 
 ## Animações
 
-Enquanto o modelo responde, a próxima célula de cada barra pisca na cor do ícone. As porcentagens e as barras sobem aos poucos, e a barra de contexto esvazia quando a conversa é compactada. Nada se move enquanto o Claude Code está parado. Para desligar todas as animações, rode `/plugin configure cockpit@cockpit` e defina `animations` como false.
+Enquanto o modelo responde, a próxima célula de cada barra pisca na cor do ícone. As porcentagens e as barras sobem aos poucos, e, durante a compactação da conversa, a barra de contexto se esvazia repetidamente e depois desce para o novo nível. Nada se move enquanto o Claude Code está parado. Para desligar todas as animações, rode `/plugin configure cockpit@cockpit` e defina `animations` como false.
 
 ## O que o mod lê e o que não faz
 

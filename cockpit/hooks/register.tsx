@@ -11,9 +11,11 @@ import {
   bar,
   barParts,
   cellWidth,
+  compactedContext,
   effortIcon,
   effortLabel,
   estimateTokens,
+  fixedTokens,
   icon,
   isActive,
   isBlinkOn,
@@ -34,10 +36,12 @@ import {
   paceEta,
   pickDetail,
   shortTokens,
+  squeezedBar,
   timeLabel,
   toContextUsage,
   toWindows,
   windowName,
+  withLimit,
 } from './band'
 import { MESSAGES, resolveLocale } from './i18n'
 import type { Locale, Messages } from './i18n'
@@ -151,6 +155,7 @@ async function enter($: EngineInterface, phase: Activity['phase']): Promise<void
 // ---------- the context count, live ----------
 // The exact figure comes at the end of each model request. Until then the text streaming in is counted roughly.
 
+let compactions = 0
 let anchor: number | null = null
 let streamed = 0
 
@@ -253,15 +258,26 @@ async function syncAlerts(
   await save($, previous => ({ ...previous, alerted }))
 }
 
-// After a compaction the context is unknown until the next response: its bar drains, then the item leaves.
-async function drainContext($: EngineInterface, isAnimated: boolean): Promise<void> {
+// The size of what a compaction leaves alone, estimated locally.
+async function measureFixed($: EngineInterface): Promise<number | null> {
+  try {
+    return fixedTokens((await $.session.usage({ breakdown: 'summary' })).context.breakdown)
+  } catch {
+    return null
+  }
+}
+
+// After a compaction the bar falls to the estimated new level. With no estimate it drains, and the item leaves until the next response.
+async function dropContext($: EngineInterface, before: ContextUsage | null, after: ContextUsage | null, isAnimated: boolean): Promise<void> {
   const data = await read($, reading)
-  const context = data ? liveContext(data, await read($, live)) : null
+  const shown = data ? liveContext({ ...data, context: before }, await read($, live)) : null
   forgetLive()
+  anchor = after?.tokens ?? null
   await update($, live, () => null)
-  if (!context) return
-  await save($, previous => ({ ...previous, context: null }))
-  if (isAnimated) await play($, { kind: 'level', id: 'context', startedAt: await $.clock.now(), from: context.percent, to: 0 })
+  await save($, previous => ({ ...previous, context: after }))
+  if (!shown || !isAnimated) return
+  const to = after ? withLimit(after, data?.contextLimit).percent : 0
+  await play($, { kind: 'level', id: 'context', startedAt: await $.clock.now(), from: shown.percent, to })
 }
 
 // ---------- long waits ----------
@@ -371,7 +387,7 @@ export const register: Register = (on, options) => {
       windows: windows.length ? windows : previous.windows,
       model: isPlanRule(model) ? (previous.model ?? model) : (model ?? previous.model),
       effort: effort ?? previous.effort ?? null,
-      context,
+      context: context ?? (previous.context?.isEstimate ? previous.context : null),
       contextLimit: previous.contextLimit ?? null,
       locale,
     }))
@@ -419,7 +435,8 @@ export const register: Register = (on, options) => {
   })
 
   // Quota windows arrive with the API responses and when one of them moves a whole point.
-  // Context usage comes in the same event; it is missing right after a compaction, until the next response.
+  // Context usage comes in the same event; it is missing right after a compaction, until the next response:
+  // the estimate stands in for it meanwhile, and the old figure while the compaction runs.
   on('session.measure', async ($, e, next) => {
     const r = await next(e)
     const now = await $.clock.now()
@@ -428,10 +445,10 @@ export const register: Register = (on, options) => {
     await save($, previous => ({
       ...previous,
       windows: e.rateLimits.length ? toWindows(e.rateLimits, previous.windows, now) : previous.windows,
-      context,
+      context: context ?? (compactions > 0 || previous.context?.isEstimate ? previous.context : null),
     }))
-    // a figure is back: stop draining the old one
-    if (context) await update($, effects, list => list.filter(one => one.kind !== 'level' || one.id !== 'context' || one.to > 0))
+    // a figure is back: stop the fall to the estimate
+    if (context) await update($, effects, list => list.filter(one => one.kind !== 'level' || one.id !== 'context' || one.to > one.from))
     const after = await read($, reading)
     if (after) {
       if (after.windows.some(w => w.roseAt === now)) armRise($)
@@ -444,13 +461,26 @@ export const register: Register = (on, options) => {
   })
 
   on('session.compact', async ($, e, next) => {
-    const r = await next(e)
+    // a precompute installs nothing, and a subagent's transcript is not on the band
+    if (e.agentId || e.trigger === 'precompute') return next(e)
+    const resumed = await read($, activity)
+    const before = (await read($, reading))?.context ?? null
+    const fixed = await measureFixed($)
+    compactions += 1
     try {
-      if (!e.agentId && e.trigger !== 'precompute' && !('skip' in r)) await drainContext($, isAnimated)
-    } catch {
-      // the band is not worth failing a compaction for
+      if (isAnimated) await enter($, 'compacting')
+      const r = await next(e)
+      try {
+        if (r.skip === undefined) await dropContext($, before, before && compactedContext(before, fixed, r.tokensAfter), isAnimated)
+      } catch {
+        // the band is not worth failing a compaction for
+      }
+      return r
+    } finally {
+      compactions = Math.max(0, compactions - 1)
+      // one that ran in the middle of a turn goes back to it
+      await update($, activity, one => (one.phase !== 'compacting' ? one : resumed.phase === 'working' ? resumed : IDLE))
     }
-    return r
   })
 
   on('turn.complete', async ($, e, next) => {
@@ -472,6 +502,7 @@ export const register: Register = (on, options) => {
     sleep()
     stopWaits()
     forgetLive()
+    compactions = 0
     if (e.reason !== 'unload') {
       await update($, effects, () => [])
       await update($, activity, () => IDLE)
@@ -508,6 +539,7 @@ export const register: Register = (on, options) => {
     const running = (await read($, effects)).filter(one => isRunning(one, now))
     const t = messagesFor(data)
     const isWorking = state.phase === 'working'
+    const isCompacting = state.phase === 'compacting'
     const hasTip = isTipOn(state, now)
     const hasFailed = state.phase === 'failed' && isActive(state, now)
 
@@ -522,8 +554,8 @@ export const register: Register = (on, options) => {
       const move = running.find(one => one.kind === 'level' && one.id === id)
       const from = move?.kind === 'level' ? move.from : percent
       const isRising = move?.kind === 'level' && move.to > move.from
-      // the live count already climbs by itself
-      const shown = move?.kind === 'level' && !isLive ? levelAt(move, now) : percent
+      // the live count already climbs by itself; only its fall is played
+      const shown = move?.kind === 'level' && (!isLive || !isRising) ? levelAt(move, now) : percent
       const blink = running.find(one => one.kind === 'blink' && one.id === id)
       return {
         id,
@@ -561,8 +593,9 @@ export const register: Register = (on, options) => {
       })
     const context = liveContext(data, await read($, live))
     if (context) {
-      const tokens = `${liveTokens(context.tokens, t)}/${shortTokens(context.window, t)}`
-      items.push({ ...item('context', t.context, context.percent, true), tokens })
+      const count = `${context.isEstimate ? '~' : ''}${liveTokens(context.tokens, t)}/${shortTokens(context.window, t)}`
+      const base = item('context', t.context, context.percent, true)
+      items.push(isCompacting ? { ...base, bar: squeezedBar(context.percent, state, now), tokens: t.compacting } : { ...base, tokens: count })
     } else if (running.some(one => one.kind === 'level' && one.id === 'context')) {
       // draining after a compaction
       items.push(item('context', t.context, 0))
@@ -571,7 +604,7 @@ export const register: Register = (on, options) => {
     const isPending = data.windows.length === 0
     const cacheLeft = data.cacheExpiresAt ? data.cacheExpiresAt - now : 0
     const cache =
-      !isWorking && cacheLeft > 0 && cacheLeft <= CACHE_COUNTDOWN_MS
+      !isWorking && !isCompacting && cacheLeft > 0 && cacheLeft <= CACHE_COUNTDOWN_MS
         ? `◷ ${t.cache} ${Math.floor(cacheLeft / 60_000)}:${String(Math.floor((cacheLeft % 60_000) / 1_000)).padStart(2, '0')}`
         : ''
 

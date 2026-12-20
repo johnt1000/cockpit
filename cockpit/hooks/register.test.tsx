@@ -387,7 +387,7 @@ test('the last minute of the prompt cache counts down, then leaves', async ($, o
   await ui.unmount()
 })
 
-test('a compaction drains the context bar, then the item leaves', async ($, on) => {
+test('a compaction that reports no size drains the context bar, then the item leaves', async ($, on) => {
   const clock = mock.clock(on)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('config.list', () => ({ value: CONFIG_ROWS }))
@@ -409,6 +409,60 @@ test('a compaction drains the context bar, then the item leaves', async ($, on) 
   expect(await ui.find({ type: 'Text', text: /^Ctx$/ })).toBeFalsy()
   await ui.unmount()
 })
+
+// 100k of the window is not conversation: a compaction to 40k leaves 140k
+const BREAKDOWN = { totalTokens: 320_000, rawMaxTokens: 400_000, categories: [{ id: 'messages', tokens: 220_000 }, { id: 'system_tools', tokens: 100_000 }] }
+
+for (const outcome of ['compacted', 'skipped', 'failed'] as const) {
+  test(`the context bar moves during a compaction, and stays on the band after one that ${outcome}`, async ($, on) => {
+    const clock = mock.clock(on, { now: NOW })
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    on('config.list', () => ({ value: CONFIG_ROWS }))
+    on('env.get', () => ({ value: undefined }))
+    on('session.usage', () => ({
+      value: { startedAt: 0, context: { tokens: 320_000, window: 1_000_000, percent: 32, breakdown: BREAKDOWN }, rateLimits: [] } as never,
+    }))
+    on('session.measure', (_, e) => ({ changed: e.changed }) as never)
+    let finish: () => void = () => {}
+    const gate = new Promise<void>(resolve => {
+      finish = resolve
+    })
+    const kept = [{ role: 'user', text: 'summary', toolUses: [], toolResults: [] }]
+    on('session.compact', async () => {
+      await gate
+      if (outcome === 'failed') throw new Error('no summary')
+      return (outcome === 'skipped' ? { skip: 'blocked' } : { messages: kept, tokensAfter: 40_000 }) as never
+    })
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /^320\.0k\/400k$/ })).toBeTruthy()
+
+    const compaction = $.session.compact({ trigger: 'manual', messages: kept } as never).catch(() => null)
+    await clock.advance(360)
+    expect(await ui.find({ type: 'Text', text: /^compacting$/ })).toBeTruthy()
+    expect((await ui.find({ type: 'Text', text: /^▰+$/ }))?.text).toBe('▰▰▰')
+    await clock.advance(360)
+    expect((await ui.find({ type: 'Text', text: /^▰+$/ }))?.text).toBe('▰▰')
+    // a reading without a context figure does not take the item away meanwhile
+    await $.session.measure({ context: { window: 1_000_000 }, rateLimits: [], changed: ['context'] } as never)
+    expect(await ui.find({ type: 'Text', text: /^Ctx$/ })).toBeTruthy()
+
+    finish()
+    await compaction
+    await clock.advance(2_000)
+    await $.session.measure({ context: { window: 1_000_000 }, rateLimits: [], changed: ['context'] } as never).catch(() => null)
+    expect(await ui.find({ type: 'Text', text: /^compacting$/ })).toBeFalsy()
+    expect((await ui.find({ type: 'Text', text: /^✻$/ }))?.text).toBe('✻')
+    if (outcome === 'compacted') {
+      expect(await ui.find({ type: 'Text', text: /^~140\.0k\/400k$/ })).toBeTruthy()
+      expect(await ui.find({ type: 'Text', text: /^35%$/ })).toBeTruthy()
+      // the next response measures it, and the mark goes
+      await $.session.measure({ context: { tokens: 152_000, window: 1_000_000, percent: 15 }, rateLimits: [], changed: ['context'] } as never)
+      expect(await ui.find({ type: 'Text', text: /^152\.0k\/400k$/ })).toBeTruthy()
+    }
+    await ui.unmount()
+  })
+}
 
 // A session with a measured context, whose turn.step streams what the test pushes
 const usageOf = (input: number, output: number) => ({ input_tokens: input, output_tokens: output, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })

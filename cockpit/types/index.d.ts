@@ -7,8 +7,9 @@ export type UsageWindow = {
   roseAt?: number
 }
 
-// context window usage at the last response: input tokens over the model's window size
-export type ContextUsage = { tokens: number; window: number; percent: number }
+// context window usage at the last response: input tokens over the model's window size.
+// Right after a compaction it is an estimate, until the next response measures it.
+export type ContextUsage = { tokens: number; window: number; percent: number; isEstimate?: boolean }
 
 export type Reading = {
   windows: UsageWindow[]
@@ -25,7 +26,7 @@ export type Reading = {
 }
 
 // what the main conversation is doing, and since when; it drives the icon
-export type Activity = { phase: 'idle' | 'working' | 'done' | 'failed'; since: number }
+export type Activity = { phase: 'idle' | 'working' | 'compacting' | 'done' | 'failed'; since: number }
 
 // a short animation; every frame is worked out from startedAt, so a late or lost tick does no harm
 export type Effect =

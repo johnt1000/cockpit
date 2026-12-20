@@ -163,15 +163,28 @@ export function toContextUsage(c: { tokens?: number; window: number; percent?: n
 // Measures against the window Claude Code compacts at when it is smaller than the model's, as /context does.
 export function withLimit(c: ContextUsage, limit: number | null | undefined): ContextUsage {
   if (!limit || limit >= c.window) return c
-  return { tokens: c.tokens, window: limit, percent: Math.round((c.tokens / limit) * 100) }
+  return { ...c, window: limit, percent: Math.round((c.tokens / limit) * 100) }
 }
 
 // The context on screen: the last measurement, or the live figure once it is ahead of it.
 export function liveContext(data: Reading, live: number | null): ContextUsage | null {
   if (!data.context) return null
   if (live === null || live <= data.context.tokens) return withLimit(data.context, data.contextLimit)
-  const ahead = { tokens: live, window: data.context.window, percent: Math.min(100, Math.round((live / data.context.window) * 100)) }
+  const ahead = { ...data.context, tokens: live, percent: Math.min(100, Math.round((live / data.context.window) * 100)) }
   return withLimit(ahead, data.contextLimit)
+}
+
+// What the window holds besides the conversation: system prompt, tools, memory files. A compaction leaves it as it is.
+export function fixedTokens(breakdown: { totalTokens: number; categories: readonly { id?: string; tokens: number }[] } | undefined): number | null {
+  const messages = breakdown?.categories.find(one => one.id === 'messages')
+  return breakdown && messages ? Math.max(0, breakdown.totalTokens - messages.tokens) : null
+}
+
+// The context after a compaction, which reports the size of the conversation alone.
+export function compactedContext(before: ContextUsage, fixed: number | null, conversation: number | undefined): ContextUsage | null {
+  if (fixed === null || conversation === undefined) return null
+  const tokens = Math.min(before.tokens, fixed + conversation)
+  return { tokens, window: before.window, percent: Math.round((tokens / before.window) * 100), isEstimate: true }
 }
 
 // A rough count for text still streaming: about four characters to a token, one for a CJK character.
@@ -235,17 +248,30 @@ export function barParts(b: { filled: string; gained: string; empty: string }, h
   return parts.filter(part => part.text !== '')
 }
 
-// The icon breathes while the model responds, blooms once when it is done, and rests.
+// While the conversation is compacted, the bar empties cell by cell from its level, over and over.
+export function squeezedBar(percent: number, activity: Activity, now: number): { filled: string; gained: string; empty: string } {
+  const all = cellsOf(percent)
+  const left = all - (Math.floor(Math.max(0, now - activity.since) / TIP_MS) % (all + 1))
+  return { filled: '', gained: '▰'.repeat(left), empty: '▱'.repeat(CELLS - left) }
+}
+
+// The icon breathes while the model responds or compacts, blooms once when it is done, and rests.
 const BREATH = ['·', '✢', '✶', '✻', '✽', '✽', '✻', '✶', '✢', '·']
 export const REST_ICON = '✻'
 export function icon(activity: Activity, now: number): string {
   const elapsed = Math.max(0, now - activity.since)
-  if (activity.phase === 'working') return BREATH[Math.floor(elapsed / TICK_MS) % BREATH.length] ?? REST_ICON
+  if (activity.phase === 'working' || activity.phase === 'compacting') return BREATH[Math.floor(elapsed / TICK_MS) % BREATH.length] ?? REST_ICON
   if (activity.phase === 'done' && elapsed < TICK_MS * 3) return '✽'
   return REST_ICON
 }
 
-const PHASE_MS: Record<Activity['phase'], number> = { idle: 0, working: Number.POSITIVE_INFINITY, done: 500, failed: 3_000 }
+const PHASE_MS: Record<Activity['phase'], number> = {
+  idle: 0,
+  working: Number.POSITIVE_INFINITY,
+  compacting: Number.POSITIVE_INFINITY,
+  done: 500,
+  failed: 3_000,
+}
 export function isActive(activity: Activity, now: number): boolean {
   return now - activity.since < PHASE_MS[activity.phase]
 }

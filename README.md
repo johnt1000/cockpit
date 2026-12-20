@@ -25,7 +25,7 @@ The same band in English:
 | `⚠ out Wed 13:00` | At the current pace, the window runs out at that time, before it resets. It replaces `↺` while that holds. |
 | `✦` | The window has just reset. Shown for a few seconds. |
 | `◷ cache 0:45` | The prompt cache expires in 45 seconds. Shown in its last minute only: a request after it expires costs more quota. |
-| `Ctx` | How full the context window is, and the token count. It measures against the window Claude Code compacts at, as `/context` does, which can be smaller than the model's. During a response the count climbs live: it is estimated from the text coming in, then set to the exact figure at the end of each model request, so it includes the latest reply. |
+| `Ctx` | How full the context window is, and the token count. It measures against the window Claude Code compacts at, as `/context` does, which can be smaller than the model's. During a response the count climbs live: it is estimated from the text coming in, then set to the exact figure at the end of each model request, so it includes the latest reply. Right after a compaction, `~` marks an estimate, until the next response measures it. |
 
 Colors turn to warning at 70% and to error at 90%. Quota figures appear after the first response of a session. A window that resets while you are away goes back to 0% at that moment.
 
@@ -52,7 +52,7 @@ When a quota window or the context crosses 70% or 90%, Claude Code shows a short
 
 ## Animations
 
-While the model is responding, the next cell of each bar blinks in the icon's color. Percentages and bars count up when they rise, and the context bar drains when the conversation is compacted. Nothing moves while Claude Code is idle. To turn off every animation, run `/plugin configure cockpit@cockpit` and set `animations` to false.
+While the model is responding, the next cell of each bar blinks in the icon's color. Percentages and bars count up when they rise, and while the conversation is compacted the context bar empties over and over, then falls to its new level. Nothing moves while Claude Code is idle. To turn off every animation, run `/plugin configure cockpit@cockpit` and set `animations` to false.
 
 ## What it reads, and what it does not do
 
