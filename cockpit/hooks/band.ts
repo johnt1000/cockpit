@@ -245,10 +245,11 @@ export function withLimit(c: ContextUsage, limit: number | null | undefined): Co
 }
 
 // The context on screen: the last measurement, or the live figure once it is ahead of it.
-export function liveContext(data: Reading, live: number | null): ContextUsage | null {
+export function liveContext(data: Reading, live: number | null, isExact = false): ContextUsage | null {
   if (!data.context) return null
   if (live === null || live <= data.context.tokens) return withLimit(data.context, data.contextLimit)
-  const ahead = { ...data.context, tokens: live, percent: Math.min(100, Math.round((live / data.context.window) * 100)) }
+  // counted from the text coming in, so an estimate until the request is measured
+  const ahead = { ...data.context, isEstimate: !isExact || data.context.isEstimate, tokens: live, percent: Math.min(100, Math.round((live / data.context.window) * 100)) }
   return withLimit(ahead, data.contextLimit)
 }
 
@@ -329,7 +330,9 @@ export function topLevel(data: Reading): number {
 // ---------- drawing ----------
 
 export function cellsOf(percent: number): number {
-  return percent > 0 ? Math.max(1, Math.min(CELLS, Math.round(percent / (100 / CELLS)))) : 0
+  if (percent >= 100) return CELLS
+  // the last cell is for a window that is used up, and for nothing less
+  return percent > 0 ? Math.max(1, Math.min(CELLS - 1, Math.round(percent / (100 / CELLS)))) : 0
 }
 
 // A 5-cell bar (20% each), rounded to the nearest cell, with at least one filled once there is any usage.

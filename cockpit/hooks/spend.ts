@@ -67,7 +67,8 @@ export function sumSpent(all: readonly Spent[], starts: readonly number[], nameO
   return [...models]
     .map(([name, fresh]) => ({ name, fresh }))
     .filter(one => one.fresh.some(n => n > 0))
-    .sort((a, b) => last(b) - last(a))
+    // with the same figure, by name: the rows never trade places for nothing
+    .sort((a, b) => last(b) - last(a) || a.name.localeCompare(b.name))
 }
 
 const BAR = 10
@@ -102,7 +103,8 @@ export function spendRows(spend: Spend, t: Messages, now: number, columns: numbe
     for (const part of parts) {
       const filled = part.filled[k] ?? 0
       line.push({ text: '    ' })
-      if (hasBars) line.push({ text: '▰'.repeat(filled), color: 'claude' }, { text: `${'▱'.repeat(BAR - filled)}  `, isDim: true })
+      // not the cells of the quota bars: this is a share of the tokens
+      if (hasBars) line.push({ text: '━'.repeat(filled), color: 'suggestion' }, { text: `${'─'.repeat(BAR - filled)}  `, isDim: true })
       const figure = (part.figures[k] ?? '').padStart(part.width)
       line.push(filled > 0 ? { text: figure, isBold: true } : { text: figure, isDim: true })
     }

@@ -90,7 +90,8 @@ export type ModelSpend = { name: string; fresh: number[] }
 export type Spend = { windows: string[]; from: number; models: ModelSpend[] }
 
 // a tool and what it is used on
-export type Doing = { tool: string; target: string }
+// `isPrivate`: the target is words of the model (a description, a search), shown here and never told to other sessions
+export type Doing = { tool: string; target: string; isPrivate?: boolean }
 // what another open session wrote about itself, kept in $.store while it works or waits
 export type Peer = {
   // when it was written

@@ -45,8 +45,8 @@ test('shows model, effort and quota windows with bars on every surface', async (
     expect((await ui.find({ type: 'Text', text: /^92%$/ }))?.text).toBe('92%')
     expect((await ui.find({ type: 'Text', text: /^Fable$/ }))?.text).toBe('Fable')
     expect((await ui.find({ type: 'Text', text: /^13%$/ }))?.text).toBe('13%')
-    // 92% rounds to 5 filled cells, and no text with a space inside the bar
-    expect((await ui.find({ type: 'Text', text: /^▰{5}$/ }))?.text).toBe('▰▰▰▰▰')
+    // the last cell waits for 100%: 92% is 4 filled cells, and no text with a space inside the bar
+    expect((await ui.find({ type: 'Text', text: /^▰{4}$/ }))?.text).toBe('▰▰▰▰')
     expect(await ui.find({ type: 'Text', text: /[▰▱] [▰▱]/ })).toBeFalsy()
     await ui.unmount()
   }
@@ -58,6 +58,9 @@ test('bar has 5 cells, and tells apart the ones it has just gained', () => {
   expect(bar(1).filled).toBe('▰')
   expect(bar(35).filled).toBe('▰▰')
   expect(bar(100)).toEqual({ filled: '▰▰▰▰▰', gained: '', empty: '' })
+  // a full bar says the window is used up, and nothing less
+  expect(bar(99)).toEqual({ filled: '▰▰▰▰', gained: '', empty: '▱' })
+  expect(bar(90).filled).toBe('▰▰▰▰')
   expect(bar(0)).toEqual({ filled: '', gained: '', empty: '▱▱▱▱▱' })
 })
 
@@ -515,7 +518,7 @@ for (const animations of [true, false]) {
     await clock.advance(6_000)
     // 8,000 characters are about 2,000 tokens
     expect(early === '100.0k/400k').toBe(!animations)
-    expect(await count()).toBe(animations ? '102.0k/400k' : '100.0k/400k')
+    expect(await count()).toBe(animations ? '~102.0k/400k' : '100.0k/400k')
 
     for (let r = await stream.next(); !r.done; r = await stream.next()) {
       // just drain the stream
@@ -548,10 +551,10 @@ test('an estimate that ran high holds during the response and is corrected at it
   const stream = $.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-5', messageCount: 1 } as never)
   await stream.next()
   await clock.advance(8_000)
-  expect(await count()).toBe('110.0k/400k')
+  expect(await count()).toBe('~110.0k/400k')
   await stream.next()
   await clock.advance(1_000)
-  expect(await count()).toBe('110.0k/400k')
+  expect(await count()).toBe('~110.0k/400k')
   for (let r = await stream.next(); !r.done; r = await stream.next()) {
     // just drain the stream
   }
@@ -1097,9 +1100,9 @@ test('what was at work crosses a /clear, but for what ended meanwhile', () => {
 })
 
 test('what an agent is doing: the tool and its target, never the command', () => {
-  expect(doingOf([{ name: 'Bash', input: { command: 'curl -H "Authorization: x"', description: 'Call the API' } }])).toEqual({ tool: 'Bash', target: 'Call the API' })
+  expect(doingOf([{ name: 'Bash', input: { command: 'curl -H "Authorization: x"', description: 'Call the API' } }])).toEqual({ tool: 'Bash', target: 'Call the API', isPrivate: true })
   expect(doingOf([{ name: 'Bash', input: { command: 'secret' } }])).toEqual({ tool: 'Bash', target: '' })
-  expect(doingOf([{ name: 'Read', input: { file_path: '/a/b/band.ts' } }, { name: 'Grep' }, { name: 'Grep' }])).toEqual({ tool: 'Read', target: 'band.ts +2' })
+  expect(doingOf([{ name: 'Read', input: { file_path: '/a/b/band.ts' } }, { name: 'Grep' }, { name: 'Grep' }])).toEqual({ tool: 'Read', target: 'band.ts (+2)' })
   expect(doingOf([{ name: 'WebFetch', input: { url: 'https://user:pass@docs.python.org:443/3/?q=1' } }])).toEqual({ tool: 'WebFetch', target: 'docs.python.org' })
   expect(doingOf([{ name: 'SubagentHandback' }])).toBe(null)
   expect(clean('a\n\tb\u0007 🚀 c')).toBe('a b c')
@@ -1123,11 +1126,11 @@ test('the work rows: a title, failures, the quiet ones, the rest, and what has j
   const view = workRows(BUSY, BUSY_PULSE, [], MESSAGES.en, NOW, 100, 10)
   const at = (ms: number) => timeLabel(ms, NOW, MESSAGES.en)
   expect(plain(view.rows)).toEqual([
-    '  3 agents · 1 shell · 114k tokens',
+    '  3 agents · 1 shell',
     `  ✗ Check:api     Haiku 5.5  failed ${at(NOW)}                       1m     9k`,
     '  ✻ Review:types  Opus 5.5   Bash   Run unit tests · 6m         9m    84k',
-    '  ● Parent                   Agent  inner · 8m                 12m    12k',
-    '  ● Inner         Haiku 5.5  thinking                           2m    18k',
+    '  ✶ Parent                   Agent  inner · 8m                 12m    12k',
+    '  ✶ Inner         Haiku 5.5  thinking                           2m    18k',
     '  ▪ Dev server               shell                             22m',
     `  ✓ Read the API  Haiku 5.5  finished ${at(NOW - 30_000)}                     1m    18k`,
   ])
@@ -1158,8 +1161,8 @@ test('the other sessions come under the work of this one, those that wait for th
   expect(plain(view.rows)).toEqual([
     '  other sessions',
     '  ◆ storefront  Opus 5.5    waiting for you                   12m',
-    '  ● tools       Sonnet 5.5  Edit  search.ts ×2                 4m',
-    '  ● cms         Opus 5.5    1 agent                            2m',
+    '  ▸ tools       Sonnet 5.5  Edit  search.ts · 2 agents         4m',
+    '  ▸ cms         Opus 5.5    1 agent                            2m',
   ])
   expect(view.breaks).toEqual([0])
   // with much to show, they still keep their rows
@@ -1460,9 +1463,9 @@ test('an expired cache says what the next message caches again, until it is sent
   ;(session as { promptCache?: object }).promptCache = { ...warm, isWarm: false }
   await clock.advance(46_000)
   expect(await text(/◷/)).toBe(undefined)
-  expect(await text(/❄/)).toBe('❄ 152k')
+  expect(await text(/❄/)).toBe('❄ cache 152k')
   await clock.advance(HOUR)
-  expect(await text(/❄/)).toBe('❄ 152k')
+  expect(await text(/❄/)).toBe('❄ cache 152k')
   await $.turn.start({ turnId: 't1', text: 'hi' } as never)
   expect(await text(/❄/)).toBe(undefined)
 })
@@ -1513,8 +1516,8 @@ test('the rows of the models stand side by side for both windows, and never ask 
   const some = { windows: ['five_hour', 'seven_day'], from: NOW, models: [{ name: 'Opus 5.5', fresh: [310_000, 4_200_000] }, { name: 'Fable 5.2', fresh: [0, 2_000_000] }] }
   expect(linesOf(spendRows(some, MESSAGES.en, NOW, 100, 7)).slice(1)).toEqual([
     '               5h                  7d              ',
-    '  Opus 5.5     ▰▰▰▰▰▰▰▰▰▰  310k    ▰▰▰▰▰▰▰▱▱▱  4.2M',
-    '  Fable 5.2    ▱▱▱▱▱▱▱▱▱▱     0    ▰▰▰▱▱▱▱▱▱▱    2M',
+    '  Opus 5.5     ━━━━━━━━━━  310k    ━━━━━━━───  4.2M',
+    '  Fable 5.2    ──────────     0    ━━━───────    2M',
   ])
   expect(linesOf(spendRows(some, MESSAGES.en, NOW, 40, 3))).toEqual(['                 5h      7d', '  Opus 5.5     310k    4.2M', '  Fable 5.2       0      2M'])
 
@@ -1553,7 +1556,7 @@ test('the quota opens what each model used, over every session of the machine', 
   expect(held['spend:mine']).toBe(undefined)
   await click('five_hour')
   expect((held['spend:mine'] as Spent[]).map(one => one.fresh)).toEqual([600_000])
-  expect(await text(/machine/)).toMatch(/^ {2}since /)
+  expect(await text(/machine/)).toMatch(/^ {2}tokens by model since /)
   expect(await text(/ 5h/)).toMatch(/^ {4}5h +$/)
   expect(await text(/^600k$/)).toBe('600k')
   // the week reaches further back
@@ -1633,7 +1636,7 @@ test('a session at work tells the others, and takes its line away when it rests'
   await step()
   await start('a1')
   await clock.advance(2_100)
-  expect(held['live:mine']).toEqual({ at: NOW + 2_000, name: 'cockpit', model: 'claude-opus-5-5', status: 'busy', since: NOW, doing: { tool: 'Bash', target: 'Call the API' }, isInTurn: true, agents: 1 })
+  expect(held['live:mine']).toEqual({ at: NOW + 2_000, name: 'cockpit', model: 'claude-opus-5-5', status: 'busy', since: NOW, doing: { tool: 'Bash', target: '' }, isInTurn: true, agents: 1 })
 
   // it sees the other one, and not itself
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
@@ -1669,7 +1672,7 @@ test('the notice that an agent is over can come first: it still keeps the tokens
   }
   await $.session.append({ door: 'queue', origin: { kind: 'engine' }, uuid: 'q1', message: { type: 'user', role: 'user', content: [{ type: 'text', text: '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>' }] } } as never)
   await clock.advance(1)
-  expect(await text(/✓ 1 agent/)).toBe('  ✓ 1 agent · 22k tokens')
+  expect(await text(/✓ 1 agent/)).toBe('  ✓ 1 agent')
   expect(await text(/^ +22k$/)).toBe('    22k')
   await ui.unmount()
 })
@@ -1734,7 +1737,7 @@ test('near its reset, the week says how much of it will go unused', async ($, on
 
   const resetsAt = new Date(NOW + 30 * HOUR).toISOString()
   const { text } = await open($, on, { context: { tokens: 80_000, window: 400_000, percent: 20 }, rateLimits: [{ kind: 'five_hour', percentUsed: 10 }, { kind: 'seven_day', percentUsed: 43, resetsAt }] })
-  expect(await text(/◌/)).toBe('◌ will leave ~45%')
+  expect(await text(/◌/)).toBe('◌ ~45% will go unused')
   // the deadline stays beside it
   expect(await text(/↺/)).toBe(`↺ ${timeLabel(NOW + 30 * HOUR, NOW, MESSAGES.en)}`)
   const narrow = await $.ui.mount({ ...BAND, surface: 'terminal', props: { hasSurvey: false, maxRows: 20, bodyColumns: 60 } as never })
@@ -1750,5 +1753,45 @@ test('an agent at work breathes with the band, one still for long stops, and the
   expect(marks[3]?.color).toBe('claude')
   expect(view.rows[2]?.find(one => one.text.includes('Opus'))?.color).toBe('claude')
   // a folder keeps its name as it is
-  expect(plain(workRows(NONE, new Map(), [peer('cms')], MESSAGES.en, NOW, 100, 10).rows)[1]).toMatch(/^ {2}● cms /)
+  expect(plain(workRows(NONE, new Map(), [peer('cms')], MESSAGES.en, NOW, 100, 10).rows)[1]).toMatch(/^ {2}▸ cms /)
+})
+
+test('what is searched for is shown here and told to no other session; sessions long silent go into one key', async ($, on) => {
+  expect(doingOf([{ name: 'Grep', input: { pattern: 'API_KEY=' } }])).toEqual({ tool: 'Grep', target: 'API_KEY=', isPrivate: true })
+  const slot = NOW - (NOW % 600_000)
+  const old = [{ at: slot - 8 * HOUR, model: 'claude-opus-5-5', fresh: 1_000 }]
+  const held = storing(on, {
+    'spend:gone': old,
+    'spend:other': old,
+    'spend:recent': [{ at: slot - HOUR, model: 'claude-opus-5-5', fresh: 5 }],
+    'spend:past': [{ at: slot - 8 * HOUR, model: 'claude-opus-5-5', fresh: 10 }],
+  })
+  on('session.id', () => ({ value: 'mine' }))
+  on('session.root', () => ({ value: '/home/me/cockpit' }))
+  on('session.info', () => ({ value: { transcriptPath: '', state: { status: 'idle' } } }) as never)
+  on('turn.step', async function* () {
+    return { turnId: 't1', index: 0, answer: '', toolUses: [{ name: 'Grep', input: { pattern: 'API_KEY=' } }], stopReason: 'tool_use', usage: null } as never
+  })
+  const { clock, step } = await working($, on)
+  expect(Object.keys(held).filter(one => one.startsWith('spend:')).sort()).toEqual(['spend:past', 'spend:recent'])
+  expect(held['spend:past']).toEqual([{ at: slot - 8 * HOUR, model: 'claude-opus-5-5', fresh: 2_010 }])
+
+  await $.session.state({ status: 'busy' } as never)
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  await step()
+  await clock.advance(2_100)
+  expect((held['live:mine'] as Peer).doing).toEqual({ tool: 'Grep', target: '' })
+})
+
+test('a session that could not be gathered keeps its key, and an older reading of the quota takes no place', async ($, on) => {
+  const slot = NOW - (NOW % 600_000)
+  const old = [{ at: slot - 8 * HOUR, model: 'claude-opus-5-5', fresh: 1_000 }]
+  const newer = { at: NOW + 60_000, windows: [{ id: 'five_hour', percentUsed: 80, resetsAt: new Date(NOW + 2 * HOUR).toISOString() }] }
+  const held = storing(on, { 'spend:gone': old, quota: newer }, name => name === 'spend:past')
+  on('session.id', () => ({ value: 'mine' }))
+  await working($, on)
+  // the key of everyone was busy: what was taken away went back
+  expect(held['spend:gone']).toEqual(old)
+  expect(held['spend:past']).toBeUndefined()
+  expect(held.quota).toEqual(newer)
 })

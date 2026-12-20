@@ -122,14 +122,17 @@ export function age(ms: number): string {
 const TARGETS = ['description', 'file_path', 'notebook_path', 'pattern', 'query', 'url'] as const
 
 // What a call is about, in the words of its input. Never the command or the prompt: they are long, and can hold a secret.
-function targetOf(input: unknown): string {
-  if (typeof input !== 'object' || input === null) return ''
+// Words the model wrote (a description, a search) can hold a secret: they are shown to the person, and told to no
+// other session. A file's name and a site are.
+function targetOf(input: unknown): { text: string; isPrivate: boolean } {
+  if (typeof input !== 'object' || input === null) return { text: '', isPrivate: false }
   const fields = input as Record<string, unknown>
   const key = TARGETS.find(one => typeof fields[one] === 'string' && fields[one] !== '')
-  if (!key) return ''
+  if (!key) return { text: '', isPrivate: false }
   const value = String(fields[key])
-  if (key === 'url') return /^[a-z]+:\/\/(?:[^/?#@]*@)?([^/?#:]+)/i.exec(value)?.[1] ?? ''
-  return clean(key === 'file_path' || key === 'notebook_path' ? (value.split(/[\\/]/).pop() ?? '') : value)
+  if (key === 'url') return { text: /^[a-z]+:\/\/(?:[^/?#@]*@)?([^/?#:]+)/i.exec(value)?.[1] ?? '', isPrivate: false }
+  const isFile = key === 'file_path' || key === 'notebook_path'
+  return { text: clean(isFile ? (value.split(/[\\/]/).pop() ?? '') : value), isPrivate: !isFile }
 }
 
 // The tools an agent has just asked for: the first one with its target, and how many more.
@@ -138,8 +141,10 @@ export function doingOf(toolUses: readonly { name: string; input?: unknown }[]):
   const uses = toolUses.filter(use => use.name !== 'SubagentHandback')
   const first = uses[0]
   if (!first) return null
-  const target = targetOf(first.input)
-  return { tool: toolName(first.name), target: [target, uses.length > 1 ? `+${uses.length - 1}` : ''].filter(Boolean).join(' ') }
+  const { text, isPrivate } = targetOf(first.input)
+  // in brackets: a bare +N is the count of rows that did not fit
+  const target = [text, uses.length > 1 ? `(+${uses.length - 1})` : ''].filter(Boolean).join(' ')
+  return isPrivate ? { tool: toolName(first.name), target, isPrivate } : { tool: toolName(first.name), target }
 }
 
 // ---------- the rows ----------
@@ -150,9 +155,11 @@ const TOOL_MAX = 12
 const DOING = { min: 10, besideModel: 24, usual: 30, max: 48 }
 const FIGURE = 5
 const FAILED_MAX = 3
+// an agent, when its icon does not move
+export const AGENT_ICON = '✶'
 // one that spends this much more than the next one stands out
 const HEAVY = 1.5
-const MARKS: Record<JobKind, Span> = { agent: { text: '●', color: 'claude' }, shell: { text: '▪', color: 'inactive' }, monitor: { text: '▪', color: 'inactive' } }
+const MARKS: Record<Exclude<JobKind, 'agent'>, Span> = { shell: { text: '▪', color: 'inactive' }, monitor: { text: '▪', color: 'inactive' } }
 
 // `tool` has a column of its own, with `words` beside it; with no tool, the words take both
 // `isName`: a folder's name, written as it is
@@ -195,10 +202,10 @@ function peerRow(one: Peer, t: Messages, now: number): Row {
   const isWaiting = one.status === 'waiting'
   const row = { ...BLANK, isName: true, label: one.name, model: one.model ? modelName(one.model, t) : '', time: age(now - one.since) }
   if (isWaiting) return { ...row, mark: { text: '◆', color: 'warning' }, words: t.work.waiting, color: 'warning' }
-  const mark: Span = { text: '●', color: 'suggestion' }
+  const mark: Span = { text: '▸', color: 'suggestion' }
   // its agents go on by themselves
   if (!one.isInTurn) return { ...row, mark, words: one.agents ? countOf('agent', one.agents, t) : '' }
-  return { ...row, mark, tool: one.doing?.tool ?? '', words: one.doing ? one.doing.target : t.work.thinking, suffix: one.agents ? ` ×${one.agents}` : '' }
+  return { ...row, mark, tool: one.doing?.tool ?? '', words: one.doing ? one.doing.target : t.work.thinking, suffix: one.agents ? ` · ${countOf('agent', one.agents, t)}` : '' }
 }
 
 // Each row starts with a capital, as a line of text does.
@@ -253,21 +260,20 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
   })
 }
 
-// How many of each kind are at work, or have just finished when none is, and the tokens of the agents among them.
-function title(w: Work, pulse: ReadonlyMap<string, Pulse>, t: Messages, now: number): string {
+// How many of each kind are at work, or have just finished when none is. The tokens stay on the rows: added up,
+// they would read as what was spent.
+function title(w: Work, t: Messages, now: number): string {
   const isOver = w.jobs.length === 0
-  const done = doneOf(w, now)
-  const all = isOver ? done : w.jobs
+  const all = isOver ? doneOf(w, now) : w.jobs
   const counts = (['agent', 'shell', 'monitor'] as const).map(kind => ({ kind, n: all.filter(j => j.kind === kind).length })).filter(one => one.n > 0)
   if (counts.length === 0) return t.work.empty
-  const tokens = isOver ? done.reduce((n, one) => n + (one.tokens ?? 0), 0) : agentsOf(w).reduce((n, j) => n + (pulse.get(j.id)?.tokens ?? 0), 0)
-  return [...counts.map(one => `${isOver ? '✓ ' : ''}${countOf(one.kind, one.n, t)}`), ...(tokens ? [t.counts.tokens.replace('{n}', shortTokens(tokens, t))] : [])].join(' · ')
+  return counts.map(one => `${isOver ? '✓ ' : ''}${countOf(one.kind, one.n, t)}`).join(' · ')
 }
 
 // A title, then one row for each thing at work: failures first, then what has been still for long, and at the end what has just
 // finished. The other sessions come under them, and keep two rows when there is much to show.
 // At most `rows` rows, none wider than `columns`. A single one goes to the first thing: the band itself has the count.
-export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: readonly Peer[], t: Messages, now: number, columns: number, rows: number, beat = '●'): View {
+export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: readonly Peer[], t: Messages, now: number, columns: number, rows: number, beat = AGENT_ICON): View {
   if (rows < 1) return { rows: [], breaks: [] }
   const dim = (text: string) => fit([{ text: `  ${text}`, isDim: true }], columns)
   const parents = new Set(agentsOf(w).map(j => j.parentId))
@@ -295,7 +301,7 @@ export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: read
   const others = peers.slice(0, Math.max(0, left - 1))
 
   const lines = table([...shown, ...others.map(one => peerRow(one, t, now))], t, columns)
-  const top = [...(heads ? [dim(title(w, pulse, t, now))] : []), ...lines.slice(0, shown.length), ...more]
+  const top = [...(heads ? [dim(title(w, t, now))] : []), ...lines.slice(0, shown.length), ...more]
   if (others.length === 0) return { rows: top, breaks: heads ? [0, 1] : [0] }
   const rest = peers.length - others.length
   return { rows: [...top, dim(`${t.work.others}${rest ? ` · +${rest}` : ''}`), ...lines.slice(shown.length)], breaks: [0, ...(top.length ? [top.length] : []), ...(heads && top.length > 1 ? [1] : [])] }

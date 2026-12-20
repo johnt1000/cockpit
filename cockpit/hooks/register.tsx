@@ -65,6 +65,7 @@ import { HEARTBEAT_MS, PEER_PREFIX, isSamePeer, isSilent, livePeers, readPeer, s
 import { SPEND_PREFIX, isSpendWindow, readSpent, spendRows, sumSpent, toSpent, windowStart, withSpent } from './spend'
 import type { Spent } from './spend'
 import { NONE, agentsOf, clean, crewRise, doingOf, doneOf, ended, forgiven, noticeEnd, rejoined, rested, settled, shownActivity, started, workRows } from './work'
+import { AGENT_ICON } from './work'
 import type { Outcome, Pulse } from './work'
 
 const IDLE: Activity = { phase: 'idle', since: 0 }
@@ -85,6 +86,7 @@ type Timer = { cancel: () => void }
 const CALM = { inverse: false } as const
 const DETAIL_ROWS = 7
 const WORK_ROWS = 10
+const SPAWNED_MAX = 200
 
 const usageColor = (p: number, top = 90) => (p >= top ? 'error' : p >= 70 ? 'warning' : 'success')
 
@@ -336,6 +338,8 @@ async function saveGrowth($: EngineInterface): Promise<void> {
 let detailTimer: Timer | null = null
 // counts openings and closings, so a measurement that comes back late changes nothing
 let detailTurn = 0
+let refreshTurn = 0
+let opening: Detail['kind'] | null = null
 
 async function closeDetail($: EngineInterface, kind?: Detail['kind']): Promise<void> {
   const open = await read($, detail)
@@ -345,6 +349,9 @@ async function closeDetail($: EngineInterface, kind?: Detail['kind']): Promise<v
   detailTimer = null
   if (open) await update($, detail, () => null)
 }
+
+// What came in since the rows were measured is conversation: the rows add up to the count on the band.
+const aheadLens = (lens: Lens, ahead: number): Lens => (ahead > 0 ? { ...lens, parts: { ...lens.parts, messages: lens.parts.messages + ahead } } : lens)
 
 // Goes over the conversation for the length of its images, and keeps nothing else.
 async function measureImages($: EngineInterface): Promise<Map<string, number>> {
@@ -380,9 +387,17 @@ async function measureDetail($: EngineInterface, kind: Detail['kind']): Promise<
 async function toggleDetail($: EngineInterface, kind: Detail['kind']): Promise<void> {
   if ((await read($, detail))?.kind === kind) return closeDetail($)
   detailTurn += 1
+  // asked for twice before it could open: the second one takes it back
+  if (opening === kind) {
+    opening = null
+    return
+  }
+  opening = kind
   const turn = detailTurn
   const next = await measureDetail($, kind)
-  if (turn !== detailTurn || !next) return
+  if (turn !== detailTurn) return
+  opening = null
+  if (!next) return
   detailTimer?.cancel()
   detailTimer = null
   await update($, detail, () => next)
@@ -418,8 +433,11 @@ async function refreshDetail($: EngineInterface): Promise<void> {
   const kind = (await read($, detail))?.kind
   if (!kind) return
   const turn = detailTurn
+  refreshTurn += 1
+  const mine = refreshTurn
   const next = await measureDetail($, kind)
-  if (next && turn === detailTurn) await update($, detail, () => next)
+  // of two measurements under way, the one asked for last is the one to keep
+  if (next && turn === detailTurn && mine === refreshTurn) await update($, detail, () => next)
 }
 
 // ---------- what the sessions tell each other ----------
@@ -463,7 +481,7 @@ async function tellOthers($: EngineInterface): Promise<void> {
       model: (await read($, reading))?.model ?? null,
       status,
       since,
-      doing: mainDoing && { tool: mainDoing.tool, target: shortTarget(mainDoing.target) },
+      doing: mainDoing && { tool: mainDoing.tool, target: mainDoing.isPrivate ? '' : shortTarget(mainDoing.target) },
       isInTurn,
       agents: agentsOf(await read($, work)).length,
     }
@@ -471,6 +489,8 @@ async function tellOthers($: EngineInterface): Promise<void> {
     if (announced && announced.key !== key) await $.store.delete(announced.key)
     announced = { key, peer }
     await $.store.set(key, peer)
+    // it left while this was on its way
+    if (announced === null) await $.store.delete(key)
   } catch {
     // the others do without
   }
@@ -549,6 +569,9 @@ async function saveSpent($: EngineInterface): Promise<void> {
     // it goes with the next ones
   }
   unsaved = withSpent(more, unsaved, now)
+  spendTimer ??= $.clock.after(SPEND_MS, () => {
+    void saveSpent($)
+  })
 }
 
 async function measureSpend($: EngineInterface): Promise<Spend | null> {
@@ -573,15 +596,34 @@ async function measureSpend($: EngineInterface): Promise<Spend | null> {
   }
 }
 
-// Remembers when the writing began, and drops the sessions no window reaches any more.
+// One key for all the sessions that went silent, so that the store does not grow with each one.
+const SPEND_PAST = `${SPEND_PREFIX}past`
+const SPEND_QUIET_MS = 6 * 3_600_000
+async function keepPast($: EngineInterface, more: Spent[], now: number): Promise<boolean> {
+  for (let i = 0; i < SPEND_TRIES * 2; i += 1) {
+    const held = await $.store.get(SPEND_PAST, { isVersioned: true })
+    const { isSet } = await $.store.set(SPEND_PAST, withSpent(readSpent(held.value), more, now), { ifVersion: held.version })
+    if (isSet) return true
+  }
+  return false
+}
+
+// Remembers when the writing began, gathers the sessions long silent, and drops what no window reaches any more.
 async function tidySpent($: EngineInterface): Promise<void> {
   try {
     const now = await $.clock.now()
     await $.store.set('spendSince', now, { ifVersion: 0 })
-    for (const one of (await $.store.keys()).filter(name => name.startsWith(SPEND_PREFIX))) {
-      if (withSpent(readSpent(await $.store.get(one)), [], now).length > 0) continue
+    const mine = `${SPEND_PREFIX}${await $.session.id()}`
+    for (const one of (await $.store.keys()).filter(name => name.startsWith(SPEND_PREFIX) && name !== mine && name !== SPEND_PAST)) {
       const { value, version } = await $.store.get(one, { isVersioned: true })
-      if (withSpent(readSpent(value), [], now).length === 0) await $.store.delete(one, { ifVersion: version })
+      const kept = withSpent(readSpent(value), [], now)
+      if (kept.some(it => now - it.at < SPEND_QUIET_MS)) continue
+      // taken away first, so that two sessions tidying at once never count it twice
+      const { isDeleted } = await $.store.delete(one, { ifVersion: version })
+      if (!isDeleted || kept.length === 0) continue
+      // what could not be gathered goes back where it was
+      const isKept = await keepPast($, kept, now).catch(() => false)
+      if (!isKept) await $.store.set(one, kept, { ifVersion: 0 })
     }
     // the lines of sessions that were killed
     for (const one of (await $.store.keys()).filter(name => name.startsWith(PEER_PREFIX))) {
@@ -698,7 +740,12 @@ async function storedQuota($: EngineInterface): Promise<SharedQuota | null> {
 async function shareQuota($: EngineInterface, now: number): Promise<void> {
   try {
     const mine = toShared((await read($, reading))?.windows ?? [], now)
-    if (mine.windows.length > 0 && !isSameQuota(await storedQuota($), mine)) await $.store.set('quota', mine)
+    if (mine.windows.length === 0) return
+    const held = await $.store.get('quota', { isVersioned: true })
+    const stored = readShared(held.value)
+    // an older reading never takes the place of a newer one, and neither does one that came while this was read
+    if (isSameQuota(stored, mine) || (stored && stored.at >= mine.at)) return
+    await $.store.set('quota', mine, { ifVersion: held.version })
   } catch {
     // the others keep what they have
   }
@@ -842,11 +889,17 @@ function armRise($: EngineInterface): void {
 }
 
 export const register: Register = (on, options) => {
-  const isAnimated = options.animations !== false
+  // a screen reader would read every frame out
+  let isAnimated = options.animations !== false
   const hasAlerts = options.alerts !== false
 
   on('session.start', async ($, e, next) => {
     const r = await next(e)
+    try {
+      if ((await $.session.info()).isScreenReader) isAnimated = false
+    } catch {
+      // as the options say
+    }
     // a reload can cut an animation short
     await update($, effects, () => [])
     await update($, activity, () => IDLE)
@@ -921,7 +974,14 @@ export const register: Register = (on, options) => {
     const t = MESSAGES[((await read($, reading))?.locale ?? 'en') as Locale] ?? MESSAGES.en
     const word = e.args.trim().toLowerCase()
     if (word !== '' && word !== 'on' && word !== 'off') return { text: t.command.usage, isTextDisplayOnly: true }
-    const next = word === '' ? !(await read($, isOff)) : word === 'off'
+    let current = await read($, isOff)
+    try {
+      const stored = await $.store.get('isOff')
+      if (typeof stored === 'boolean') current = stored
+    } catch {
+      // as this session has it
+    }
+    const next = word === '' ? !current : word === 'off'
     await applyOff($, next)
     try {
       await $.store.set('isOff', next)
@@ -937,6 +997,8 @@ export const register: Register = (on, options) => {
     if (r.agentId) {
       const label = clean(e.description) || e.subagentType
       // sent back to work, it keeps its name
+      // an agent that is over can be woken again, so its name is kept: the oldest go once there are many
+      if (spawned.size >= SPAWNED_MAX && !spawned.has(r.agentId)) for (const old of [...spawned.keys()].slice(0, spawned.size - SPAWNED_MAX + 1)) if (!begun.has(old)) spawned.delete(old)
       if (!e.resume || !spawned.has(r.agentId)) spawned.set(r.agentId, { label, model: r.model, runId: e.workflow?.runId, parentId: e.parentAgentId })
       await agentStarted($, r.agentId, isAnimated)
     }
@@ -1023,8 +1085,17 @@ export const register: Register = (on, options) => {
     if (e.agentId) {
       const { agentId } = e
       const past = pulse.get(agentId) ?? { tokens: 0, out: 0 }
-      pulse.set(agentId, { ...past, doing: null, since: await $.clock.now() })
-      const r = yield* next(e)
+      const since = await $.clock.now()
+      pulse.set(agentId, { ...past, doing: null, since })
+      const stream = next(e)
+      let written = 0
+      for await (const chunk of stream) {
+        if (chunk.kind === 'text' || chunk.kind === 'thinking') written += estimateTokens(chunk.text)
+        else if (chunk.kind === 'input') written += estimateTokens(chunk.json)
+        if (written >= 1 && begun.has(agentId)) pulse.set(agentId, { ...past, doing: null, since, tokens: past.tokens + Math.round(written) })
+        yield chunk
+      }
+      const r = await stream.result
       try {
         await recordSpent($, r.usage, e.model)
         const out = past.out + (r.usage?.output_tokens ?? 0)
@@ -1129,6 +1200,7 @@ export const register: Register = (on, options) => {
       announce($)
       await settleLive($, isAnimated)
       await saveGrowth($)
+      void refreshDetail($)
       if (e.reason === 'answer') await save($, previous => ({ ...previous, hasNoQuota: previous.windows.length === 0 }))
       const hasFailed = e.reason === 'error' || e.reason === 'refusal'
       if (hasFailed) await enter($, 'failed')
@@ -1172,6 +1244,11 @@ export const register: Register = (on, options) => {
     forgetLive()
     compactions = 0
     isInTurn = false
+    if (e.reason === 'unload') {
+      for (const one of [shareTimer, watchTimer]) one?.cancel()
+      shareTimer = null
+      watchTimer = null
+    }
     if (e.reason !== 'unload') {
       await update($, effects, () => [])
       await update($, activity, () => IDLE)
@@ -1187,6 +1264,7 @@ export const register: Register = (on, options) => {
       await save($, previous => ({ ...previous, growth: null, endedAt: null, context: null, cacheExpiresAt: null, recacheTokens: null, coldTokens: null }))
       if (e.reason === 'clear' || e.reason === 'resume') {
         await armExpiry($, isAnimated)
+        armRise($)
         await carryOver($)
       }
     }
@@ -1269,7 +1347,7 @@ export const register: Register = (on, options) => {
       return {
         id,
         label,
-        color: usageColor(shown, id === 'context' ? topLevel(data) : 90),
+        color: usageColor(Math.round(shown), id === 'context' ? topLevel(data) : 90),
         bar: bar(shown, isRising ? from : shown),
         // as wide as the figure it is going to, so nothing shifts on the way from 9 to 10
         percent: `${String(Math.round(shown)).padStart(String(Math.round(percent)).length, '\u00a0')}%`,
@@ -1306,7 +1384,9 @@ export const register: Register = (on, options) => {
           reset: eta === null && resetAt ? `↺ ${resetAt}` : '',
         }
       })
-    const context = liveContext(data, await read($, live))
+    const shownLive = await read($, live)
+    // the total a request reported is exact; what is counted from the text coming in is not
+    const context = liveContext(data, shownLive, isMeasured && streamed === 0 && shownLive === anchor)
     if (context) {
       const count = contextCount(context, data, t)
       const base = item('context', t.context, context.percent, true)
@@ -1326,7 +1406,7 @@ export const register: Register = (on, options) => {
         const weight = hasTokens && (data.recacheTokens ?? 0) >= COLD_MIN_TOKENS ? ` · ${shortTokens(data.recacheTokens ?? 0, t)}` : ''
         return `◷ ${t.cache} ${left}${weight}`
       }
-      return isResting && hasTokens && cacheLeft <= 0 && data.coldTokens ? `❄ ${shortTokens(data.coldTokens, t)}` : ''
+      return isResting && hasTokens && cacheLeft <= 0 && data.coldTokens ? `❄ ${t.cache} ${shortTokens(data.coldTokens, t)}` : ''
     }
 
     const warningText = (one: { warning: string; warningWord: string }, hasWord: boolean) =>
@@ -1364,7 +1444,7 @@ export const register: Register = (on, options) => {
                   {part.text}
                 </Text>
               ) : (
-                <Text key={part.tone} color={part.tone === 'filled' ? one.color : 'claude'}>
+                <Text key={part.tone} color={part.tone === 'filled' ? one.color : 'claude'} dimColor={part.tone === 'tip'}>
                   {part.text}
                 </Text>
               ),
@@ -1375,7 +1455,7 @@ export const register: Register = (on, options) => {
             {one.percent}
           </Text>,
         ],
-        one.rise ? [<Text key="rise" color="warning">{one.rise}</Text>] : [],
+        one.rise ? [one.warning ? <Text key="rise" color="warning">{one.rise}</Text> : <Text key="rise" dimColor>{one.rise}</Text>] : [],
         one.warning ? [<Text key="warning" color="warning">{warningText(one, shape.tokens)}</Text>] : [],
         shape.resets && one.unused ? [<Text key="unused" color="suggestion">{one.unused}</Text>] : [],
         one.isFresh ? [<Text key="fresh" color="success">✦</Text>] : [],
@@ -1409,9 +1489,9 @@ export const register: Register = (on, options) => {
     const room = Math.min(open?.kind === 'work' ? WORK_ROWS : DETAIL_ROWS, maxRows - 1)
     const columns = e.props.bodyColumns ?? 80
     const under = (): View => {
-      if (open?.kind === 'work') return workRows(jobs, pulse, open.peers, t, now, columns, room, isAnimated ? breath(now) : '●')
+      if (open?.kind === 'work') return workRows(jobs, pulse, open.peers, t, now, columns, room, isAnimated ? breath(now) : AGENT_ICON)
       if (open?.kind === 'spend') return { rows: spendRows(open.spend, t, now, columns, room), breaks: HEADED }
-      return { rows: open?.kind === 'context' && context ? lensRows(open.lens, t, columns, room) : [], breaks: HEADED }
+      return { rows: open?.kind === 'context' && context ? lensRows(aheadLens(open.lens, context.tokens - (data.context?.tokens ?? context.tokens)), t, columns, room) : [], breaks: HEADED }
     }
     const view = under()
     const { rows } = view

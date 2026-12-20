@@ -16,7 +16,7 @@ Mod para o Claude Code que mostra o modelo, o esforço, a cota do plano e o uso 
 | `◔ ◑ ◕ ● ◉` | Nível de esforço, do baixo ao máximo. |
 | `5h` | Uso da janela de cota de 5 horas. |
 | `7d` | Uso da janela de cota semanal. |
-| `↑1` | A janela subiu 1 ponto percentual na última leitura. Aparece por um minuto; enquanto houver agentes trabalhando, soma desde que eles começaram. A cota é da conta inteira, então outras sessões abertas também contam. |
+| `↑1` | A janela subiu 1 ponto percentual na última leitura. Só fica na cor de alerta ao lado de um `⚠`. Aparece por um minuto; enquanto houver agentes trabalhando, soma desde que eles começaram. A cota é da conta inteira, então outras sessões abertas também contam. |
 | `×2` | Agentes trabalhando agora, de um workflow ou da ferramenta Agent. O ícone se move enquanto houver algum. |
 | `✗1` | Agentes que falharam desde a sua última mensagem. Some quando você envia a próxima. |
 | `◆1` | Outras sessões desta máquina paradas até você responder a uma pergunta ou a um pedido de permissão. Leva alguns segundos para aparecer. Abra as linhas de [o que está rodando](#o-que-está-rodando) para ver quais. |
@@ -25,8 +25,8 @@ Mod para o Claude Code que mostra o modelo, o esforço, a cota do plano e o uso 
 | `◌ vão sobrar ~45%` | No ritmo atual, essa parte da cota semanal ainda estará sem uso quando a janela renovar, e ela não acumula. Aparece no último dia e meio, a partir de 25%. |
 | `✦` | A janela acabou de renovar. Aparece por alguns segundos. |
 | `◷ cache 0:45` | O cache do prompt expira em 45 segundos. Aparece só no último minuto: um pedido feito depois que ele expira gasta mais cota. Com 50k tokens ou mais em jogo, mostra quantos: `0:45 · 152k`. |
-| `❄ 152k` | O cache do prompt expirou: a sua próxima mensagem grava esses tokens de novo no cache. Aparece a partir de 50k tokens, em uma sessão que ficou aberta, até você enviar uma mensagem. |
-| `Ctx` | Quanto da janela de contexto está ocupado, e a contagem de tokens. Usa a mesma janela que o `/context`, que pode ser menor que a do modelo. Durante a resposta, a contagem sobe ao vivo: é estimada pelo texto que chega e corrigida com o valor exato ao fim de cada pedido ao modelo, então inclui a última resposta. Logo depois de uma compactação, de um `/rewind` ou de um `/resume`, o `~` marca uma estimativa, até a próxima resposta trazer a medida. |
+| `❄ cache 152k` | O cache do prompt expirou: a sua próxima mensagem grava esses tokens de novo no cache. Aparece a partir de 50k tokens, em uma sessão que ficou aberta, até você enviar uma mensagem. |
+| `Ctx` | Quanto da janela de contexto está ocupado, e a contagem de tokens. Usa a mesma janela que o `/context`, que pode ser menor que a do modelo. Durante a resposta, a contagem sobe ao vivo: é estimada pelo texto que chega, e leva um `~` enquanto é estimativa, e corrigida com o valor exato ao fim de cada pedido ao modelo, então inclui a última resposta. Logo depois de uma compactação, de um `/rewind` ou de um `/resume`, o `~` também marca uma estimativa, até a próxima resposta trazer a medida. Uma barra só enche a última célula em 100%. |
 | `↓17k` | Tokens que faltam para a compactação automática, que acontece antes de a janela encher. Substitui a contagem de tokens quando resta um décimo da janela. Na cor de alerta, a última rodada acrescentou mais do que o que resta. |
 
 As cores passam para alerta em 70% e para erro em 90%; no contexto, o erro vem mais cedo quando a compactação automática aconteceria antes disso. A cota aparece depois da primeira resposta da sessão; uma conta sem cota de plano não mostra nenhuma. Uma janela que renova enquanto você está fora volta a 0% naquele momento.
@@ -52,28 +52,28 @@ São até sete linhas, ou dez para o que está rodando, e menos em um terminal b
 ```
 ✻ Opus 5.5 ×3 ✗1  ◑ Médio  5h ▰▱▱▱▱ 23% ↑3 ↺ 04:30  7d ▰▰▱▱▱ 40% ↺ Qui 21:00  Ctx ▰▰▱▱▱ 40%
 
-  3 agentes · 1 shell · 177k tokens
+  3 agentes · 1 shell
 
   ✗ Check:api         Haiku 5.5   falhou 14:32                  2m    12k
   ✻ Review:types      Opus 5.5    Bash  Run unit tests · 6m     9m    84k
   ✶ Review:tests      Haiku 5.5   pensando                      9m    52k
-  ✶ Find callers      Haiku 5.5   Read  band.ts +2              3m    41k
+  ✶ Find callers      Haiku 5.5   Read  band.ts (+2)            3m    41k
   ▪ Local dev server              shell                        22m
   ✓ Read the API      Haiku 5.5   terminou 14:33                1m    18k
 
   outras sessões
   ◆ storefront        Opus 5.5    esperando você               12m
-  ● tools             Sonnet 5.5  Edit  search.ts ×2            4m
+  ▸ tools             Sonnet 5.5  Edit  search.ts · 2 agentes   4m
 ```
 
 - A primeira linha soma o que está rodando agora.
-- `✶` um agente trabalhando: o ícone respira junto com o da faixa. Depois, o modelo, na cor da faixa, a ferramenta que ele está usando, há quanto tempo trabalha e os seus tokens. `+2` quer dizer que ele pediu mais duas ferramentas de uma vez.
+- `✶` um agente trabalhando: o ícone respira junto com o da faixa. Depois, o modelo, na cor da faixa, a ferramenta que ele está usando, há quanto tempo trabalha e os seus tokens. `(+2)` quer dizer que ele pediu mais duas ferramentas de uma vez.
 - `· 6m`: há quanto tempo ele está nesse mesmo passo, a partir de um minuto. Aos cinco, o ícone para de respirar, fica na cor de alerta como `✻` e sobe na lista, porque o agente pode estar travado ou esperando por você.
 - `▪` um shell em segundo plano ou um monitor. O Claude Code passa para segundo plano o comando que estoura o tempo limite, então pode haver um ali sem você ter pedido.
 - `✗` o que falhou desde a sua última mensagem.
 - `✓` o que terminou bem no último minuto.
 - Sem nada para mostrar, as linhas se fecham sozinhas depois de alguns segundos.
-- **Outras sessões** abertas nesta máquina, pelo nome da pasta do projeto: `●` trabalhando, com os agentes que tem (`×2`), e `◆` parada até você responder a uma pergunta ou a um pedido de permissão. As que estão em repouso não aparecem. A novidade leva alguns segundos, e uma sessão encerrada à força some depois de pouco mais de um minuto. Elas precisam deste mod na versão 0.8.0 ou mais recente.
+- **Outras sessões** abertas nesta máquina, pelo nome da pasta do projeto, com a ferramenta em uso e o arquivo em que ela está: `▸` trabalhando, com os agentes que tem, e `◆` parada até você responder a uma pergunta ou a um pedido de permissão. As que estão em repouso não aparecem. A novidade leva alguns segundos, e uma sessão encerrada à força some depois de pouco mais de um minuto. Elas precisam deste mod na versão 0.8.0 ou mais recente.
 - `+7`: quantos não couberam.
 
 Um terminal estreito deixa de mostrar primeiro o modelo. Os tokens são os do último pedido do agente mais tudo o que ele escreveu, em negrito quando um está bem acima dos outros. Servem para comparar agentes; não são a cota que cada um gastou.
@@ -104,12 +104,12 @@ O total é medido. As partes são estimativas do próprio Claude Code, ajustadas
 ```
 ✻ Opus 5.5  ◑ Médio  5h ▰▰▱▱▱ 37% ↺ 04:30  7d ▰▰▱▱▱ 42% ↺ Qui 21:00  Ctx ▰▱▱▱▱ 13% 50,6k/400k
 
-  desde Dom 11:09, nesta máquina
+  tokens por modelo desde Dom 11:09, nesta máquina
 
                5h                  7d
-  Opus 5.5     ▰▰▰▰▰▰▰▱▱▱  310k    ▰▰▰▰▰▰▱▱▱▱  4,2M
-  Fable 5.2    ▱▱▱▱▱▱▱▱▱▱     0    ▰▰▰▱▱▱▱▱▱▱    2M
-  Haiku 5.5    ▰▰▰▱▱▱▱▱▱▱  134k    ▰▱▱▱▱▱▱▱▱▱  900k
+  Opus 5.5     ━━━━━━━───  310k    ━━━━━━────  4,2M
+  Fable 5.2    ──────────     0    ━━━───────    2M
+  Haiku 5.5    ━━━───────  134k    ━─────────  900k
 ```
 
 A cota chega como um número só para a conta inteira, sem dizer qual modelo gastou. Por isso, cada sessão anota os tokens dos próprios pedidos, incluindo os dos agentes, e as linhas somam todas as sessões desta máquina, abertas ou já fechadas.
@@ -143,7 +143,7 @@ Quando uma janela de cota ou o contexto passa de 70% ou do seu nível de erro, o
 
 ## Animações
 
-Enquanto o modelo responde, a próxima célula de cada barra pisca na cor do ícone. As porcentagens e as barras sobem aos poucos, e, durante a compactação da conversa, a barra de contexto se esvazia repetidamente e depois desce para o novo nível. Nada se move enquanto o Claude Code está parado. Para desligar todas as animações, rode `/plugin configure cockpit@cockpit` e defina `animations` como false.
+Enquanto o modelo responde, a próxima célula de cada barra pisca na cor do ícone. As porcentagens e as barras sobem aos poucos, e, durante a compactação da conversa, a barra de contexto se esvazia repetidamente e depois desce para o novo nível. Nada se move enquanto o Claude Code está parado. Para desligar todas as animações, rode `/plugin configure cockpit@cockpit` e defina `animations` como false. Com um leitor de tela ligado, elas já ficam desligadas.
 
 ## O que o mod lê e o que não faz
 
@@ -153,7 +153,7 @@ Enquanto o modelo responde, a próxima célula de cada barra pisca na cor do íc
 - Percorre a conversa enquanto as linhas do contexto estão abertas, só para saber o tamanho das imagens. Não guarda nada dela.
 - Percebe quando você envia uma mensagem e quando uma entra na fila, para apagar o `✗` e saber que uma tarefa em segundo plano terminou. Não guarda nada do texto.
 - Usa três atalhos no prompt, `ctrl+x j`, `ctrl+x l` e `ctrl+x u`. Não vê as outras teclas nem o seu rascunho.
-- Guarda quatro coisas na sua máquina, no espaço que o Claude Code dá a cada plugin: se a faixa está desligada; a última leitura da cota (porcentagens e horários de renovação), para as sessões abertas compartilharem; e os tokens que cada sessão usou, por modelo e a cada dez minutos, durante uma semana; e, só enquanto uma sessão trabalha ou espera por você, uma linha para as outras sessões com o nome da pasta do projeto, o modelo, o número de agentes e a ferramenta em uso com o assunto dela (uma descrição, um nome de arquivo, uma busca).
+- Guarda quatro coisas na sua máquina, no espaço que o Claude Code dá a cada plugin: se a faixa está desligada; a última leitura da cota (porcentagens e horários de renovação), para as sessões abertas compartilharem; e os tokens que cada sessão usou, por modelo e a cada dez minutos, durante uma semana; e, só enquanto uma sessão trabalha ou espera por você, uma linha para as outras sessões com o nome da pasta do projeto, o modelo, o número de agentes e a ferramenta em uso e, quando houver, o nome do arquivo ou do site em que ela está. Descrições e buscas ficam só na sua tela. As sessões paradas há horas são somadas em um só registro, para esse espaço continuar pequeno.
 - Não acessa a rede, não executa comandos e não mexe nos seus arquivos.
 - Não aprova, bloqueia nem altera chamadas de ferramentas.
 
