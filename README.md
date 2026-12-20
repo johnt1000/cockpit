@@ -52,7 +52,7 @@ When a quota window or the context crosses 70% or 90%, Claude Code shows a short
 
 ## Animations
 
-Percentages and bars count up when they rise, and the context bar drains when the conversation is compacted. Nothing moves while Claude Code is idle. To turn off every animation, run `/plugin configure cockpit@cockpit` and set `animations` to false.
+While the model is responding, the next cell of each bar blinks in the icon's color. Percentages and bars count up when they rise, and the context bar drains when the conversation is compacted. Nothing moves while Claude Code is idle. To turn off every animation, run `/plugin configure cockpit@cockpit` and set `animations` to false.
 
 ## What it reads, and what it does not do
 

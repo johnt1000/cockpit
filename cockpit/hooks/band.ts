@@ -216,6 +216,25 @@ export function bar(percent: number, from = percent): { filled: string; gained: 
   return { filled: '▰'.repeat(kept), gained: '▰'.repeat(all - kept), empty: '▱'.repeat(CELLS - all) }
 }
 
+// While the model responds, the next empty cell of each bar blinks.
+const TIP_MS = TICK_MS * 3
+export function isTipOn(activity: Activity, now: number): boolean {
+  return activity.phase === 'working' && Math.floor(Math.max(0, now - activity.since) / TIP_MS) % 2 === 0
+}
+
+// The bar in runs of one tone. The blinking tip is told apart, so the level stays readable.
+export type Tone = 'filled' | 'gained' | 'tip' | 'empty'
+export function barParts(b: { filled: string; gained: string; empty: string }, hasTip: boolean): { text: string; tone: Tone }[] {
+  const tip = hasTip && b.empty !== '' ? 1 : 0
+  const parts: { text: string; tone: Tone }[] = [
+    { text: b.filled, tone: 'filled' },
+    { text: b.gained, tone: 'gained' },
+    { text: '▰'.repeat(tip), tone: 'tip' },
+    { text: b.empty.slice(tip), tone: 'empty' },
+  ]
+  return parts.filter(part => part.text !== '')
+}
+
 // The icon breathes while the model responds, blooms once when it is done, and rests.
 const BREATH = ['·', '✢', '✶', '✻', '✽', '✽', '✻', '✶', '✢', '·']
 export const REST_ICON = '✻'

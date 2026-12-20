@@ -9,6 +9,7 @@ import {
   TICK_MS,
   alertLevel,
   bar,
+  barParts,
   cellWidth,
   effortIcon,
   effortLabel,
@@ -21,6 +22,7 @@ import {
   isRunning,
   isSameModel,
   isSameWindow,
+  isTipOn,
   levelAt,
   levels,
   liveContext,
@@ -506,6 +508,7 @@ export const register: Register = (on, options) => {
     const running = (await read($, effects)).filter(one => isRunning(one, now))
     const t = messagesFor(data)
     const isWorking = state.phase === 'working'
+    const hasTip = isTipOn(state, now)
     const hasFailed = state.phase === 'failed' && isActive(state, now)
 
     const change = running.find(one => one.kind === 'model')
@@ -616,9 +619,17 @@ export const register: Register = (on, options) => {
               {/* the bar is one block: the outer Box's gap would put a space between the filled and empty parts */}
               {detail.bars ? (
                 <Box>
-                  <Text color={one.color}>{one.bar.filled}</Text>
-                  {one.bar.gained ? <Text color="claude">{one.bar.gained}</Text> : null}
-                  <Text dimColor>{one.bar.empty}</Text>
+                  {barParts(one.bar, hasTip).map(part =>
+                    part.tone === 'empty' ? (
+                      <Text key={part.tone} dimColor>
+                        {part.text}
+                      </Text>
+                    ) : (
+                      <Text key={part.tone} color={part.tone === 'filled' ? one.color : 'claude'}>
+                        {part.text}
+                      </Text>
+                    ),
+                  )}
                 </Box>
               ) : null}
               <Text color={one.isRising ? 'claude' : one.color} bold>
@@ -628,7 +639,7 @@ export const register: Register = (on, options) => {
               {one.warning ? <Text color="warning">{warningText(one, detail.tokens)}</Text> : null}
               {one.isFresh ? <Text color="success">✦</Text> : null}
               {!one.isFresh && detail.resets && one.reset ? <Text dimColor>{one.reset}</Text> : null}
-              {detail.tokens && one.tokens ? <Text dimColor={!isWorking}>{one.tokens}</Text> : null}
+              {detail.tokens && one.tokens ? <Text dimColor>{one.tokens}</Text> : null}
             </Box>
           ))}
           {cache ? <Text color="warning">{cache}</Text> : null}

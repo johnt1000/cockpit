@@ -52,7 +52,7 @@ Quando uma janela de cota ou o contexto passa de 70% ou de 90%, o Claude Code mo
 
 ## Animações
 
-As porcentagens e as barras sobem aos poucos, e a barra de contexto esvazia quando a conversa é compactada. Nada se move enquanto o Claude Code está parado. Para desligar todas as animações, rode `/plugin configure cockpit@cockpit` e defina `animations` como false.
+Enquanto o modelo responde, a próxima célula de cada barra pisca na cor do ícone. As porcentagens e as barras sobem aos poucos, e a barra de contexto esvazia quando a conversa é compactada. Nada se move enquanto o Claude Code está parado. Para desligar todas as animações, rode `/plugin configure cockpit@cockpit` e defina `animations` como false.
 
 ## O que o mod lê e o que não faz
 

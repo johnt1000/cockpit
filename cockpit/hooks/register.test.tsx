@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { MESSAGES, resolveLocale } from './i18n'
-import { alertLevel, bar, cellWidth, estimateTokens, icon, morphFrame, paceEta, timeLabel } from './band'
+import { alertLevel, bar, barParts, cellWidth, estimateTokens, icon, isTipOn, morphFrame, paceEta, timeLabel } from './band'
 
 const BAND = { plugin: 'cockpit', component: 'AbovePrompt', props: { hasSurvey: false } as never } as const
 const CONFIG_ROWS: never = [
@@ -49,6 +49,19 @@ test('bar has 5 cells, and tells apart the ones it has just gained', () => {
   expect(bar(35).filled).toBe('▰▰')
   expect(bar(100)).toEqual({ filled: '▰▰▰▰▰', gained: '', empty: '' })
   expect(bar(0)).toEqual({ filled: '', gained: '', empty: '▱▱▱▱▱' })
+})
+
+test('the next cell of a bar blinks while working, told apart from the level', () => {
+  const blinks = [0, 240, 360, 600, 720].map(at => isTipOn({ phase: 'working', since: 0 }, at))
+  expect(blinks).toEqual([true, true, false, false, true])
+  expect(isTipOn({ phase: 'idle', since: 0 }, 0)).toBe(false)
+  expect(barParts(bar(37), false)).toEqual([{ text: '▰▰', tone: 'filled' }, { text: '▱▱▱', tone: 'empty' }])
+  expect(barParts(bar(37), true)).toEqual([
+    { text: '▰▰', tone: 'filled' },
+    { text: '▰', tone: 'tip' },
+    { text: '▱▱', tone: 'empty' },
+  ])
+  expect(barParts(bar(100), true)).toEqual([{ text: '▰▰▰▰▰', tone: 'filled' }])
 })
 
 test('the icon breathes while working, blooms when done and rests', () => {
@@ -427,6 +440,10 @@ for (const animations of [true, false]) {
     expect((first.value as { text?: string }).text?.length).toBe(8_000)
     await clock.advance(240)
     const early = await count()
+    // 25% is one cell; the blinking tip is the second one
+    expect((await ui.find({ type: 'Text', text: /^▱+$/ }))?.text).toBe(animations ? '▱▱▱' : '▱▱▱▱')
+    // same color while working: undimmed, it would take the terminal's own text color
+    expect((await ui.find({ type: 'Text', text: /\/400k$/ }))?.props.dimColor).toBe(true)
     await clock.advance(6_000)
     // 8,000 characters are about 2,000 tokens
     expect(early === '100.0k/400k').toBe(!animations)
