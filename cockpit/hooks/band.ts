@@ -1,4 +1,4 @@
-import type { Activity, ContextUsage, Crew, Effect, Reading, UsageWindow } from '../types'
+import type { Activity, ContextUsage, Crew, Effect, Reading, SharedQuota, UsageWindow } from '../types'
 import type { Messages } from './i18n'
 
 // Pure logic of the band: names, figures and animation frames. Nothing here touches the session.
@@ -171,6 +171,45 @@ export function toWindows(
       return delta > 0 ? { ...base, rise: delta, roseAt: now } : { ...base, rise: old.rise, roseAt: old.roseAt }
     })
     .sort((a, b) => sortKey(a).localeCompare(sortKey(b)))
+}
+
+// ---------- quota shared between sessions ----------
+
+// The quota belongs to the account, and a mod is not told which one a session uses. Two sessions on one account
+// see the same reset: the weekly one tells accounts apart best, the 5-hour one stands in for it.
+const SAME_RESET_MS = 5 * 60_000
+export function isSameAccount(a: SharedQuota['windows'], b: SharedQuota['windows']): boolean {
+  for (const kind of ['seven_day', 'five_hour']) {
+    const [x, y] = [a, b].map(list => resetTime(list.find(w => w.kind === kind) ?? {}))
+    if (x !== undefined && y !== undefined && !Number.isNaN(x) && !Number.isNaN(y)) return Math.abs(x - y) < SAME_RESET_MS
+  }
+  return false
+}
+
+export function toShared(windows: readonly UsageWindow[], at: number): SharedQuota {
+  return { at, windows: windows.map(({ kind, percentUsed, resetsAt }) => ({ kind, percentUsed, resetsAt })) }
+}
+
+export function isSameQuota(a: SharedQuota | null, b: SharedQuota): boolean {
+  return a !== null && JSON.stringify(a.windows) === JSON.stringify(b.windows)
+}
+
+// What the store holds was written by some version of this mod, not necessarily this one.
+export function readShared(value: unknown): SharedQuota | null {
+  const one = value as Partial<SharedQuota> | null | undefined
+  if (typeof one !== 'object' || one === null || typeof one.at !== 'number' || !Array.isArray(one.windows)) return null
+  return one.windows.every(w => typeof w?.kind === 'string' && typeof w.percentUsed === 'number') ? (one as SharedQuota) : null
+}
+
+// ---------- prompt cache ----------
+
+export const COLD_MIN_TOKENS = 50_000
+type PromptCache = { isWarm: boolean; expiresAt?: number; recacheTokens?: number }
+
+// What the next request caches again. With no expiry at all, the account never caches: that is not a cold cache.
+export function coldCache(cache: PromptCache | undefined, wasWarm: boolean): number | null {
+  if (!cache || cache.isWarm || (cache.expiresAt === undefined && !wasWarm)) return null
+  return (cache.recacheTokens ?? 0) >= COLD_MIN_TOKENS ? (cache.recacheTokens ?? null) : null
 }
 
 // ---------- agents ----------

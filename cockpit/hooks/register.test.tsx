@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { MESSAGES, resolveLocale } from './i18n'
-import { alertLevel, bar, barParts, cellWidth, contextCount, crewRise, estimateTokens, icon, isTipOn, loadedContext, morphFrame, paceEta, runsOutLabel, timeLabel, topLevel } from './band'
+import { alertLevel, bar, barParts, cellWidth, coldCache, contextCount, crewRise, estimateTokens, icon, isSameAccount, isTipOn, loadedContext, morphFrame, paceEta, readShared, runsOutLabel, timeLabel, topLevel } from './band'
 import { lensCells, lensOf, lensRow, spanWidth, toolName } from './lens'
 
 const BAND = { plugin: 'cockpit', component: 'AbovePrompt', props: { hasSurvey: false } as never } as const
@@ -1025,4 +1025,122 @@ test('the lens fits any width, in every language', () => {
       expect(cells.reduce((n, one) => n + one, 0)).toBe(length)
       expect(cells.every((one, i) => one >= ([3, 0, 1, tools][i] ? 1 : 0))).toBe(true)
     }
+})
+
+// ---------- /cockpit on and off ----------
+
+// The store of the mod, shared with any other session.
+function storing(on: any, held: Record<string, unknown> = {}): Record<string, unknown> {
+  on('store.get', (_: unknown, e: { key: string }) => ({ value: held[e.key] }))
+  on('store.set', (_: unknown, e: { key: string; value: unknown }) => {
+    held[e.key] = e.value
+    return { value: undefined }
+  })
+  on('command.register', () => ({ value: undefined }))
+  return held
+}
+
+const ROOM = { tokens: 100_000, window: 400_000, percent: 25 }
+
+test('/cockpit turns the band off and on, silently, and the choice is kept', async ($, on) => {
+  const held = storing(on)
+  const { text, toasts, clock } = await open($, on, { context: ROOM, rateLimits: [{ kind: 'five_hour', percentUsed: 50 }] })
+  const run = async (args: string) => (await $.command.run({ command: 'cockpit', args } as never)).text
+  expect(await text(/^5h$/)).toBe('5h')
+
+  expect(await run('off')).toBe('Band off. To bring it back: /cockpit on')
+  expect(held.isOff).toBe(true)
+  expect(await text(/^5h$/)).toBe(undefined)
+  await $.session.measure({ changed: ['rateLimits'], context: ROOM, rateLimits: [{ kind: 'five_hour', percentUsed: 75 }] } as never)
+  expect(toasts).toEqual([])
+
+  expect(await run('')).toBe('Band on.')
+  expect(held.isOff).toBe(false)
+  await clock.advance(2_000)
+  expect(await text(/^75%$/)).toBe('75%')
+  expect(await run('maybe')).toBe('Usage: /cockpit [on|off]')
+  expect(await text(/^5h$/)).toBe('5h')
+})
+
+test('a band turned off in another session leaves this one too, and comes back with it', async ($, on) => {
+  const held = storing(on, { isOff: true })
+  const { text, clock } = await open($, on, { context: ROOM })
+  expect(await text(/^Ctx$/)).toBe(undefined)
+  held.isOff = false
+  await clock.advance(31_000)
+  expect(await text(/^Ctx$/)).toBe('Ctx')
+  held.isOff = true
+  await clock.advance(31_000)
+  expect(await text(/^Ctx$/)).toBe(undefined)
+})
+
+// ---------- the quota other sessions read ----------
+
+test('an idle session follows the quota another one read, with no second notice', async ($, on) => {
+  const held = storing(on)
+  const week = { kind: 'seven_day', percentUsed: 40, resetsAt: at(90 * HOUR) }
+  const five = (percentUsed: number, reset = 3 * HOUR) => ({ kind: 'five_hour', percentUsed, resetsAt: at(reset) })
+  const { text, clock, toasts } = await open($, on, { context: ROOM, rateLimits: [five(50), week] })
+  // its own reading goes to the others
+  await $.session.measure({ changed: ['rateLimits'], context: ROOM, rateLimits: [five(51), week] } as never)
+  expect(held.quota).toEqual({ at: NOW, windows: [five(51), week] })
+
+  await clock.advance(5_000)
+  held.quota = { at: NOW + 5_000, windows: [five(72), week] }
+  await clock.advance(27_000)
+  expect(await text(/^72%$/)).toBe('72%')
+  expect(await text(/↑/)).toBe('↑21')
+  expect(toasts).toEqual([])
+
+  // an older reading, then one of another account, whose week resets at another time
+  held.quota = { at: NOW + 1_000, windows: [five(20), week] }
+  await clock.advance(31_000)
+  expect(await text(/^72%$/)).toBe('72%')
+  held.quota = { at: NOW + 60_000, windows: [five(5), { ...week, resetsAt: at(50 * HOUR) }] }
+  await clock.advance(31_000)
+  expect(await text(/^72%$/)).toBe('72%')
+
+  // the 5-hour window reset meanwhile: the week still tells it is the same account
+  held.quota = { at: NOW + 95_000, windows: [five(3, 8 * HOUR), week] }
+  await clock.advance(31_000)
+  await clock.advance(2_000)
+  expect(await text(/^3%$/)).toBe('3%')
+})
+
+test('a shared reading is taken only when it is whole and of the same account', () => {
+  const w = (kind: string, ms?: number) => ({ kind, percentUsed: 1, resetsAt: ms === undefined ? undefined : at(ms) })
+  expect(isSameAccount([w('five_hour', HOUR)], [w('five_hour', HOUR + 1_000)])).toBe(true)
+  expect(isSameAccount([w('five_hour', HOUR), w('seven_day', 9 * HOUR)], [w('five_hour', HOUR), w('seven_day', 30 * HOUR)])).toBe(false)
+  expect(isSameAccount([w('five_hour')], [w('five_hour', HOUR)])).toBe(false)
+  expect(isSameAccount([], [w('five_hour', HOUR)])).toBe(false)
+  for (const bad of [undefined, null, 'x', {}, { at: 1 }, { at: 1, windows: [null] }, { at: 1, windows: [{ kind: 'five_hour' }] }]) expect(readShared(bad)).toBe(null)
+})
+
+// ---------- the weight of a cold cache ----------
+
+test('an expired cache says what the next message caches again, until it is sent', async ($, on) => {
+  storing(on)
+  const expiresAt = NOW + 120_000
+  const warm = { isWarm: true, expiresAt, ttl: '5m', recacheTokens: 152_000 }
+  const { text, clock, session } = await open($, on, { context: ROOM, promptCache: warm } as never)
+  await clock.advance(75_000)
+  expect(await text(/◷/)).toBe('◷ cache 0:45 · 152k')
+  ;(session as { promptCache?: object }).promptCache = { ...warm, isWarm: false }
+  await clock.advance(46_000)
+  expect(await text(/◷/)).toBe(undefined)
+  expect(await text(/❄/)).toBe('❄ 152k')
+  await clock.advance(HOUR)
+  expect(await text(/❄/)).toBe('❄ 152k')
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  expect(await text(/❄/)).toBe(undefined)
+})
+
+test('a small cache, or an account that never caches, shows no weight', () => {
+  expect(coldCache({ isWarm: false, expiresAt: 1, recacheTokens: 50_000 }, false)).toBe(50_000)
+  expect(coldCache({ isWarm: false, expiresAt: 1, recacheTokens: 49_999 }, false)).toBe(null)
+  expect(coldCache({ isWarm: false, expiresAt: 1 }, true)).toBe(null)
+  expect(coldCache({ isWarm: false, recacheTokens: 90_000 }, false)).toBe(null)
+  expect(coldCache({ isWarm: false, recacheTokens: 90_000 }, true)).toBe(90_000)
+  expect(coldCache({ isWarm: true, expiresAt: 1, recacheTokens: 90_000 }, true)).toBe(null)
+  expect(coldCache(undefined, true)).toBe(null)
 })

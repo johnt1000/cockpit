@@ -1,16 +1,18 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Activity, ContextUsage, Effect, Reading, UsageWindow } from '../types'
+import type { Activity, ContextUsage, Effect, Reading, SharedQuota, UsageWindow } from '../types'
 import {
   CACHE_COUNTDOWN_MS,
   CELLS,
+  COLD_MIN_TOKENS,
   RISE_VISIBLE_MS,
   TICK_MS,
   alertLevel,
   bar,
   barParts,
   cellWidth,
+  coldCache,
   compactedContext,
   contextCount,
   crewRise,
@@ -25,7 +27,9 @@ import {
   isExpired,
   isPlanRule,
   isRunning,
+  isSameAccount,
   isSameModel,
+  isSameQuota,
   isSameWindow,
   isTipOn,
   levelAt,
@@ -39,12 +43,14 @@ import {
   paceEta,
   paceStaleAt,
   pickDetail,
+  readShared,
   runsOutLabel,
   shortTokens,
   shownActivity,
   squeezedBar,
   timeLabel,
   toContextUsage,
+  toShared,
   toWindows,
   topLevel,
   windowName,
@@ -64,6 +70,7 @@ const effects = atom({ plugin: 'cockpit', key: 'effects' } as const, [])
 const crew = atom({ plugin: 'cockpit', key: 'crew' } as const, null)
 const lens = atom({ plugin: 'cockpit', key: 'lens' } as const, null)
 const live = atom({ plugin: 'cockpit', key: 'live' } as const, null)
+const isOff = atom({ plugin: 'cockpit', key: 'isOff' } as const, false)
 const tick = atom({ plugin: 'cockpit', key: 'tick' } as const, 0)
 
 type Timer = { cancel: () => void }
@@ -144,6 +151,8 @@ async function advance($: EngineInterface): Promise<void> {
   if (isAdvancing) return
   isAdvancing = true
   try {
+    // nothing is drawn: turning the band on starts the clock again
+    if (await read($, isOff)) return sleep()
     const seen = wakes
     const now = await $.clock.now()
     const isClimbing = await climb($, now)
@@ -390,10 +399,61 @@ async function dropContext($: EngineInterface, before: ContextUsage | null, afte
   forgetLive()
   anchor = after?.tokens ?? null
   await update($, live, () => null)
-  await save($, previous => ({ ...previous, growth: null, endedAt: null, context: after }))
+  await save($, previous => ({ ...previous, growth: null, endedAt: null, context: after, recacheTokens: null, coldTokens: null }))
   if (!shown || !isAnimated) return
   const to = after ? withLimit(after, data?.contextLimit).percent : 0
   await play($, { kind: 'level', id: 'context', startedAt: await $.clock.now(), from: shown.percent, to })
+}
+
+// ---------- what sessions share ----------
+// Two values in the mod's own store on this machine: the last quota reading, and whether the band is off.
+
+const SHARE_MS = 30_000
+let shareTimer: Timer | null = null
+
+async function storedQuota($: EngineInterface): Promise<SharedQuota | null> {
+  return readShared(await $.store.get('quota'))
+}
+
+// This session has a fresh reading: leave it for the others.
+async function shareQuota($: EngineInterface, now: number): Promise<void> {
+  try {
+    const mine = toShared((await read($, reading))?.windows ?? [], now)
+    if (mine.windows.length > 0 && !isSameQuota(await storedQuota($), mine)) await $.store.set('quota', mine)
+  } catch {
+    // the others keep what they have
+  }
+}
+
+// Another session may have read the quota since. The one that read it gave the notice; here it is only recorded.
+async function adoptQuota($: EngineInterface, isAnimated: boolean): Promise<void> {
+  const shared = await storedQuota($)
+  const before = await read($, reading)
+  if (!shared || !before || shared.at <= (before.readAt ?? 0) || !isSameAccount(before.windows, shared.windows)) return
+  const now = await $.clock.now()
+  await save($, previous => ({ ...previous, windows: toWindows(shared.windows, previous.windows, now), readAt: shared.at }))
+  const after = await read($, reading)
+  if (!after) return
+  if (after.windows.some(w => w.roseAt === now)) armRise($)
+  if (isAnimated) await playLevels($, before, after, now)
+  await syncAlerts($, before, after, now, { hasAlerts: false, isAnimated })
+  await armExpiry($, isAnimated)
+}
+
+async function applyOff($: EngineInterface, next: boolean): Promise<void> {
+  if ((await read($, isOff)) === next) return
+  await closeLens($)
+  await update($, isOff, () => next)
+  if (!next) wake($)
+}
+
+async function followOthers($: EngineInterface, isAnimated: boolean): Promise<void> {
+  try {
+    await applyOff($, (await $.store.get('isOff')) === true)
+    await adoptQuota($, isAnimated)
+  } catch {
+    // no store to read: this session goes by itself
+  }
 }
 
 // ---------- long waits ----------
@@ -401,6 +461,8 @@ async function dropContext($: EngineInterface, before: ContextUsage | null, afte
 
 let expiryTimer: Timer | null = null
 let cacheTimer: Timer | null = null
+// a request of the main conversation is warming the cache up
+let isInTurn = false
 let riseTimer: Timer | null = null
 let paceTimer: Timer | null = null
 
@@ -452,15 +514,20 @@ async function armExpiry($: EngineInterface, isAnimated: boolean): Promise<void>
 // Follows the prompt cache: asleep until its last minute, then a redraw a second for the countdown.
 async function armCache($: EngineInterface): Promise<void> {
   let expiresAt: number | null = null
+  let recacheTokens: number | null = null
+  let coldTokens: number | null = null
   try {
     const cache = (await $.session.usage()).promptCache
+    const past = await read($, reading)
     expiresAt = cache?.isWarm ? (cache.expiresAt ?? null) : null
+    recacheTokens = cache?.recacheTokens ?? null
+    coldTokens = isInTurn ? null : coldCache(cache, Boolean(past?.cacheExpiresAt || past?.coldTokens))
   } catch {
     expiresAt = null
   }
   const now = await $.clock.now()
   const until = expiresAt !== null && expiresAt > now ? expiresAt : null
-  await save($, previous => ({ ...previous, cacheExpiresAt: until }))
+  await save($, previous => ({ ...previous, cacheExpiresAt: until, recacheTokens, coldTokens }))
   cacheTimer?.cancel()
   cacheTimer = null
   if (until === null) return
@@ -508,6 +575,12 @@ export const register: Register = (on, options) => {
     const model = await fromConfig($, ['model'])
     const effort = await fromConfig($, ['effortLevel', 'effort'])
     const locale = await detectLocale($, options.language)
+    try {
+      await update($, isOff, () => false)
+      if ((await $.store.get('isOff')) === true) await update($, isOff, () => true)
+    } catch {
+      // never turned off
+    }
     const now = await $.clock.now()
     let windows: UsageWindow[] = []
     let context: ContextUsage | null = null
@@ -534,7 +607,35 @@ export const register: Register = (on, options) => {
     await armExpiry($, false)
     await armCache($)
     await resumeCrew($, isAnimated)
+    await followOthers($, isAnimated)
+    try {
+      if (e.isInteractive) {
+        shareTimer?.cancel()
+        shareTimer = $.clock.every(SHARE_MS, () => {
+          void followOthers($, isAnimated)
+        })
+      }
+      const { description } = MESSAGES[locale].command
+      await $.command.register({ name: 'cockpit', description, argumentHint: '[on|off]', immediate: true })
+    } catch {
+      // the band does without
+    }
     return r
+  })
+
+  // The choice is kept for the next sessions, and the open ones follow it.
+  on('command.run', { command: 'cockpit' }, async ($, e) => {
+    const t = MESSAGES[((await read($, reading))?.locale ?? 'en') as Locale] ?? MESSAGES.en
+    const word = e.args.trim().toLowerCase()
+    if (word !== '' && word !== 'on' && word !== 'off') return { text: t.command.usage, isTextDisplayOnly: true }
+    const next = word === '' ? !(await read($, isOff)) : word === 'off'
+    await applyOff($, next)
+    try {
+      await $.store.set('isOff', next)
+    } catch {
+      // it holds for this session
+    }
+    return { text: next ? t.command.off : t.command.on, isTextDisplayOnly: true }
   })
 
   // An agent starts, from the Agent tool or a workflow. Its id comes with the answer.
@@ -554,7 +655,9 @@ export const register: Register = (on, options) => {
   on('turn.start', async ($, e, next) => {
     if (!e.agentId) {
       await closeLens($)
+      isInTurn = true
       isMeasured = false
+      if ((await read($, reading))?.coldTokens) await save($, previous => ({ ...previous, coldTokens: null }))
       if (anchor === null) {
         const tokens = Math.max((await read($, live)) ?? 0, (await read($, reading))?.context?.tokens ?? 0)
         if (tokens > 0) anchor = tokens
@@ -604,6 +707,7 @@ export const register: Register = (on, options) => {
     await save($, previous => ({
       ...previous,
       windows: e.rateLimits.length ? toWindows(e.rateLimits, previous.windows, now) : previous.windows,
+      readAt: e.rateLimits.length ? now : previous.readAt,
       context: context ?? (compactions > 0 || previous.context?.isEstimate ? previous.context : null),
     }))
     // a figure is back: stop the fall to the estimate
@@ -612,10 +716,11 @@ export const register: Register = (on, options) => {
     if (after) {
       if (after.windows.some(w => w.roseAt === now)) armRise($)
       if (isAnimated) await playLevels($, before, after, now)
-      await syncAlerts($, before, after, now, { hasAlerts, isAnimated })
+      await syncAlerts($, before, after, now, { hasAlerts: hasAlerts && !(await read($, isOff)), isAnimated })
       await armExpiry($, isAnimated)
     }
     if (e.changed?.includes('promptCache')) await armCache($)
+    if (e.rateLimits.length) await shareQuota($, now)
     return r
   })
 
@@ -649,6 +754,7 @@ export const register: Register = (on, options) => {
       const { agentId } = e
       await update($, crew, one => withoutAgent(one, agentId))
     } else {
+      isInTurn = false
       await settleLive($, isAnimated)
       await saveGrowth($)
       if (e.reason === 'answer') await save($, previous => ({ ...previous, hasNoQuota: previous.windows.length === 0 }))
@@ -689,12 +795,13 @@ export const register: Register = (on, options) => {
     await closeLens($)
     forgetLive()
     compactions = 0
+    isInTurn = false
     if (e.reason !== 'unload') {
       await update($, effects, () => [])
       await update($, activity, () => IDLE)
       await update($, live, () => null)
       await update($, crew, () => null)
-      await save($, previous => ({ ...previous, growth: null, endedAt: null, context: null, cacheExpiresAt: null }))
+      await save($, previous => ({ ...previous, growth: null, endedAt: null, context: null, cacheExpiresAt: null, recacheTokens: null, coldTokens: null }))
       if (e.reason === 'clear' || e.reason === 'resume') await armExpiry($, isAnimated)
     }
     return next(e)
@@ -716,14 +823,15 @@ export const register: Register = (on, options) => {
   })
 
   // Turns the band over, with a draft in the box or not. The key does not wait for the measurement.
-  on('ui.key', { component: 'Prompt', key: 'ctrl+x l' }, $ => {
+  on('ui.key', { component: 'Prompt', key: 'ctrl+x l' }, async ($, e, next) => {
+    if (await read($, isOff)) return next(e)
     void toggleLens($)
     return {}
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const data = await read($, reading)
-    if (e.props.hasSurvey || data === null) return next(e)
+    if (e.props.hasSurvey || data === null || (await read($, isOff))) return next(e)
 
     const { Box, Button, Text } = $.ui.resolve(e)
     // elsewhere a Button is drawn as a native one
@@ -842,10 +950,16 @@ export const register: Register = (on, options) => {
 
     const isPending = data.windows.length === 0 && !data.hasNoQuota
     const cacheLeft = data.cacheExpiresAt ? data.cacheExpiresAt - now : 0
-    const cache =
-      !isWorking && !isCompacting && cacheLeft > 0 && cacheLeft <= CACHE_COUNTDOWN_MS
-        ? `◷ ${t.cache} ${Math.floor(cacheLeft / 60_000)}:${String(Math.floor((cacheLeft % 60_000) / 1_000)).padStart(2, '0')}`
-        : ''
+    const isResting = !isWorking && !isCompacting
+    const isCounting = isResting && cacheLeft > 0 && cacheLeft <= CACHE_COUNTDOWN_MS
+    const cacheText = (hasTokens: boolean) => {
+      if (isCounting) {
+        const left = `${Math.floor(cacheLeft / 60_000)}:${String(Math.floor((cacheLeft % 60_000) / 1_000)).padStart(2, '0')}`
+        const weight = hasTokens && (data.recacheTokens ?? 0) >= COLD_MIN_TOKENS ? ` · ${shortTokens(data.recacheTokens ?? 0, t)}` : ''
+        return `◷ ${t.cache} ${left}${weight}`
+      }
+      return isResting && hasTokens && cacheLeft <= 0 && data.coldTokens ? `❄ ${shortTokens(data.coldTokens, t)}` : ''
+    }
 
     const warningText = (one: { warning: string; warningWord: string }, hasWord: boolean) =>
       one.warning ? `⚠ ${hasWord ? `${one.warningWord} ` : ''}${one.warning}` : ''
@@ -854,6 +968,7 @@ export const register: Register = (on, options) => {
     const detail = pickDetail(e.props.bodyColumns, d => {
       const head = 2 + cellWidth(nameParts.map(p => p.text).join('')) + (agentCount ? 1 + cellWidth(agentCount) : 0) + (effort ? 4 + cellWidth(effort) : 0)
       const pending = isPending ? 2 + cellWidth(t.quotaPending) : 0
+      const cache = cacheText(d.tokens)
       const tail = cache ? 2 + cellWidth(cache) : 0
       return items.reduce((n, one) => {
         const time = one.isFresh ? '✦' : d.resets ? one.reset : ''
@@ -861,6 +976,8 @@ export const register: Register = (on, options) => {
         return n + 1 + (d.bars ? CELLS + 1 : 0) + parts.reduce((m, part) => m + (part ? cellWidth(part) + 1 : 0), 0)
       }, head + pending + tail)
     })
+
+    const cache = cacheText(detail.tokens)
 
     // An item as runs of text with a space between them. A Button lays out only text inline, so the bar stays a run of its own.
     const pieces = (one: (typeof items)[number]) =>
@@ -934,7 +1051,7 @@ export const register: Register = (on, options) => {
               </Box>
             ),
           )}
-          {cache ? <Text color="warning">{cache}</Text> : null}
+          {cache ? isCounting ? <Text color="warning">{cache}</Text> : <Text dimColor>{cache}</Text> : null}
         </Box>
       </Box>
     )

@@ -11,6 +11,9 @@ export type UsageWindow = {
 // Right after a compaction, a rewind or a resume it is an estimate, until the next response measures it.
 export type ContextUsage = { tokens: number; window: number; percent: number; isEstimate?: boolean }
 
+// the last quota reading of any open session, kept in $.store
+export type SharedQuota = { at: number; windows: { kind: string; percentUsed: number; resetsAt?: string }[] }
+
 export type Reading = {
   windows: UsageWindow[]
   model: string | null
@@ -28,6 +31,11 @@ export type Reading = {
   alerted?: Record<string, number>
   // when the prompt cache expires, in $.clock.now()'s milliseconds
   cacheExpiresAt?: number | null
+  // what a request would cache again once it expires, and the same figure after it did
+  recacheTokens?: number | null
+  coldTokens?: number | null
+  // when the quota on show was read, by this session or by another one
+  readAt?: number
   // a response came with no quota window: this account has none to show
   hasNoQuota?: boolean
 }
@@ -75,6 +83,8 @@ declare module 'claude-code' {
       effects: Effect[]
       crew: Crew | null
       lens: Lens | null
+      // turned off with /cockpit
+      isOff: boolean
       // context tokens on screen while they climb ahead of the last measurement
       live: number | null
       // bumped to redraw the band
