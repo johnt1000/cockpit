@@ -8,6 +8,17 @@ Mod para o Claude Code que mostra o modelo, o esforço, a cota do plano e o uso 
 ✻ Opus 5.5 ×2  ◑ Médio  5h ▰▱▱▱▱ 10% ↺ 23:30  7d ▰▰▱▱▱ 35% ↺ Qui 21:00  Ctx ▰▰▱▱▱ 40%
 ```
 
+## Instalação
+
+Requer o Claude Code 2.1.333 ou mais recente.
+
+```
+/plugin marketplace add johnt1000/cockpit
+/plugin install cockpit@cockpit
+```
+
+Depois rode `/cockpit demo` para ver, em cerca de um minuto, tudo o que a faixa pode dizer. Para atualizar mais tarde, atualize o plugin em `/plugin` e rode `/reload-plugins` em cada janela aberta. O que mudou em cada versão está no [changelog](CHANGELOG.md), em inglês.
+
 ## Como ler a faixa
 
 | Item | Significado |
@@ -118,14 +129,15 @@ A cota chega como um número só para a conta inteira, sem dizer qual modelo gas
 - São tokens, não uma fatia da cota: cada modelo pesa diferente nela, e o Claude Code não informa quanto.
 - Ficam de fora outras máquinas, os aplicativos do Claude, sessões sem este mod e tudo o que veio antes de ele ser instalado ou atualizado para a 0.7.0. A primeira linha diz desde quando ele conta.
 
-## Instalação
+## Configurações
 
-Requer o Claude Code 2.1.333 ou mais recente.
-
-```
-/plugin marketplace add johnt1000/cockpit
-/plugin install cockpit@cockpit
-```
+| O quê | Como | Padrão |
+| --- | --- | --- |
+| Idioma da faixa | `/plugin configure cockpit@cockpit`, `language` | `auto` |
+| Animações | `/plugin configure cockpit@cockpit`, `animations` | ligadas |
+| Avisos em 70% e no nível de erro | `/plugin configure cockpit@cockpit`, `alerts` | ligados |
+| A própria faixa | `/cockpit off`, `/cockpit on` | ligada |
+| Um passeio pela faixa | `/cockpit demo` | |
 
 ## Idioma
 
@@ -154,12 +166,37 @@ Enquanto o modelo responde, a próxima célula de cada barra pisca na cor do íc
 - Acompanha o trabalho em segundo plano: o nome e os tokens de cada agente, as ferramentas que ele pede e do que tratam (uma descrição, um nome de arquivo, uma busca), e os shells e monitores em segundo plano. Nunca mostra um comando nem um prompt, exceto a primeira palavra de um shell sem descrição.
 - Percorre a conversa enquanto as linhas do contexto estão abertas, só para saber o tamanho das imagens. Não guarda nada dela.
 - Percebe quando você envia uma mensagem e quando uma entra na fila, para apagar o `✗` e saber que uma tarefa em segundo plano terminou. Não guarda nada do texto.
-- Usa três atalhos no prompt, `ctrl+x j`, `ctrl+x l` e `ctrl+x u`. Não vê as outras teclas nem o seu rascunho.
+- Usa três atalhos no prompt, `ctrl+x j`, `ctrl+x l` e `ctrl+x u`, e o `Esc` só enquanto o demo roda. Não vê as outras teclas nem o seu rascunho.
 - Guarda quatro coisas na sua máquina, no espaço que o Claude Code dá a cada plugin: se a faixa está desligada; a última leitura da cota (porcentagens e horários de renovação), para as sessões abertas compartilharem; e os tokens que cada sessão usou, por modelo e a cada dez minutos, durante uma semana; e, só enquanto uma sessão trabalha ou espera por você, uma linha para as outras sessões com o nome da pasta do projeto, o modelo, o número de agentes e a ferramenta em uso e, quando houver, o nome do arquivo ou do site em que ela está. Descrições e buscas ficam só na sua tela. As sessões paradas há horas são somadas em um só registro, para esse espaço continuar pequeno.
 - Não acessa a rede, não executa comandos e não mexe nos seus arquivos.
 - Não aprova, bloqueia nem altera chamadas de ferramentas.
 
 Na instalação, o Claude Code pode avisar que um hook "may approve or rewrite every tool call". O aviso aparece para módulos que o instalador não analisa. Para listar o que este mod usa, rode `claude plugin validate ./cockpit`.
+
+## Compatibilidade
+
+| Claude Code | O que funciona |
+| --- | --- |
+| 2.1.333 ou mais recente | A faixa, e as linhas de detalhe por clique |
+| 2.1.337 ou mais recente | Também os atalhos |
+
+Cada mudança é testada na 2.1.333 e na 2.1.353. No terminal a faixa abre as linhas de detalhe; no aplicativo de desktop, no VS Code e no celular ela mostra só a faixa.
+
+## Solução de problemas
+
+| O que você vê | O que fazer |
+| --- | --- |
+| Nenhuma faixa | Confira a versão com `claude --version`: precisa ser a 2.1.333 ou mais recente. Rode `/cockpit on`, caso ela tenha sido desligada em outra sessão, e depois `/reload-plugins`. |
+| A faixa sem `5h` nem `7d` | A cota chega com a primeira resposta da sessão. Uma conta sem cota de plano, como a cobrada pela API, não tem o que mostrar. |
+| Ainda sem `Ctx` | Também chega com a primeira resposta. |
+| O clique não abre nada | O clique funciona no modo de tela cheia do Claude Code. No modo clássico, que o tmux usa por padrão, use os atalhos. |
+| O atalho não faz nada | Os atalhos precisam da 2.1.337 ou mais recente, e dão a vez ao que você tiver configurado nas mesmas teclas. |
+| Atualizou e nada mudou | Rode `/reload-plugins` em cada janela aberta: cada sessão carrega o mod por conta própria. |
+| Os tokens por modelo parecem baixos | Eles são contados só nesta máquina, por sessões com este mod, desde o momento que a primeira linha informa. |
+| Movimento demais | Defina `animations` como false em `/plugin configure cockpit@cockpit`. |
+| Não sabe o que um símbolo significa | Rode `/cockpit demo`: cada cena diz o que mostra. |
+
+Se nada disso resolver, [abra uma issue](https://github.com/johnt1000/cockpit/issues/new/choose) com a saída de `claude --version` e o que a faixa mostra.
 
 ## Desenvolvimento
 
@@ -168,7 +205,7 @@ claude plugin validate ./cockpit
 claude plugin test ./cockpit
 ```
 
-As traduções ficam em `cockpit/hooks/i18n.ts`. Correções e novos idiomas são bem-vindos.
+As traduções ficam em `cockpit/hooks/i18n.ts`. Correções e novos idiomas são bem-vindos. Veja o [CONTRIBUTING](CONTRIBUTING.md), em inglês.
 
 ## Licença
 

@@ -1,0 +1,88 @@
+# Changelog
+
+What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
+
+## 0.13.1 (2026-12-20)
+
+- The made-up agents of the demo are named in the language of the band.
+- The README starts with the install, and gains the settings, the compatibility and a troubleshooting table.
+
+## 0.13.0 (2026-12-20)
+
+- `/cockpit demo` says under the band what each scene shows, in the eight languages.
+- Three scenes open the rows: what is at work, what fills the context, and what each model used.
+
+## 0.12.0 (2026-12-20)
+
+- `/cockpit demo` plays about a minute of made-up figures on the band. The session's own figures are kept and come back as they are, and nothing of the demo is saved or told to other sessions.
+
+## 0.11.0 (2026-12-20)
+
+- The context rows add what came in since they were measured, so they agree with the count on the band, and follow the end of each turn.
+- An agent's tokens climb while it writes.
+- A bar fills its last cell only at 100%, and the blinking cell is dimmer than a filled one.
+- The live context count carries a `~` while it is an estimate.
+- Other sessions are told the tool in use and the name of the file or site only: descriptions and searches stay on your own screen.
+- A session that could not be gathered into the shared entry keeps its own, and an older quota reading never replaces a newer one.
+- `/cockpit` alone reads the stored switch before it turns it.
+- The tokens by model are drawn with lighter bars, and the first row says what they are.
+
+## 0.10.0 (2026-12-20)
+
+- `◌` warns, in the last day and a half of the week, of the quota that will go unused.
+- The icon of an agent at work breathes in its row, rows start with a capital, and the model stands in the color of the band.
+
+## 0.9.0 (2026-12-20)
+
+- `◆1` tells on the band that another session waits for you.
+- The model name opens the rows of what is at work, with anything at work or not.
+
+## 0.8.0 (2026-12-20)
+
+- The rows of what is at work are laid out in columns, keep what finished for a minute with `✓`, and list the other sessions of the machine.
+
+## 0.7.0 (2026-12-20)
+
+- The quota opens the tokens each model used, over every session of the machine.
+- The context is weighed against the same window as `/context`.
+
+## 0.6.0 (2026-12-20)
+
+- A click, or `ctrl+x` then `j` or `l`, opens rows under the band: what is at work and what fills the context.
+
+## 0.5.1 (2026-12-20)
+
+- `/cockpit off` and `/cockpit on`, kept for the next sessions and followed by the open ones.
+- Open sessions share the last quota reading.
+- `❄` says what a cold prompt cache makes the next message send again.
+
+## 0.5.0 (2026-12-20)
+
+- What fills the context, and the room left before automatic compaction (`↓`).
+
+## 0.4.3 (2026-12-20)
+
+- `×2` on the band while agents work, and `✗1` when one failed.
+
+## 0.4.2 (2026-12-20)
+
+- Stale readings and pace warnings are corrected when a window resets while you are away.
+
+## 0.4.1 (2026-12-20)
+
+- The next cell of each bar blinks while the model responds.
+- The compaction is animated, and the context item stays after it.
+
+## 0.4.0 (2026-12-19)
+
+- The context count climbs live during a response.
+- `⚠` warns when the quota would run out before it resets.
+- Notices at 70% and 90%, and one clock for every animation.
+
+## 0.3.0 (2026-12-19)
+
+- A more compact band, the real context limit, and an animation when the model changes.
+
+## 0.2.0 (2026-12-19)
+
+- The first version: model, effort, the 5-hour and weekly quota and the context in a band above the prompt, in eight languages.

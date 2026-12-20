@@ -1,0 +1,40 @@
+name: Something is wrong on the band
+description: A figure, a symbol or a row that is missing, wrong or stuck
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Leave out anything private, such as project names, file names and prompts. The troubleshooting table in the README covers the most common cases.
+  - type: input
+    id: claude-code
+    attributes:
+      label: Claude Code version
+      description: The output of `claude --version`
+    validations:
+      required: true
+  - type: input
+    id: cockpit
+    attributes:
+      label: cockpit version
+      description: Shown in `/plugin`
+    validations:
+      required: true
+  - type: input
+    id: terminal
+    attributes:
+      label: Terminal
+      description: The terminal you use, and whether you are inside tmux
+  - type: textarea
+    id: band
+    attributes:
+      label: What the band shows
+      description: Copy it from the terminal as text
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected in its place
+    validations:
+      required: true

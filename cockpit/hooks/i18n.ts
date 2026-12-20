@@ -35,6 +35,8 @@ export type Messages = {
   command: { description: string; on: string; off: string; usage: string; demo: string; demoOver: string }
   // one line for each scene of the demo
   demo: Record<SceneName, string>
+  // what the made-up agents of the demo are asked to do: reviewing, testing, searching, one that failed, one that is done
+  demoJobs: readonly [string, string, string, string, string]
 }
 
 export const MESSAGES: Record<Locale, Messages> = {
@@ -76,6 +78,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       spend: 'ctrl+x u, or a click on the quota: the tokens each model used',
       model: 'A change of model shows as it happens',
     },
+    demoJobs: ['Review the change', 'Write the tests', 'Search the docs', 'Update the changelog', 'Map the modules'],
   },
   'pt-BR': {
     defaultModel: 'Padrão',
@@ -115,6 +118,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       spend: 'ctrl+x u, ou um clique na cota: os tokens que cada modelo usou',
       model: 'A troca de modelo aparece na hora',
     },
+    demoJobs: ['Revisar a mudança', 'Escrever os testes', 'Pesquisar a documentação', 'Atualizar o changelog', 'Mapear os módulos'],
   },
   es: {
     defaultModel: 'Predeterminado',
@@ -154,6 +158,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       spend: 'ctrl+x u, o un clic en la cuota: los tokens que usó cada modelo',
       model: 'El cambio de modelo se muestra al momento',
     },
+    demoJobs: ['Revisar el cambio', 'Escribir las pruebas', 'Buscar en la documentación', 'Actualizar el changelog', 'Mapear los módulos'],
   },
   fr: {
     defaultModel: 'Par défaut',
@@ -193,6 +198,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       spend: 'ctrl+x u, ou un clic sur le quota : les tokens utilisés par chaque modèle',
       model: 'Un changement de modèle s’affiche aussitôt',
     },
+    demoJobs: ['Relire la modification', 'Écrire les tests', 'Chercher dans la documentation', 'Mettre à jour le changelog', 'Cartographier les modules'],
   },
   de: {
     defaultModel: 'Standard',
@@ -232,6 +238,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       spend: 'ctrl+x u oder ein Klick auf das Kontingent: die Tokens je Modell',
       model: 'Ein Modellwechsel wird sofort angezeigt',
     },
+    demoJobs: ['Änderung prüfen', 'Tests schreiben', 'Dokumentation durchsuchen', 'Changelog aktualisieren', 'Module erfassen'],
   },
   ja: {
     defaultModel: 'デフォルト',
@@ -271,6 +278,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       spend: 'ctrl+x u、または使用枠をクリック：モデルごとのトークン使用量',
       model: 'モデルの切り替えはすぐに表示されます',
     },
+    demoJobs: ['変更をレビュー', 'テストを作成', 'ドキュメントを検索', '変更履歴を更新', 'モジュールを整理'],
   },
   'zh-CN': {
     defaultModel: '默认',
@@ -310,6 +318,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       spend: 'ctrl+x u，或点击额度：各模型用掉的 token',
       model: '切换模型时会即时显示',
     },
+    demoJobs: ['审查这次改动', '编写测试', '搜索文档', '更新变更日志', '梳理各模块'],
   },
   ko: {
     defaultModel: '기본값',
@@ -349,6 +358,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       spend: 'ctrl+x u 또는 한도 클릭: 모델별 토큰 사용량',
       model: '모델 변경은 바로 표시됩니다',
     },
+    demoJobs: ['변경 사항 검토', '테스트 작성', '문서 검색', '변경 로그 업데이트', '모듈 구조 파악'],
   },
 }
 

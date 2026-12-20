@@ -114,13 +114,13 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
   const jobs: Work = is('agents')
     ? {
         jobs: [
-          { id: 'demo-a', kind: 'agent', label: 'review the change', startedAt: began - 95_000, model: AFTER },
-          { id: 'demo-b', kind: 'agent', label: 'write the tests', startedAt: began - 40_000, model: AFTER },
+          { id: 'demo-a', kind: 'agent', label: t.demoJobs[0], startedAt: began - 95_000, model: AFTER },
+          { id: 'demo-b', kind: 'agent', label: t.demoJobs[1], startedAt: began - 40_000, model: AFTER },
           // one that has said nothing for a long while
-          { id: 'demo-c', kind: 'agent', label: 'search the docs', startedAt: began - 420_000, model: SMALL },
+          { id: 'demo-c', kind: 'agent', label: t.demoJobs[2], startedAt: began - 420_000, model: SMALL },
         ],
-        failed: [{ id: 'demo-d', kind: 'agent', label: 'update the changelog', at: began - 30_000, model: SMALL }],
-        done: [{ id: 'demo-e', kind: 'agent', label: 'map the modules', at: began - 12_000, model: SMALL, ms: 48_000, tokens: 31_000 }],
+        failed: [{ id: 'demo-d', kind: 'agent', label: t.demoJobs[3], at: began - 30_000, model: SMALL }],
+        done: [{ id: 'demo-e', kind: 'agent', label: t.demoJobs[4], at: began - 12_000, model: SMALL, ms: 48_000, tokens: 31_000 }],
         from: null,
         since: began,
       }

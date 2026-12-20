@@ -1,0 +1,19 @@
+name: An idea
+description: Something the band could tell, or tell better
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: cockpit informs and does not control. It stays in one band above the prompt, with a few rows under it on request. An idea that adds a control or a second surface will most likely be declined.
+  - type: textarea
+    id: need
+    attributes:
+      label: What you needed to know, and when
+      description: The moment at work when the band did not tell you something
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What the band could show
+      description: As text, the way it would appear

@@ -8,6 +8,17 @@ A Claude Code mod that keeps your model, effort, plan quota and context usage in
 ✻ Opus 5.5 ×2  ◑ Medium  5h ▰▱▱▱▱ 10% ↺ 23:30  7d ▰▰▱▱▱ 35% ↺ Thu 21:00  Ctx ▰▰▱▱▱ 40%
 ```
 
+## Install
+
+Requires Claude Code 2.1.333 or later.
+
+```
+/plugin marketplace add johnt1000/cockpit
+/plugin install cockpit@cockpit
+```
+
+Then run `/cockpit demo` to see, in about a minute, everything the band can say. To update later, update the plugin from `/plugin` and run `/reload-plugins` in each open window. What changed in each version is in the [changelog](CHANGELOG.md).
+
 ## Reading the band
 
 | Item | Meaning |
@@ -118,14 +129,15 @@ The quota comes as one figure for the whole account, with no word on which model
 - These are tokens, not a share of the quota: models weigh differently on it, and Claude Code does not say how much.
 - Not counted: other machines, the Claude apps, sessions without this mod, and whatever came before it was installed or updated to 0.7.0. The first row says since when it counts.
 
-## Install
+## Settings
 
-Requires Claude Code 2.1.333 or later.
-
-```
-/plugin marketplace add johnt1000/cockpit
-/plugin install cockpit@cockpit
-```
+| What | How | Default |
+| --- | --- | --- |
+| Language of the band | `/plugin configure cockpit@cockpit`, `language` | `auto` |
+| Animations | `/plugin configure cockpit@cockpit`, `animations` | on |
+| Notices at 70% and at the error level | `/plugin configure cockpit@cockpit`, `alerts` | on |
+| The band itself | `/cockpit off`, `/cockpit on` | on |
+| A tour of the band | `/cockpit demo` | |
 
 ## Language
 
@@ -154,12 +166,37 @@ While the model is responding, the next cell of each bar blinks in the icon's co
 - Follows the work in the background: the name and tokens of each agent, the tools it asks for and what they are about (a description, a file name, a search), and the background shells and monitors. It never shows a command or a prompt, except the first word of a shell with no description.
 - Goes over the conversation while the context rows are open, for the size of its images alone. It keeps nothing of it.
 - Hears when you send a message and when one is queued, to clear `✗` and to know that a background task is over. It keeps nothing of the text.
-- Takes three shortcuts at the prompt, `ctrl+x j`, `ctrl+x l` and `ctrl+x u`. It does not see your other keys or your draft.
+- Takes three shortcuts at the prompt, `ctrl+x j`, `ctrl+x l` and `ctrl+x u`, and `Esc` only while the demo plays. It does not see your other keys or your draft.
 - Keeps four things on your machine, in the storage Claude Code gives each plugin: whether the band is off; the last quota reading (percentages and reset times), so that open sessions can share it; and the tokens each session used, by model and ten minutes, for a week; and, only while a session works or waits for you, a line for the other sessions with its project folder's name, model, number of agents, and the tool in use and, when there is one, the name of the file or of the site it is on. Descriptions and searches stay on your own screen. Sessions that have been silent for hours are added up into one entry, so this storage stays small.
 - Makes no network requests, runs no commands, and touches none of your files.
 - Does not approve, block or change tool calls.
 
 At install time Claude Code may warn that a hook "may approve or rewrite every tool call". That is shown for hooks modules the installer does not inspect. You can list what this one hooks and calls with `claude plugin validate ./cockpit`.
+
+## Compatibility
+
+| Claude Code | What works |
+| --- | --- |
+| 2.1.333 or later | The band, and the rows by click |
+| 2.1.337 or later | The shortcuts as well |
+
+Every change is tested on 2.1.333 and on 2.1.353. In the terminal the band opens its rows; in the desktop app, in VS Code and on mobile it shows the band alone.
+
+## Troubleshooting
+
+| What you see | What to do |
+| --- | --- |
+| No band at all | Check the version with `claude --version`: it needs 2.1.333 or later. Run `/cockpit on`, in case it was turned off in another session, then `/reload-plugins`. |
+| The band has no `5h` or `7d` | The quota comes with the first response of a session. An account without a plan quota, such as one billed by the API, has none to show. |
+| No `Ctx` yet | It comes with the first response as well. |
+| A click opens nothing | Clicks work in Claude Code's full-screen mode. In the classic one, which tmux uses by default, use the shortcuts. |
+| A shortcut does nothing | The shortcuts need 2.1.337 or later, and give way to anything else you have bound to the same keys. |
+| You updated and nothing changed | Run `/reload-plugins` in each open window: every session loads the mod by itself. |
+| The tokens by model look low | They are counted on this machine only, by sessions with this mod, since the time the first row says. |
+| Too much movement | Set `animations` to false in `/plugin configure cockpit@cockpit`. |
+| You are not sure what a symbol means | Run `/cockpit demo`: each scene says what it shows. |
+
+If none of this helps, [open an issue](https://github.com/johnt1000/cockpit/issues/new/choose) with the output of `claude --version` and what the band shows.
 
 ## Development
 
@@ -168,7 +205,7 @@ claude plugin validate ./cockpit
 claude plugin test ./cockpit
 ```
 
-Translations live in `cockpit/hooks/i18n.ts`. Corrections and new languages are welcome.
+Translations live in `cockpit/hooks/i18n.ts`. Corrections and new languages are welcome. See [CONTRIBUTING](CONTRIBUTING.md).
 
 ## License
 

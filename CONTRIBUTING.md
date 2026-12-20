@@ -1,0 +1,46 @@
+# Contributing
+
+Corrections, translations and reports are welcome.
+
+## What cockpit is, and is not
+
+cockpit informs. It tells what the models are doing, what holds the work back, and which quotas may run out too early or go unused. It stays in one band above the prompt, with a few rows under it on request.
+
+It does not control anything: no changing of model or effort, no approving or blocking of tool calls, no panel of its own. A proposal that adds a control, or a second surface, will most likely be declined, however well made.
+
+## Reporting a problem
+
+Open an issue with:
+
+- the output of `claude --version`;
+- the version of cockpit (`/plugin`, or `cockpit/.claude-plugin/plugin.json`);
+- the band as text, copied from the terminal, and what you expected in its place;
+- your terminal, and whether you are inside tmux.
+
+Leave out anything private: project names, file names, prompts.
+
+## Working on it
+
+The mod lives in `cockpit/`. Load it from your copy with `claude --plugin-dir ./cockpit`, and after each change run `/reload-plugins`.
+
+```
+claude plugin validate ./cockpit
+claude plugin test ./cockpit
+```
+
+Both must pass, on Claude Code 2.1.333 and on the current version: the CI runs them on each.
+
+- `hooks/register.tsx` holds the hooks and draws the band. The other files in `hooks/` are pure functions, and are where most changes belong: `band.ts` (the band's figures), `work.ts`, `lens.ts` and `spend.ts` (the rows), `peers.ts` (what sessions tell each other), `demo.ts` (the scenes of `/cockpit demo`).
+- `types/index.d.ts` is the contract of what the mod keeps.
+- Every change comes with a test in `hooks/register.test.tsx`.
+- Something the band shows needs a scene in `/cockpit demo`, a row in the README's table of symbols, in both languages, and a line in `CHANGELOG.md`.
+
+## Translations
+
+The texts live in `cockpit/hooks/i18n.ts`, one block for each language. To correct one, change it there. To add a language, add its block, its entry in `resolveLocale`, and its name in `plugin.json` and in both READMEs.
+
+Keep the texts short: the band must fit a narrow terminal, and a test fails when a line of the demo is wider than 100 cells.
+
+## Style
+
+Code, comments, commit messages and documents are in English; `README.pt-BR.md` follows `README.md`. Commit messages use `feat:`, `fix:`, `docs:`, `test:` or `ci:` and say what changed for the person using the band.

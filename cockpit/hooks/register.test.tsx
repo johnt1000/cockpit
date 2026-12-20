@@ -1860,6 +1860,7 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
 test('every scene of the demo has its line in every language, and none is wider than a narrow terminal', () => {
   for (const [locale, t] of Object.entries(MESSAGES)) {
     expect(Object.keys(t.demo).sort()).toEqual([...SCENES].sort())
+    expect(t.demoJobs.filter(one => one.length > 0 && cellWidth(one) <= 30).length).toBe(5)
     for (const name of SCENES) expect(`${locale} ${name} ${cellWidth(t.demo[name]) <= 100}`).toBe(`${locale} ${name} true`)
   }
 })
