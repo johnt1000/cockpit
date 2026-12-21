@@ -85,7 +85,8 @@ export type Lens = {
 }
 
 // the tokens each model used, one figure for each of the windows, as the sessions of this machine wrote them down
-export type ModelSpend = { name: string; fresh: number[] }
+// `rise`: what the longest window gained in the latest burst of work, and `roseAt` when it last grew; told for a minute, as on the band
+export type ModelSpend = { name: string; fresh: number[]; rise?: number; roseAt?: number }
 // `from`: when the longest window began, or when the mod began to write, if later
 export type Spend = { windows: string[]; from: number; models: ModelSpend[] }
 

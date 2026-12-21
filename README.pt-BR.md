@@ -117,15 +117,16 @@ O total é medido. As partes são estimativas do próprio Claude Code, ajustadas
 
   tokens por modelo desde Dom 11:09, nesta máquina
 
-               5h                  7d
-  Opus 5.5     ━━━━━━━───  310k    ━━━━━━────  4,2M
-  Fable 5.2    ──────────     0    ━━━───────    2M
-  Haiku 5.5    ━━━───────  134k    ━─────────  900k
+                 5h             7d
+  ✶ Opus 5.5     ▰▰▰▰▱  310k    ▰▰▰▱▱  4,2M  ↑12k
+    Fable 5.2    ▱▱▱▱▱     0    ▰▰▱▱▱    2M
+    Haiku 5.5    ▰▰▱▱▱  134k    ▰▱▱▱▱  900k
 ```
 
 A cota chega como um número só para a conta inteira, sem dizer qual modelo gastou. Por isso, cada sessão anota os tokens dos próprios pedidos, incluindo os dos agentes, e as linhas somam todas as sessões desta máquina, abertas ou já fechadas.
 
 - Os números são o que cada modelo leu pela primeira vez ou escreveu, e a barra é a parte dele naquela janela. O que ele relê do cache do prompt fica de fora: é um volume muito maior e pesa bem menos.
+- O modelo desta sessão aparece na cor que tem na faixa, e um modelo trabalhando agora, na conversa ou num agente, respira ao lado do nome, como o ícone da faixa. As linhas acompanham cada pedido assim que ele termina, da conversa ou de um agente, e o `↑12k` é o que um modelo ganhou na última leva de trabalho; some um minuto depois do último pedido. Trocar de modelo faz o novo gravar a conversa inteira no cache dele, o que aparece como um `↑` grande.
 - São tokens, não uma fatia da cota: cada modelo pesa diferente nela, e o Claude Code não informa quanto.
 - Ficam de fora outras máquinas, os aplicativos do Claude, sessões sem este mod e tudo o que veio antes de ele ser instalado ou atualizado para a 0.7.0. A primeira linha diz desde quando ele conta.
 

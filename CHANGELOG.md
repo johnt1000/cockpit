@@ -2,6 +2,11 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.13.2 (2026-12-21)
+
+- The tokens by model use the cells of the band, the model of this session stands in its color on the band, and a model at work breathes beside its name.
+- The tokens by model follow each request as it ends, of the conversation or of an agent, and `↑12k` says what a model gained in the latest burst of work, for a minute.
+
 ## 0.13.1 (2026-12-20)
 
 - The made-up agents of the demo are named in the language of the band.

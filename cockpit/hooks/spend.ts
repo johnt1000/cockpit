@@ -1,5 +1,5 @@
 import type { ModelSpend, Spend, UsageWindow } from '../types'
-import { cellWidth, shortTokens, timeLabel, windowDuration, windowName } from './band'
+import { CELLS, RISE_VISIBLE_MS, cellWidth, cellsOf, shortTokens, timeLabel, windowDuration, windowName } from './band'
 import type { Messages } from './i18n'
 import { fit } from './lens'
 import type { Span } from './lens'
@@ -71,11 +71,23 @@ export function sumSpent(all: readonly Spent[], starts: readonly number[], nameO
     .sort((a, b) => last(b) - last(a) || a.name.localeCompare(b.name))
 }
 
-const BAR = 10
+// the same cells as the bars on the band
+const BAR = CELLS
 
 // What the figures cover, the windows, then one row for each model with its share of each window.
 // A narrow band gives up the bars. With few rows the title goes first; a single one goes to the first model.
-export function spendRows(spend: Spend, t: Messages, now: number, columns: number, rows: number): Span[][] {
+// The model of this session stands in the color it has on the band, and what a model gained in the latest burst of work is told beside it for a minute.
+// A model at work right now, in the conversation or in an agent, breathes as the icon on the band does.
+export function spendRows(
+  spend: Spend,
+  t: Messages,
+  now: number,
+  columns: number,
+  rows: number,
+  mine?: string,
+  working: ReadonlySet<string> = new Set(),
+  beat = '✻',
+): Span[][] {
   if (rows < 1) return []
   const { models, windows } = spend
   const dim = (text: string) => fit([{ text: `  ${text}`, isDim: true }], columns)
@@ -92,22 +104,26 @@ export function spendRows(spend: Spend, t: Messages, now: number, columns: numbe
     const label = windowName(kind, t)
     const total = models.reduce((n, one) => n + (one.fresh[i] ?? 0), 0)
     const figures = shown.map(one => shortTokens(one.fresh[i] ?? 0, t))
-    const filled = shown.map(one => (one.fresh[i] ? Math.max(1, Math.round(((one.fresh[i] ?? 0) / total) * BAR)) : 0))
+    const filled = shown.map(one => cellsOf(total > 0 ? ((one.fresh[i] ?? 0) / total) * 100 : 0))
     return { label, figures, filled, width: widest([label, ...figures]) }
   })
-  const hasBars = 2 + nameCells + parts.reduce((n, part) => n + 4 + BAR + 2 + part.width, 0) <= columns
-  const header: Span[] = [{ text: `  ${' '.repeat(nameCells)}` }]
+  const hasBars = 4 + nameCells + parts.reduce((n, part) => n + 4 + BAR + 2 + part.width, 0) <= columns
+  const header: Span[] = [{ text: `    ${' '.repeat(nameCells)}` }]
   for (const part of parts) header.push({ text: `    ${hasBars ? pad(part.label, BAR + 2 + part.width) : part.label.padStart(part.width)}`, isDim: true })
   const body = shown.map((one, k): Span[] => {
-    const line: Span[] = [{ text: `  ${pad(one.name, nameCells)}` }]
+    const isMine = one.name === mine
+    const icon: Span = working.has(one.name) ? { text: `${beat} `, color: 'claude', isBold: true } : { text: '  ' }
+    const name = pad(one.name, nameCells)
+    const line: Span[] = [{ text: '  ' }, icon, isMine ? { text: name, color: 'claude', isBold: true } : { text: name }]
     for (const part of parts) {
       const filled = part.filled[k] ?? 0
       line.push({ text: '    ' })
-      // not the cells of the quota bars: this is a share of the tokens
-      if (hasBars) line.push({ text: '━'.repeat(filled), color: 'suggestion' }, { text: `${'─'.repeat(BAR - filled)}  `, isDim: true })
+      // the cells of the band; a share of the tokens, so in the color of the model and not of an alert level
+      if (hasBars) line.push({ text: '▰'.repeat(filled), color: isMine ? 'claude' : 'suggestion' }, { text: `${'▱'.repeat(BAR - filled)}  `, isDim: true })
       const figure = (part.figures[k] ?? '').padStart(part.width)
       line.push(filled > 0 ? { text: figure, isBold: true } : { text: figure, isDim: true })
     }
+    if (one.rise && one.roseAt !== undefined && now - one.roseAt < RISE_VISIBLE_MS) line.push({ text: `  ↑${shortTokens(one.rise, t)}`, color: 'claude' })
     return fit(line.filter(span => span.text !== ''), columns)
   })
   const more = models.length > shown.length && room > 1 ? [dim(`+${models.length - shown.length}`)] : []

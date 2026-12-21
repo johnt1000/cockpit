@@ -3,7 +3,7 @@ import type { EngineInterface, Register, SessionState } from 'claude-code'
 
 import { DEMO_MS, demoFrame } from './demo'
 import type { Scene } from './demo'
-import type { Activity, ContextUsage, Detail, Doing, Effect, Job, Lens, Peer, Reading, SharedQuota, Spend, UsageWindow, Work } from '../types'
+import type { Activity, ContextUsage, Detail, Doing, Effect, Job, Lens, ModelSpend, Peer, Reading, SharedQuota, Spend, UsageWindow, Work } from '../types'
 import {
   CACHE_COUNTDOWN_MS,
   CELLS,
@@ -349,6 +349,7 @@ async function closeDetail($: EngineInterface, kind?: Detail['kind']): Promise<v
   detailTurn += 1
   detailTimer?.cancel()
   detailTimer = null
+  spendSeen = null
   if (open) await update($, detail, () => null)
 }
 
@@ -611,6 +612,42 @@ async function saveSpent($: EngineInterface): Promise<void> {
   })
 }
 
+// What each model gained in the latest burst of work, told beside its figure for a minute after it last grew, as `↑` is on the band:
+// the rows are seen to move while work goes on, and to settle once it is over. Counted from the moment the rows were opened.
+let spendSeen: Map<string, { total: number; rise: number; roseAt: number }> | null = null
+function withRise(models: ModelSpend[], now: number): ModelSpend[] {
+  const last = (one: ModelSpend) => one.fresh.at(-1) ?? 0
+  const isFirst = spendSeen === null
+  const seen = (spendSeen ??= new Map())
+  return models.map(one => {
+    const total = last(one)
+    const before = seen.get(one.name)
+    if (!before) {
+      // what was there when the rows opened is the ground, not a rise; a model that turns up later rose by all it has
+      seen.set(one.name, isFirst ? { total, rise: 0, roseAt: 0 } : { total, rise: total, roseAt: now })
+    } else if (total > before.total) {
+      const rise = (now - before.roseAt < RISE_VISIBLE_MS ? before.rise : 0) + total - before.total
+      seen.set(one.name, { total, rise, roseAt: now })
+    }
+    const after = seen.get(one.name)
+    return after && after.rise > 0 ? { ...one, rise: after.rise, roseAt: after.roseAt } : one
+  })
+}
+
+// The models at work right now: the conversation's while it responds, and those of the agents running.
+function workingModels(state: Activity, jobs: Work, data: Reading, t: Messages): Set<string> {
+  const names = new Set(agentsOf(jobs).flatMap(job => (job.model ? [modelName(job.model, t)] : [])))
+  if (state.phase === 'working' || state.phase === 'compacting') names.add(modelName(data.model, t))
+  return names
+}
+
+// The rows of what each model used follow each request as it ends, of the conversation or of an agent.
+function followSpend($: EngineInterface): void {
+  void (async () => {
+    if ((await read($, detail))?.kind === 'spend') await refreshDetail($)
+  })()
+}
+
 async function measureSpend($: EngineInterface): Promise<Spend | null> {
   const data = await read($, reading)
   const windows = data?.windows.filter(w => isSpendWindow(w.kind)) ?? []
@@ -626,7 +663,7 @@ async function measureSpend($: EngineInterface): Promise<Spend | null> {
     return {
       windows: windows.map(w => w.kind),
       from: Math.max(Math.min(...starts), typeof since === 'number' ? since : 0),
-      models: sumSpent(all, starts, id => modelName(id, t)),
+      models: withRise(sumSpent(all, starts, id => modelName(id, t)), now),
     }
   } catch {
     return null
@@ -1143,6 +1180,7 @@ export const register: Register = (on, options) => {
       const r = await stream.result
       try {
         await recordSpent($, r.usage, e.model)
+        followSpend($)
         const out = past.out + (r.usage?.output_tokens ?? 0)
         const tokens = r.usage ? r.usage.input_tokens + r.usage.cache_read_input_tokens + r.usage.cache_creation_input_tokens + out : past.tokens
         // one stopped meanwhile has no turn left
@@ -1171,6 +1209,7 @@ export const register: Register = (on, options) => {
         isMeasured = true
         if (isCut(anchor, before)) await correctContext($, anchor)
         await recordSpent($, u, e.model)
+        followSpend($)
       }
       yield chunk
     }
@@ -1549,7 +1588,7 @@ export const register: Register = (on, options) => {
     const columns = e.props.bodyColumns ?? 80
     const under = (): View => {
       if (open?.kind === 'work') return workRows(jobs, scene ? scene.pulse : pulse, open.peers, t, now, columns, room, isAnimated ? breath(now) : AGENT_ICON)
-      if (open?.kind === 'spend') return { rows: spendRows(open.spend, t, now, columns, room), breaks: HEADED }
+      if (open?.kind === 'spend') return { rows: spendRows(open.spend, t, now, columns, room, modelName(data.model, t), workingModels(state, jobs, data, t), isAnimated ? breath(now) : AGENT_ICON), breaks: HEADED }
       return { rows: open?.kind === 'context' && context ? lensRows(aheadLens(open.lens, context.tokens - (data.context?.tokens ?? context.tokens)), t, columns, room) : [], breaks: HEADED }
     }
     const view = under()

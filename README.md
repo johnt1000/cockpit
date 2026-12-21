@@ -117,15 +117,16 @@ The total is measured. The parts are Claude Code's own estimates, scaled so that
 
   tokens by model since Sun 11:09, on this machine
 
-               5h                  7d
-  Opus 5.5     ━━━━━━━───  310k    ━━━━━━────  4.2M
-  Fable 5.2    ──────────     0    ━━━───────    2M
-  Haiku 5.5    ━━━───────  134k    ━─────────  900k
+                 5h             7d
+  ✶ Opus 5.5     ▰▰▰▰▱  310k    ▰▰▰▱▱  4.2M  ↑12k
+    Fable 5.2    ▱▱▱▱▱     0    ▰▰▱▱▱    2M
+    Haiku 5.5    ▰▰▱▱▱  134k    ▰▱▱▱▱  900k
 ```
 
 The quota comes as one figure for the whole account, with no word on which model spent it. So every session writes down the tokens of its own requests, agents included, and the rows add up all the sessions of this machine, open or closed.
 
 - The figures are what each model read for the first time or wrote, and the bar is its share of the window. What it reads again from the prompt cache is left out: there is far more of it, and it weighs much less.
+- The model of this session stands in its color on the band, and a model at work right now, in the conversation or in an agent, breathes beside its name as the icon on the band does. The rows follow each request as it ends, of the conversation or of an agent, and `↑12k` is what a model gained in the latest burst of work; it goes a minute after the last request. A change of model makes the new one write the whole conversation into its cache, which shows as a large `↑`.
 - These are tokens, not a share of the quota: models weigh differently on it, and Claude Code does not say how much.
 - Not counted: other machines, the Claude apps, sessions without this mod, and whatever came before it was installed or updated to 0.7.0. The first row says since when it counts.
 

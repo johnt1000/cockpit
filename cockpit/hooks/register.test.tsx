@@ -1517,11 +1517,11 @@ test('a window counts from its own start, and one that has not begun counts noth
 test('the rows of the models stand side by side for both windows, and never ask for more room than there is', () => {
   const some = { windows: ['five_hour', 'seven_day'], from: NOW, models: [{ name: 'Opus 5.5', fresh: [310_000, 4_200_000] }, { name: 'Fable 5.2', fresh: [0, 2_000_000] }] }
   expect(linesOf(spendRows(some, MESSAGES.en, NOW, 100, 7)).slice(1)).toEqual([
-    '               5h                  7d              ',
-    '  Opus 5.5     ━━━━━━━━━━  310k    ━━━━━━━───  4.2M',
-    '  Fable 5.2    ──────────     0    ━━━───────    2M',
+    '                 5h             7d         ',
+    '    Opus 5.5     ▰▰▰▰▰  310k    ▰▰▰▱▱  4.2M',
+    '    Fable 5.2    ▱▱▱▱▱     0    ▰▰▱▱▱    2M',
   ])
-  expect(linesOf(spendRows(some, MESSAGES.en, NOW, 40, 3))).toEqual(['                 5h      7d', '  Opus 5.5     310k    4.2M', '  Fable 5.2       0      2M'])
+  expect(linesOf(spendRows(some, MESSAGES.en, NOW, 40, 3))).toEqual(['                   5h      7d', '    Opus 5.5     310k    4.2M', '    Fable 5.2       0      2M'])
 
   const models = Array.from({ length: 9 }, (_, i) => ({ name: `Model ${i}`, fresh: [i * 1_000, 10 ** (9 - i)] }))
   // one check at the end: tens of thousands of them take longer than a test may
@@ -1563,7 +1563,7 @@ test('the quota opens what each model used, over every session of the machine', 
   expect(await text(/^600k$/)).toBe('600k')
   // the week reaches further back
   expect(await text(/^9\.6M$/)).toBe('9.6M')
-  expect(await text(/Haiku 4\.5/)).toBe('  Haiku 4.5')
+  expect(await text(/Haiku 4\.5/)).toBe('Haiku 4.5')
 
   // the rows follow what is written while they are open, here and elsewhere
   held['spend:third'] = [spent('claude-haiku-4-5', NOW, 100_000)]
@@ -1571,6 +1571,12 @@ test('the quota opens what each model used, over every session of the machine', 
   await clock.advance(10_500)
   expect(await text(/^10\.2M$/)).toBe('10.2M')
   expect(await text(/^400k$/)).toBe('400k')
+  // what each model gained since the rows were opened is told beside it, so they are seen to move
+  expect(await text(/↑600k$/)).toBe('  ↑600k')
+  expect(await text(/↑100k$/)).toBe('  ↑100k')
+  // a minute after the last rise the rows settle
+  await clock.advance(70_000)
+  expect(await text(/↑/)).toBe(undefined)
 
   // either window closes them
   await click('seven_day')
@@ -1863,4 +1869,10 @@ test('every scene of the demo has its line in every language, and none is wider 
     expect(t.demoJobs.filter(one => one.length > 0 && cellWidth(one) <= 30).length).toBe(5)
     for (const name of SCENES) expect(`${locale} ${name} ${cellWidth(t.demo[name]) <= 100}`).toBe(`${locale} ${name} true`)
   }
+})
+
+test('a model at work breathes in the rows of what each model used, with the cells of the band', () => {
+  const some = { windows: ['five_hour', 'seven_day'], from: NOW, models: [{ name: 'Opus 5.5', fresh: [310_000, 4_200_000] }, { name: 'Haiku 5.5', fresh: [90_000, 900_000] }] }
+  const lines = linesOf(spendRows(some, MESSAGES.en, NOW, 100, 7, 'Opus 5.5', new Set(['Haiku 5.5']), '✶')).slice(2)
+  expect(lines).toEqual(['    Opus 5.5     ▰▰▰▰▱  310k    ▰▰▰▰▱  4.2M', '  ✶ Haiku 5.5    ▰▱▱▱▱   90k    ▰▱▱▱▱  900k'])
 })
