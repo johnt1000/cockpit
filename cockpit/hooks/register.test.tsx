@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { MESSAGES, resolveLocale } from './i18n'
-import { alertLevel, bar, barParts, cellWidth, coldCache, contextCount, estimateTokens, fullerModel, icon, isSameAccount, isTipOn, loadedContext, morphFrame, paceEta, readShared, runsOutLabel, timeLabel, topLevel, unusedShare } from './band'
+import { alertLevel, bar, barParts, modelColor, cellWidth, coldCache, contextCount, estimateTokens, fullerModel, icon, isSameAccount, isTipOn, loadedContext, morphFrame, paceEta, readShared, runsOutLabel, timeLabel, topLevel, unusedShare } from './band'
 import { imageExcess, lensCells, lensOf, lensRows, rowGaps, spanWidth, toolName } from './lens'
 import type { Span } from './lens'
 import { isSamePeer, livePeers, readPeer } from './peers'
@@ -1875,4 +1875,22 @@ test('a model at work breathes in the rows of what each model used, with the cel
   const some = { windows: ['five_hour', 'seven_day'], from: NOW, models: [{ name: 'Opus 5.5', fresh: [310_000, 4_200_000] }, { name: 'Haiku 5.5', fresh: [90_000, 900_000] }] }
   const lines = linesOf(spendRows(some, MESSAGES.en, NOW, 100, 7, 'Opus 5.5', new Set(['Haiku 5.5']), '✶')).slice(2)
   expect(lines).toEqual(['    Opus 5.5     ▰▰▰▰▱  310k    ▰▰▰▰▱  4.2M', '  ✶ Haiku 5.5    ▰▱▱▱▱   90k    ▰▱▱▱▱  900k'])
+})
+
+test('each family of models has one color, wherever it is named, and none of the alert levels', () => {
+  expect(['claude-opus-5-5', 'Opus 4.7', 'claude-sonnet-5-5', 'Haiku 5.5', 'claude-fable-5-2', null, 'gpt-x'].map(modelColor)).toEqual([
+    'claude',
+    'claude',
+    'ide',
+    'planMode',
+    'bashBorder',
+    'claude',
+    'inactive',
+  ])
+  const some = { windows: ['five_hour'], from: NOW, models: [{ name: 'Opus 5.5', fresh: [300] }, { name: 'Haiku 5.5', fresh: [100] }] }
+  const rows = spendRows(some, MESSAGES.en, NOW, 100, 7, 'Opus 5.5', new Set(['Haiku 5.5']), '✶').slice(2)
+  expect(rows.map(row => row.filter(span => /▰|✶|Opus|Haiku/.test(span.text)).map(span => span.color))).toEqual([
+    ['claude', 'claude'],
+    ['planMode', 'planMode', 'planMode'],
+  ])
 })

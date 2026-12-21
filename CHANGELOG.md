@@ -2,6 +2,11 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.14.0 (2026-12-21)
+
+- Each family of models has one color wherever a model is named: on the band, in what is at work, in the tokens by model and for the other sessions. Opus orange, Sonnet blue, Haiku teal, Fable pink, any other grey; none of the alert colors.
+- `/cockpit` names the demo in its description.
+
 ## 0.13.2 (2026-12-21)
 
 - The tokens by model use the cells of the band, the model of this session stands in its color on the band, and a model at work breathes beside its name.

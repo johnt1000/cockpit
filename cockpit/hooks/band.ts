@@ -19,6 +19,22 @@ const PACE = { hours: { minElapsed: 0.1, margin: 0.05 }, week: { minElapsed: 1 /
 // "claude-opus-5-5" becomes "Opus 5.5"; an alias ("opus") becomes "Opus"; anything else stays as is.
 export const modelName = (id: string | null, t: Messages): string => (id ? modelTitle(id) : t.defaultModel)
 
+// One color for each family of models, the same in every version and wherever a model is named: on the band, in what is at work,
+// in the tokens by model and for the other sessions. Theme colors only, and none of the alert levels: green, yellow and red stay for those.
+// Chosen by what the dark and light themes draw them in: orange, blue, teal and pink, apart from each other and from the effort's lilac.
+export type ModelColor = 'claude' | 'ide' | 'planMode' | 'bashBorder' | 'inactive'
+const FAMILIES: readonly [RegExp, ModelColor][] = [
+  [/opus/i, 'claude'],
+  [/sonnet/i, 'ide'],
+  [/haiku/i, 'planMode'],
+  [/fable|mythos/i, 'bashBorder'],
+]
+// takes a model's id or the name the band gives it; with none, the plan's default, in the color the band has always had
+export function modelColor(model: string | null | undefined): ModelColor {
+  if (!model) return 'claude'
+  return FAMILIES.find(([family]) => family.test(model))?.[1] ?? 'inactive'
+}
+
 function modelTitle(id: string): string {
   const clean = id.replace(/\[.*\]$/, '')
   const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2})(?!\d))?/.exec(clean)

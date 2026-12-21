@@ -39,6 +39,7 @@ import {
   liveContext,
   loadedContext,
   localNumber,
+  modelColor,
   modelName,
   morphFrame,
   morphStep,
@@ -1434,6 +1435,8 @@ export const register: Register = (on, options) => {
         ? morphFrame({ from: change.from, to: change.to, step: morphStep(change, now) })
         : [{ text: modelName(data.model, t), isParticle: false }]
     const effort = effortLabel(data.effort, t)
+    // the model of the conversation, in the color of its family
+    const tone = modelColor(data.model)
 
     const item = (id: string, label: string, percent: number, isLive = false) => {
       const move = running.find(one => one.kind === 'level' && one.id === id)
@@ -1570,12 +1573,12 @@ export const register: Register = (on, options) => {
     // the name opens the rows of what is at work, with anything at work or not
     const name = [
       ...nameParts.map((part, i) => (
-        <Text key={`name-${i}`} color={part.isParticle ? 'warning' : 'claude'} bold={!part.isParticle} underline={isWorkOpen} hover={onHover}>
+        <Text key={`name-${i}`} color={part.isParticle ? 'warning' : tone} bold={!part.isParticle} underline={isWorkOpen} hover={onHover}>
           {part.text}
         </Text>
       )),
       ...(marks ? [<Text key="marks" dimColor>{' '}</Text>] : []),
-      agentCount ? [<Text key="count" color="claude" underline={isWorkOpen} hover={onHover}>{agentCount}</Text>] : [],
+      agentCount ? [<Text key="count" color={tone} underline={isWorkOpen} hover={onHover}>{agentCount}</Text>] : [],
       agentCount && failCount ? [<Text key="space" dimColor>{' '}</Text>] : [],
       failCount ? [<Text key="failed" color="error" underline={isWorkOpen} hover={onHover}>{failCount}</Text>] : [],
       (agentCount || failCount) && waitCount ? [<Text key="space-2" dimColor>{' '}</Text>] : [],
@@ -1601,7 +1604,7 @@ export const register: Register = (on, options) => {
         <Box gap="md">
           {mark ? <Text color="suggestion">{mark}</Text> : null}
           <Box gap="xs">
-            <Text color={hasFailed ? 'error' : 'claude'} bold>
+            <Text color={hasFailed ? 'error' : tone} bold>
               {icon(shownState, now)}
             </Text>
             {isClickable ? (

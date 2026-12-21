@@ -1,5 +1,5 @@
 import type { ModelSpend, Spend, UsageWindow } from '../types'
-import { CELLS, RISE_VISIBLE_MS, cellWidth, cellsOf, shortTokens, timeLabel, windowDuration, windowName } from './band'
+import { CELLS, RISE_VISIBLE_MS, cellWidth, cellsOf, modelColor, shortTokens, timeLabel, windowDuration, windowName } from './band'
 import type { Messages } from './i18n'
 import { fit } from './lens'
 import type { Span } from './lens'
@@ -112,18 +112,20 @@ export function spendRows(
   for (const part of parts) header.push({ text: `    ${hasBars ? pad(part.label, BAR + 2 + part.width) : part.label.padStart(part.width)}`, isDim: true })
   const body = shown.map((one, k): Span[] => {
     const isMine = one.name === mine
-    const icon: Span = working.has(one.name) ? { text: `${beat} `, color: 'claude', isBold: true } : { text: '  ' }
+    const tone = modelColor(one.name)
+    const icon: Span = working.has(one.name) ? { text: `${beat} `, color: tone, isBold: true } : { text: '  ' }
     const name = pad(one.name, nameCells)
-    const line: Span[] = [{ text: '  ' }, icon, isMine ? { text: name, color: 'claude', isBold: true } : { text: name }]
+    // each model in the color of its family; this session's stands out in bold
+    const line: Span[] = [{ text: '  ' }, icon, { text: name, color: tone, ...(isMine ? { isBold: true } : {}) }]
     for (const part of parts) {
       const filled = part.filled[k] ?? 0
       line.push({ text: '    ' })
       // the cells of the band; a share of the tokens, so in the color of the model and not of an alert level
-      if (hasBars) line.push({ text: '▰'.repeat(filled), color: isMine ? 'claude' : 'suggestion' }, { text: `${'▱'.repeat(BAR - filled)}  `, isDim: true })
+      if (hasBars) line.push({ text: '▰'.repeat(filled), color: tone }, { text: `${'▱'.repeat(BAR - filled)}  `, isDim: true })
       const figure = (part.figures[k] ?? '').padStart(part.width)
       line.push(filled > 0 ? { text: figure, isBold: true } : { text: figure, isDim: true })
     }
-    if (one.rise && one.roseAt !== undefined && now - one.roseAt < RISE_VISIBLE_MS) line.push({ text: `  ↑${shortTokens(one.rise, t)}`, color: 'claude' })
+    if (one.rise && one.roseAt !== undefined && now - one.roseAt < RISE_VISIBLE_MS) line.push({ text: `  ↑${shortTokens(one.rise, t)}`, color: tone })
     return fit(line.filter(span => span.text !== ''), columns)
   })
   const more = models.length > shown.length && room > 1 ? [dim(`+${models.length - shown.length}`)] : []

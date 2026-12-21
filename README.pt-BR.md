@@ -23,7 +23,7 @@ Depois rode `/cockpit demo` para ver, em cerca de um minuto, tudo o que a faixa 
 
 | Item | Significado |
 | --- | --- |
-| `✻` | Modelo em uso. O ícone respira enquanto o modelo responde, floresce ao terminar e fica vermelho por um instante se a resposta falhar. O nome se desfaz em partículas quando você troca de modelo. |
+| `✻` | Modelo em uso. O ícone respira enquanto o modelo responde, floresce ao terminar e fica vermelho por um instante se a resposta falhar. O nome se desfaz em partículas quando você troca de modelo. O ícone e o nome ficam na cor da família do modelo. |
 | `◔ ◑ ◕ ● ◉` | Nível de esforço, do baixo ao máximo. |
 | `5h` | Uso da janela de cota de 5 horas. |
 | `7d` | Uso da janela de cota semanal. |
@@ -126,7 +126,7 @@ O total é medido. As partes são estimativas do próprio Claude Code, ajustadas
 A cota chega como um número só para a conta inteira, sem dizer qual modelo gastou. Por isso, cada sessão anota os tokens dos próprios pedidos, incluindo os dos agentes, e as linhas somam todas as sessões desta máquina, abertas ou já fechadas.
 
 - Os números são o que cada modelo leu pela primeira vez ou escreveu, e a barra é a parte dele naquela janela. O que ele relê do cache do prompt fica de fora: é um volume muito maior e pesa bem menos.
-- O modelo desta sessão aparece na cor que tem na faixa, e um modelo trabalhando agora, na conversa ou num agente, respira ao lado do nome, como o ícone da faixa. As linhas acompanham cada pedido assim que ele termina, da conversa ou de um agente, e o `↑12k` é o que um modelo ganhou na última leva de trabalho; some um minuto depois do último pedido. Trocar de modelo faz o novo gravar a conversa inteira no cache dele, o que aparece como um `↑` grande.
+- Cada família de modelos tem a sua cor, a mesma na faixa, no que está rodando, aqui e nas outras sessões: Opus laranja, Sonnet azul, Haiku verde-azulado, Fable rosa, qualquer outro cinza. O modelo desta sessão aparece em negrito, e um modelo trabalhando agora, na conversa ou num agente, respira ao lado do nome, como o ícone da faixa. As linhas acompanham cada pedido assim que ele termina, da conversa ou de um agente, e o `↑12k` é o que um modelo ganhou na última leva de trabalho; some um minuto depois do último pedido. Trocar de modelo faz o novo gravar a conversa inteira no cache dele, o que aparece como um `↑` grande.
 - São tokens, não uma fatia da cota: cada modelo pesa diferente nela, e o Claude Code não informa quanto.
 - Ficam de fora outras máquinas, os aplicativos do Claude, sessões sem este mod e tudo o que veio antes de ele ser instalado ou atualizado para a 0.7.0. A primeira linha diz desde quando ele conta.
 

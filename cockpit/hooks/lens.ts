@@ -2,6 +2,7 @@ import type { SessionContextBreakdown } from 'claude-code'
 
 import type { Lens, LensPart, Named } from '../types'
 import { cellWidth, fixedTokens, shortTokens } from './band'
+import type { ModelColor } from './band'
 import type { Messages } from './i18n'
 
 // Pure logic of the context rows: what fills it, and the names that weigh the most.
@@ -14,7 +15,7 @@ const LIMIT = '┆'
 const TOPS = { tools: 3, fixed: 2 }
 
 // a run of text in one tone, for the rows under the band
-export type Span = { text: string; color?: 'claude' | 'suggestion' | 'success' | 'inactive' | 'warning' | 'error'; isDim?: boolean; isBold?: boolean }
+export type Span = { text: string; color?: ModelColor | 'suggestion' | 'success' | 'warning' | 'error'; isDim?: boolean; isBold?: boolean }
 
 export const spanWidth = (spans: readonly Span[]) => spans.reduce((n, one) => n + cellWidth(one.text), 0)
 

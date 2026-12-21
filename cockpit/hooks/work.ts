@@ -1,5 +1,5 @@
 import type { Activity, Doing, Ended, Job, JobKind, Peer, UsageWindow, Work } from '../types'
-import { REST_ICON, cellWidth, isActive, isSameWindow, modelName, shortTokens, timeLabel } from './band'
+import { REST_ICON, cellWidth, isActive, isSameWindow, modelName, shortTokens, timeLabel, modelColor } from './band'
 import type { Messages } from './i18n'
 import { fit, toolName } from './lens'
 import type { Span, View } from './lens'
@@ -163,7 +163,7 @@ const MARKS: Record<Exclude<JobKind, 'agent'>, Span> = { shell: { text: '▪', c
 
 // `tool` has a column of its own, with `words` beside it; with no tool, the words take both
 // `isName`: a folder's name, written as it is
-type Row = { mark: Span; isName?: boolean; label: string; model: string; tool: string; words: string; suffix: string; color?: Span['color']; time: string; tokens: number }
+type Row = { mark: Span; isName?: boolean; label: string; model: string; modelTone?: Span['color']; tool: string; words: string; suffix: string; color?: Span['color']; time: string; tokens: number }
 const BLANK: Omit<Row, 'mark' | 'label'> = { model: '', tool: '', words: '', suffix: '', time: '', tokens: 0 }
 
 function endedRow(one: Ended, hasFailed: boolean, t: Messages, now: number): Row {
@@ -171,6 +171,7 @@ function endedRow(one: Ended, hasFailed: boolean, t: Messages, now: number): Row
     mark: hasFailed ? { text: '✗', color: 'error' } : { text: '✓', color: 'success' },
     label: one.label,
     model: one.model ? modelName(one.model, t) : '',
+    modelTone: modelColor(one.model),
     tool: '',
     words: `${hasFailed ? t.work.failed : t.work.done} ${timeLabel(one.at, now, t)}`,
     suffix: '',
@@ -184,9 +185,10 @@ function endedRow(one: Ended, hasFailed: boolean, t: Messages, now: number): Row
 function jobRow(job: Job, one: Pulse | undefined, isQuiet: boolean, beat: string, t: Messages, now: number): Row {
   const still = one ? now - one.since : 0
   return {
-    mark: job.kind !== 'agent' ? MARKS[job.kind] : isQuiet ? { text: REST_ICON, color: 'warning' } : { text: beat, color: 'claude' },
+    mark: job.kind !== 'agent' ? MARKS[job.kind] : isQuiet ? { text: REST_ICON, color: 'warning' } : { text: beat, color: modelColor(job.model) },
     label: job.label,
     model: job.model ? modelName(job.model, t) : '',
+    modelTone: modelColor(job.model),
     tool: one?.doing?.tool ?? '',
     words: job.kind !== 'agent' ? t.work[job.kind] : one ? (one.doing ? one.doing.target : t.work.thinking) : '',
     suffix: still >= 60_000 ? ` · ${age(still)}` : '',
@@ -200,7 +202,7 @@ const countOf = (kind: JobKind, n: number, t: Messages) => t.counts[kind][n === 
 
 function peerRow(one: Peer, t: Messages, now: number): Row {
   const isWaiting = one.status === 'waiting'
-  const row = { ...BLANK, isName: true, label: one.name, model: one.model ? modelName(one.model, t) : '', time: age(now - one.since) }
+  const row = { ...BLANK, isName: true, label: one.name, model: one.model ? modelName(one.model, t) : '', modelTone: modelColor(one.model), time: age(now - one.since) }
   if (isWaiting) return { ...row, mark: { text: '◆', color: 'warning' }, words: t.work.waiting, color: 'warning' }
   const mark: Span = { text: '▸', color: 'suggestion' }
   // its agents go on by themselves
@@ -244,8 +246,8 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
     const room = Math.min(doing, left - size.model - size.time - size.tokens)
     const tone: Pick<Span, 'color' | 'isDim'> = one.color ? { color: one.color } : { isDim: true }
     const spans: Span[] = [...head, { text: padded(one.isName ? one.label : capital(one.label), label) }]
-    // in the color the band gives the model
-    if (size.model) spans.push({ text: `  ${padded(one.model, size.model - 2)}`, color: 'claude' })
+    // in the color of its family, as everywhere a model is named
+    if (size.model) spans.push({ text: `  ${padded(one.model, size.model - 2)}`, color: one.modelTone ?? 'claude' })
     spans.push({ text: '  ' })
     const inTool = Math.min(room, besideTool(one))
     if (inTool) spans.push({ text: padded(one.tool, inTool), ...(one.color ? { color: one.color } : {}) })
