@@ -129,7 +129,7 @@ export const back: { tokens: number | null } = { tokens: null }
 // ---------- the context count, live ----------
 // The exact figure comes at the end of each model request. Until then the text streaming in is counted roughly.
 
-export const gauge: { compactions: number; anchor: number | null; streamed: number; isMeasured: boolean; said: number; hasAnswer: boolean } = {
+export const gauge: { compactions: number; anchor: number | null; streamed: number; isMeasured: boolean; said: number; answerAt: number | null } = {
   // compactions under way
   compactions: 0,
   // the last exact total, and the tokens that came in since
@@ -139,8 +139,8 @@ export const gauge: { compactions: number; anchor: number | null; streamed: numb
   isMeasured: false,
   // of all that came in since the mod began, what the person and the model wrote. The rest came from the tools.
   said: 0,
-  // whether a response came, of the conversation or of an agent, since the quota was last read: it brings the figures with it
-  hasAnswer: false,
+  // when the last response began, of the conversation or of an agent, until the quota it brought is read
+  answerAt: null,
 }
 
 export function liveTarget(): number | null {

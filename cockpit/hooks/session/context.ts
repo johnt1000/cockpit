@@ -3,6 +3,7 @@ import type { EngineInterface, ModelUsage } from 'claude-code'
 import type { ContextUsage } from '../../types'
 import { fixedTokens, isCut, liveContext, withLimit } from '../band'
 import { play, wake } from './clock'
+import { refreshContextLimit } from './config'
 import { back, changeLive, chosen, forgetLive, gauge, liveTarget, readLive, readReading, save } from './state'
 
 // What happens to the context figure: a request or a turn that ends, a conversation that was cut, a compaction.
@@ -15,6 +16,8 @@ export async function measureRequest($: EngineInterface, usage: ModelUsage, one:
   gauge.anchor = total
   gauge.streamed = 0
   gauge.isMeasured = true
+  // Claude Code settles the window it compacts at while the first turn starts, and tells that of the model until then
+  if (one.isFirst) await refreshContextLimit($)
   if (!(await readReading($))?.context) await openContext($, total)
   const opened = one.isFirst && before !== null ? Math.max(0, total - before - usage.output_tokens) : 0
   gauge.said = one.said + opened + Math.max(0, usage.output_tokens - one.calls)

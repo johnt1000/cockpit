@@ -1,7 +1,7 @@
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, HookStream, TurnStepChunk, TurnStepResult } from 'claude-code'
 
 import type { SharedQuota } from '../../types'
-import { hasLater, isSameAccount, isSameQuota, laterOf, readShared, stillKnown, toShared, toWindows } from '../band'
+import { hasLater, isOutdated, isSameAccount, isSameQuota, laterOf, readShared, stillKnown, toShared, toWindows } from '../band'
 import { playLevels } from './changes'
 import { wake } from './clock'
 import { followRhythm } from './ledger'
@@ -25,10 +25,28 @@ async function storedQuota($: EngineInterface): Promise<SharedQuota | null> {
   return readShared(await $.store.get('quota'), await $.clock.now())
 }
 
+// A response as it comes, noting when it began: the quota it brings is that of then, and Claude Code tells it only once it is over. Of two
+// at a time, here or in another session, the one that ends last may be the one that began first.
+export async function* timed($: EngineInterface, response: HookStream<TurnStepChunk, TurnStepResult>): AsyncGenerator<TurnStepChunk> {
+  let began: number | null = null
+  let isOver = false
+  for await (const piece of response) {
+    began ??= await $.clock.now()
+    if (piece.kind === 'stop') {
+      isOver = true
+      gauge.answerAt = began
+    }
+    yield piece
+  }
+  // one that did not come in pieces has no last one
+  if (!isOver && (await response.result)?.stopReason) gauge.answerAt = began ?? (await $.clock.now())
+}
+
 // This session has a fresh reading: leave it for the others.
 export async function shareQuota($: EngineInterface, now: number): Promise<void> {
   try {
-    const mine = toShared((await readReading($))?.windows ?? [], now)
+    const one = await readReading($)
+    const mine = toShared(one?.windows ?? [], one?.readAt ?? now)
     if (mine.windows.length === 0) return
     const held = await $.store.get('quota', { isVersioned: true })
     const stored = readShared(held.value, now)
@@ -54,10 +72,8 @@ async function adoptQuota($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
   // what this one holds may have no date, as the mod is loaded into an open session
   const isDated = before.readAt !== undefined
-  const isNewer = isDated ? shared.at > (before.readAt ?? 0) : hasLater(shared.windows, before.windows, now)
+  const isNewer = isDated ? shared.at !== before.readAt && !isOutdated(shared.at, before.readAt, now) : hasLater(shared.windows, before.windows, now)
   if (!isNewer || !isSameAccount(before.windows, shared.windows)) return
-  // a response of before is no longer the last word
-  gauge.hasAnswer = false
   await save($, previous => {
     const windows = toWindows(shared.windows, previous.windows, now, shared.at)
     return { ...previous, windows: isDated ? windows : laterOf(windows, previous.windows), readAt: shared.at }

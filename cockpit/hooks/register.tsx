@@ -1,7 +1,7 @@
 import type { Register } from 'claude-code'
 
 import type { ContextUsage, UsageWindow } from '../types'
-import { answeredAt, chosenModel, COLD_MIN_TOKENS, compactedContext, estimateTokens, fullerModel, isPlanRule, lastRead, loadedContext, toContextUsage, toWindows } from './band'
+import { answeredAt, chosenModel, COLD_MIN_TOKENS, compactedContext, estimateTokens, fullerModel, isOutdated, isPlanRule, lastRead, loadedContext, toContextUsage, toWindows } from './band'
 import { MESSAGES } from './i18n'
 import type { Locale } from './i18n'
 import { leftAfter, wakesOf } from './wake'
@@ -16,7 +16,7 @@ import { followRhythm, recordSpent, saveSpent, tidySpent } from './session/ledge
 import { alertContext, syncAlerts } from './session/notices'
 import { announce, isPresent, leaveOthers, noteFailure, setPresence, toStatus, watchPeers } from './session/others'
 import { closeDetail, followCompaction, followSpend, lensOnShow, refreshDetail, toggleDetail } from './session/rows'
-import { applyOff, followOthers, recallNoQuota, rememberNoQuota, shareQuota, startFollowing, stopFollowing } from './session/share'
+import { applyOff, followOthers, recallNoQuota, rememberNoQuota, shareQuota, startFollowing, stopFollowing, timed } from './session/share'
 import {
   aside,
   back,
@@ -283,7 +283,7 @@ export const register: Register = (on, options) => {
       let written = 0
       let heard = 0
       let heardAt = since
-      for await (const chunk of stream) {
+      for await (const chunk of timed($, stream)) {
         // only what the model writes is a sign of life: the engine's own chunks come while nothing arrives, too
         if (chunk.kind === 'text' || chunk.kind === 'thinking') written += estimateTokens(chunk.text)
         else if (chunk.kind === 'input') written += estimateTokens(chunk.json)
@@ -299,7 +299,6 @@ export const register: Register = (on, options) => {
         yield chunk
       }
       const r = await stream.result
-      if (r?.stopReason) gauge.hasAnswer = true
       try {
         await recordSpent($, r.usage, e.model)
         followSpend($)
@@ -322,7 +321,7 @@ export const register: Register = (on, options) => {
     const stream = next(e)
     const { said } = gauge
     let calls = 0
-    for await (const chunk of stream) {
+    for await (const chunk of timed($, stream)) {
       if (chunk.kind === 'text' || chunk.kind === 'thinking') {
         const tokens = estimateTokens(chunk.text)
         gauge.streamed += tokens
@@ -340,7 +339,6 @@ export const register: Register = (on, options) => {
       yield chunk
     }
     const r = await stream.result
-    if (r?.stopReason) gauge.hasAnswer = true
     mainTurn.doing = doingOf(r?.toolUses ?? [])
     announce($)
     return r
@@ -354,18 +352,21 @@ export const register: Register = (on, options) => {
     const now = await $.clock.now()
     const before = await readReading($)
     const context = toContextUsage(e.context)
-    // with no response since, they are those of an older one, and another session may have read later ones. One that nobody saw come moves
-    // a figure: a window that has only left the list says nothing of the others.
+    // with no response since, they are those of an older one, which says nothing new. One that nobody saw come moves a figure: a window that
+    // has only left the list says nothing of the others.
     const isMoved = e.rateLimits.some(w => !reported.some(one => one.kind === w.kind && one.percentUsed === w.percentUsed && one.resetsAt === w.resetsAt))
-    const isRead = e.rateLimits.length > 0 && (gauge.hasAnswer || (isMoved && e.changed?.includes('rateLimits') === true))
+    const isNews = gauge.answerAt !== null || (isMoved && e.changed?.includes('rateLimits') === true)
     reported = e.rateLimits
+    // the word of a response can come long after it, once a command of the turn is over, and another may have been read since
+    const readAt = gauge.answerAt ?? now
+    const isRead = e.rateLimits.length > 0 && isNews && !isOutdated(readAt, before?.readAt, now)
     // a response that brings no window: the account has no plan quota
-    const hasNone = gauge.hasAnswer && e.rateLimits.length === 0 && (before?.windows.length ?? 0) === 0
-    gauge.hasAnswer = false
+    const hasNone = gauge.answerAt !== null && e.rateLimits.length === 0 && (before?.windows.length ?? 0) === 0
+    gauge.answerAt = null
     await save($, previous => ({
       ...previous,
-      windows: isRead ? toWindows(e.rateLimits, previous.windows, now) : previous.windows,
-      readAt: isRead ? now : previous.readAt,
+      windows: isRead ? toWindows(e.rateLimits, previous.windows, now, readAt) : previous.windows,
+      readAt: isRead ? readAt : previous.readAt,
       lastKnown: isRead ? null : previous.lastKnown,
       hasNoQuota: isRead ? false : hasNone || previous.hasNoQuota,
       context: context ?? (gauge.compactions > 0 || previous.context?.isEstimate ? previous.context : null),

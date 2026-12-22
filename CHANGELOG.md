@@ -15,7 +15,7 @@ What changed in each version of cockpit, newest first. Versions follow [semantic
 - A workflow has its row in what is at work, so "nothing running" is no longer said between two of its phases.
 - What moves on the band, the blinking cells and the figures on their way up, takes the color of the model, as the icon does.
 - The countdown of the prompt cache leaves when you choose another model.
-- A turn that dies with no response no longer brings an older figure of the quota back, here and in the other sessions.
+- With several agents or sessions at work, the quota no longer goes back to an older figure as a long response ends: each reading counts from when its response began. Nor does a turn that is stopped, or dies with no response, bring one back, here and in the other sessions.
 - A clock that is set back no longer leaves every session with an old figure of the quota until its hour comes again.
 - Agents that go on working after a `/resume` or a `/branch` stay on the band, as they did after a `/clear`.
 - `↑` leaves a minute after its own window rose, when two of them rise at different moments.

@@ -200,6 +200,9 @@ const TTL_MS = { '5m': 5 * 60_000, '1h': HOUR_MS }
 export const answeredAt = (cache: { expiresAt?: number; ttl?: keyof typeof TTL_MS } | undefined, now: number): number | undefined =>
   cache?.expiresAt === undefined || cache.ttl === undefined ? undefined : Math.min(now, cache.expiresAt - TTL_MS[cache.ttl])
 
+// Whether a later reading stands already. What is dated ahead of the clock was read before the clock was set back.
+export const isOutdated = (at: number, standing: number | undefined, now: number): boolean => standing !== undefined && standing <= now && at < standing
+
 // As the mod is loaded into an open session: what Claude Code holds or what the mod had followed until then, whichever was read last. It
 // goes by the date, since a quota can go down as well, with another plan.
 type Read = { windows: UsageWindow[]; readAt?: number }

@@ -185,6 +185,23 @@ test('the first turn of a session tells the context as it goes, however long it 
   expect(toasts).toEqual(['Context at 75%'])
 })
 
+// until that turn, the whole window of the model: with nothing in it, or with a conversation just brought back
+for (const [what, before] of [['a new conversation', {}], ['one brought back', { tokens: 90_000, percent: 9 }]] as const)
+  test(`the first turn goes by the window Claude Code compacts at, settled as it starts: ${what}`, { options: { animations: false } }, async ($, on) => {
+    requests(on, [100_000, 200_000, 300_000, 360_000].map(total => ({ total })))
+    const { text, toasts, session } = await open($, on, { context: { window: 1_000_000, ...before, breakdown: limits(1_000_000, 967_000) } })
+    const step = stepOf($)
+    await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+    session.context = { ...session.context, breakdown: limits(400_000, 367_000) }
+    const seen: (string | undefined)[] = []
+    for (let i = 0; i < 4; i++) {
+      await step(i)
+      seen.push(await text(/%$/))
+    }
+    expect(seen).toEqual(['25%', '50%', '75%', '90%'])
+    expect(toasts).toEqual(['Context at 75%', 'Context at 90%'])
+  })
+
 test('a compaction shows with the animations off, and nothing that belongs to a session at rest', { options: { animations: false } }, async ($, on) => {
   let finish: () => void = () => {}
   const gate = new Promise<void>(resolve => {

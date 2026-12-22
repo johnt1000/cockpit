@@ -1,10 +1,10 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Rhythm, UsageWindow } from '../types'
-import { answeredAt, bar, emptied, isCarriedOn, isOldReading, isSameAccount, lastRead, laterOf, PACED, quotaLevel, stillKnown, timeLabel, toShared, toWindows, windowName } from './band'
+import { answeredAt, bar, emptied, isCarriedOn, isOldReading, isOutdated, isSameAccount, lastRead, laterOf, PACED, quotaLevel, stillKnown, timeLabel, toShared, toWindows, windowName } from './band'
 import { MESSAGES } from './i18n'
 import { burstEta, forecast, isOnCourse, paceEta, paceStaleAt, unusedShare, withReading } from './pace'
-import { answering, at, BAND, bandAt, five, HOUR, MIN, NOW, open, reading, ROOM, screenOf, slotsOf, SLOW_MS, storing, week } from './testing'
+import { answering, at, BAND, bandAt, five, HOUR, MIN, NOW, open, reading, ROOM, screenOf, slotsOf, SLOW_MS, storing, usageOf, week } from './testing'
 
 const windowOf = (kind: string, percentUsed: number, hoursLeft: number): UsageWindow => ({ kind, percentUsed, resetsAt: new Date(NOW + hoursLeft * HOUR).toISOString() })
 
@@ -351,6 +351,13 @@ test('a reading dated by a clock that was set back since does not hold the later
   await clock.advance(31_000)
   expect(await text(/^[35]0%$/)).toBe('50%')
   expect(held.quota).toEqual(toShared(toWindows([five(50), week(44)], [], NOW), NOW))
+  // set back by less than a minute, it is taken, and the next one of this session all the same
+  held.quota = { at: (await clock.now()) + 50_000, windows: [five(55), week(45)] }
+  await clock.advance(31_000)
+  expect(await text(/^5\d%$/)).toBe('55%')
+  await reading($, [five(57), week(45)])
+  expect(await text(/^5\d%$/)).toBe('57%')
+  expect([undefined, 4, 5, 6, 12].map(standing => isOutdated(5, standing, 9))).toEqual([false, false, false, true, false])
 })
 
 test('what was read last is told by the date, and with none it is what the mod had followed', () => {
@@ -395,6 +402,100 @@ test('a turn that dies with no response does not bring back the figures of an ol
   // a response that no turn told of moves a figure, and is read
   await $.session.measure({ changed: ['rateLimits'], context: ROOM, rateLimits: [five(52, 4), week(45)] } as never)
   expect(await figures()).toEqual(['52%', '45%', '52,45'])
+})
+
+// Responses that begin when they are asked for, and end when the test says so. What moved a whole point is told in between the last piece and
+// the end, as Claude Code does.
+const responding = ($: any, on: any) => {
+  const ends = new Map<string, Promise<void>>()
+  on('turn.step', async function* (_: unknown, e: { turnId: string; index: number }) {
+    yield { kind: 'thinking', index: 0, text: 'hm' } as never
+    await ends.get(e.turnId)
+    yield { kind: 'stop', stopReason: 'tool_use', usage: usageOf(1_000, 0) } as never
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'tool_use', usage: null } as never
+  })
+  return async (id: string, agentId?: string) => {
+    let end = () => {}
+    ends.set(id, new Promise(over => (end = over)))
+    await $.turn.start({ turnId: id, agentId, text: '' })
+    const pieces = $.turn.step({ turnId: id, agentId, index: 0, model: 'claude-opus-5-5', messageCount: 1 })[Symbol.asyncIterator]()
+    await pieces.next()
+    return async (told?: object[]) => {
+      end()
+      await pieces.next()
+      if (told) await reading($, told)
+      await pieces.next()
+    }
+  }
+}
+
+test('a response tells the quota of when it began, whenever Claude Code passes it on and whoever has read it since', { options: { animations: false } }, async ($, on) => {
+  const held = storing(on, { told: [] }) as { quota?: { at: number; windows: object[] } }
+  const respond = responding($, on)
+  const { text, clock, complete } = await open($, on, { context: ROOM })
+  const figures = async () => [await text(/^[6-8]\d%$/), ...(held.quota?.windows as { percentUsed: number }[]).map(w => w.percentUsed)]
+  await reading($, [five(60, 4), week(40)])
+  // it asks for a command and moves no window: Claude Code tells nothing of it until the turn is stopped, before this session looks at the store
+  await (await respond('t1'))()
+  await clock.advance(20 * MIN)
+  held.quota = { at: clock.now(), windows: [five(74, 4), week(43)] }
+  await clock.advance(2_000)
+  await $.session.measure({ changed: ['cost'], context: ROOM, rateLimits: [five(60.4, 4), week(40)] } as never)
+  await complete('aborted')
+  expect(await figures()).toEqual(['60%', 74, 43])
+  await clock.advance(31_000)
+  expect(await figures()).toEqual(['74%', 74, 43])
+  // one that takes minutes: another session reads more before it is over
+  const end = await respond('t1')
+  await clock.advance(MIN)
+  held.quota = { at: clock.now(), windows: [five(78, 4), week(44)] }
+  await clock.advance(MIN)
+  await end([five(76, 4), week(44)])
+  expect(await figures()).toEqual(['78%', 78, 44])
+  // and the next one is later than both
+  await (await respond('t1'))([five(79, 4), week(44)])
+  expect(await figures()).toEqual(['79%', 79, 44])
+  // a request of its own that Claude Code shows to no one is of now, and not of that response
+  await clock.advance(5 * MIN)
+  await reading($, [five(80, 4), week(44)])
+  expect([...(await figures()), held.quota?.at]).toEqual(['80%', 80, 44, clock.now()])
+  // unless it moves less than a point: of that one nobody knows when it was
+  await clock.advance(MIN)
+  held.quota = { at: clock.now(), windows: [five(85, 4), week(45)] }
+  await clock.advance(31_000)
+  await $.session.measure({ changed: ['cost'], context: ROOM, rateLimits: [five(80.4, 4), week(44)] } as never)
+  expect([await text(/^8\d%$/), (held.quota.windows[0] as { percentUsed: number }).percentUsed]).toEqual(['85%', 85])
+})
+
+test('a burst goes by when each response began, and not by when it was over', { options: { animations: false } }, async ($, on) => {
+  const respond = responding($, on)
+  const { text, clock } = await open($, on, { context: ROOM })
+  const isLit = async () => (await text(/^⚠/)) !== undefined
+  // ten minutes to its end, and two more readings close after it: sixteen points in twelve minutes, and not in two
+  const end = await respond('t1')
+  await clock.advance(10 * MIN)
+  await end([five(40, 1.5)])
+  await clock.advance(MIN)
+  await reading($, [five(47, 1.5)])
+  expect(await isLit()).toBe(false)
+  await clock.advance(MIN)
+  await reading($, [five(56, 1.5)])
+  expect(await isLit()).toBe(true)
+})
+
+test('of the responses of an agent and of the conversation at once, the one that began last tells the quota', { options: { animations: false } }, async ($, on) => {
+  const respond = responding($, on)
+  const { text, clock } = await open($, on, { context: ROOM })
+  await reading($, [five(60, 4)])
+  await clock.advance(MIN)
+  const endOfAgent = await respond('a1', 'a1')
+  await clock.advance(MIN)
+  await (await respond('t1'))([five(64, 4)])
+  await clock.advance(MIN)
+  await endOfAgent([five(62, 4)])
+  expect([await text(/^6\d%$/), await text(/^↑/)]).toEqual(['64%', undefined])
+  await (await respond('t1'))([five(65, 4)])
+  expect(await text(/^6\d%$/)).toBe('65%')
 })
 
 test('a response that moves no window still says that the figures are of now', { options: { animations: false } }, async ($, on) => {
