@@ -43,7 +43,7 @@ Both must pass, on Claude Code 2.1.333 and on the current version: the CI runs t
 
 ## Checking against the real Claude Code
 
-`claude plugin test` answers in the engine's place, so what depends on what Claude Code itself does is walked against it. Before the version goes up, the walk must pass on the oldest version and on the current one:
+`claude plugin test` answers in the engine's place, so what depends on what Claude Code itself does is walked against it. The CI walks it on each version it tests, and `passed` waits for that: where a job of the walk fails with nothing changed, run it again. Before the version goes up, the walk must pass on the oldest version and on the current one:
 
 ```
 python3 real-engine/walk.py
@@ -60,7 +60,7 @@ Name parts to run only those, as in `python3 real-engine/walk.py others command`
 
 What stands on `main` is what people install, from the moment it is pushed, and each of them gets a version number only once: what is mended under the same number never reaches whoever took it first. So the version goes up in the last commit, once the CI has passed on those before it.
 
-A push to `next` runs the CI and reaches nobody: `git push origin HEAD:next` first, then `git push origin HEAD:main`, with the same commits, once the check named `passed` is green.
+`main` takes only a commit whose check named `passed` is green. A push to `next` runs the CI and reaches nobody: `git push origin HEAD:next` first, then `git push origin HEAD:main`, with the same commits, once it is green.
 
 The version stands in `cockpit/.claude-plugin/plugin.json` and at the top of `CHANGELOG.md`. A tag such as `v0.14.2` makes the release, with the text of that version in the changelog, after every check has passed on its commit. It fails when the three do not agree, or when the commit of the tag is not on `main`.
 

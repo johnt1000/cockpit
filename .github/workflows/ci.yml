@@ -44,9 +44,8 @@ jobs:
       - run: claude plugin test ./cockpit
 
   # the mod in the real Claude Code, in a terminal, with a made-up server for the API: what the tests answer in its place.
-  # Not required yet: it has only run on macOS, and until it has been green here it holds back no push and no release
+  # It reads the screen against the clock: where a job fails with nothing changed, run that job again
   engine:
-    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -80,11 +79,11 @@ jobs:
 
   # the one check that the protection of main asks for: the jobs and versions above can change without touching it
   passed:
-    needs: [test, picture]
+    needs: [test, engine, picture]
     # always: a rule takes a skipped check for a passed one, so this one runs after a failure too
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Every required job passed
-        run: '[ "${{ needs.test.result }} ${{ needs.picture.result }}" = "success success" ]'
+        run: '[ "${{ needs.test.result }} ${{ needs.engine.result }} ${{ needs.picture.result }}" = "success success success" ]'
