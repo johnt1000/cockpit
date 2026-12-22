@@ -203,7 +203,7 @@ At install time Claude Code may warn that a hook "may approve or rewrite every t
 | 2.1.333 or later | The band, and the rows by click |
 | 2.1.337 or later | The shortcuts as well |
 
-Every change is tested on 2.1.333 and on 2.1.353. In the terminal the band opens its rows; in the desktop app, in VS Code and on mobile it shows the band alone.
+Every change is tested on 2.1.333 and on 2.1.355. In the terminal the band opens its rows; in the desktop app, in VS Code and on mobile it shows the band alone.
 
 ## Troubleshooting
 

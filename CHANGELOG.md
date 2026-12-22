@@ -2,7 +2,7 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
-## 0.15.0 (unreleased)
+## 0.15.0 (2026-12-22)
 
 ### What was told and was not so
 

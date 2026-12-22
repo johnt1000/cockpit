@@ -203,7 +203,7 @@ Na instalação, o Claude Code pode avisar que um hook "may approve or rewrite e
 | 2.1.333 ou mais recente | A faixa, e as linhas de detalhe por clique |
 | 2.1.337 ou mais recente | Também os atalhos |
 
-Cada mudança é testada na 2.1.333 e na 2.1.353. No terminal a faixa abre as linhas de detalhe; no aplicativo de desktop, no VS Code e no celular ela mostra só a faixa.
+Cada mudança é testada na 2.1.333 e na 2.1.355. No terminal a faixa abre as linhas de detalhe; no aplicativo de desktop, no VS Code e no celular ela mostra só a faixa.
 
 ## Solução de problemas
 

@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         # the oldest version the README promises, and the one in use
-        claude-code: ['2.1.333', '2.1.353']
+        claude-code: ['2.1.333', '2.1.355']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
