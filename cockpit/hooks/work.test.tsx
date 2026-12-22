@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { MESSAGES } from './i18n'
 import { agent, BAND, doing, MIN, NOW, plain, SLOW_MS, working } from './testing'
-import { isQuiet, limitOf, NONE, settled, stuckFor, workRows } from './work'
+import { doingOf, isQuiet, limitOf, NONE, settled, stuckFor, workRows } from './work'
 
 // ---------- what is at work, and what only seems to be stuck ----------
 
@@ -26,6 +26,17 @@ test('the time a call was given is the longest of those asked for at once, in th
   expect(limitOf([{ name: 'Bash', input: { command: 'ls' } }, { name: 'Read' }])).toBe(undefined)
   expect(limitOf([{ name: 'mcp__server__wait', input: { timeout: 900 } }, { name: 'Bash', input: { timeout: 'soon' } }, { name: 'X', input: null }])).toBe(undefined)
   expect(limitOf([])).toBe(undefined)
+})
+
+test('of an address only the site is shown, whatever a password before it holds', () => {
+  const site = (url: string) => doingOf([{ name: 'WebFetch', input: { url } }])?.target
+  expect(site('https://docs.example.com/a?b=c@d')).toBe('docs.example.com')
+  expect(site('https://user:pass@docs.example.com:443/3/?q=1')).toBe('docs.example.com')
+  for (const secret of ['P@ssw0rd', 'c:d@e', '@', 'a%40b', 'x:y:z']) expect(`${secret} ${site(`https://admin:${secret}@docs.example.com:8080/x`)}`).toBe(`${secret} docs.example.com`)
+  expect(site('https://token@docs.example.com')).toBe('docs.example.com')
+  expect(site('git+ssh://git:to@ken@docs.example.com/x')).toBe('docs.example.com')
+  // a / or a ? in the password cuts the address in the middle of it: nothing is shown rather than a part of it
+  for (const url of ['https://admin:p/w@docs.example.com', 'https://admin:p?w@docs.example.com/x', 'https://admin:p#w@docs.example.com', 'admin:pw@docs.example.com', 'https://', '']) expect(`${url} ${site(url)}`).toBe(`${url} `)
 })
 
 test('an agent that goes on writing for minutes is not drawn as stuck, and one that falls silent is', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {

@@ -4,7 +4,7 @@ import type { Messages } from './i18n'
 import { fit, toolName } from './lens'
 import type { Span, View } from './lens'
 
-// Pure logic of what goes on beside the conversation: agents, background shells and monitors.
+// Pure logic of what goes on beside the conversation: agents, workflows, background shells and monitors.
 
 export const NONE: Work = { jobs: [], failed: [], from: null, since: 0 }
 const GRACE_MS = 2_000
@@ -153,6 +153,9 @@ export function age(ms: number): string {
 }
 
 const TARGETS = ['description', 'file_path', 'notebook_path', 'pattern', 'query', 'url'] as const
+// The site of an address, and nothing of the name and password that may stand before it: these can hold any character, an @ as well.
+// One written in any other way has no site to show.
+const SITE = /^[a-z][a-z\d+.-]*:\/\/(?:[^/?#\\]*@)?([\p{L}\p{N}.-]+)(?::\d*)?(?:[/?#\\]|$)/iu
 
 // What a call is about, in the words of its input. Never the command or the prompt: they are long, and can hold a secret.
 // Words the model wrote (a description, a search) can hold a secret: they are shown to the person, and told to no
@@ -163,7 +166,7 @@ function targetOf(input: unknown): { text: string; isPrivate: boolean } {
   const key = TARGETS.find(one => typeof fields[one] === 'string' && fields[one] !== '')
   if (!key) return { text: '', isPrivate: false }
   const value = String(fields[key])
-  if (key === 'url') return { text: /^[a-z]+:\/\/(?:[^/?#@]*@)?([^/?#:]+)/i.exec(value)?.[1] ?? '', isPrivate: false }
+  if (key === 'url') return { text: SITE.exec(value)?.[1] ?? '', isPrivate: false }
   const isFile = key === 'file_path' || key === 'notebook_path'
   return { text: clean(isFile ? (value.split(/[\\/]/).pop() ?? '') : value), isPrivate: !isFile }
 }
@@ -221,7 +224,7 @@ function endedRow(one: Ended, hasFailed: boolean, t: Messages, now: number): Row
   }
 }
 
-// An agent at work breathes with the band; one still for long stops, in the warning color.
+// An agent at work breathes with the band; one silent for long has a ⚠ in place of its icon, and its row in the warning color.
 function jobRow(job: Job, one: Pulse | undefined, isStuck: boolean, beat: string, t: Messages, now: number): Row {
   const step = one ? now - one.since : 0
   return {

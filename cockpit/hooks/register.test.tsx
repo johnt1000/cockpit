@@ -1319,6 +1319,14 @@ test('a session that could not be gathered keeps its key, and an older reading o
   expect(held.quota).toEqual(newer)
 })
 
+test('what no window reaches any more leaves the entry of the silent sessions as well', async ($, on) => {
+  const [old, recent] = [NOW - 9 * 24 * HOUR, NOW - 30 * HOUR].map(at => at - (at % (10 * MIN)))
+  const held = storing(on, { 'spend:past': [spent('claude-opus-5-5', old ?? 0, 5), spent('claude-opus-5-5', recent ?? 0, 7)] })
+  on('session.id', () => ({ value: 'mine' }))
+  await open($, on, { context: ROOM })
+  expect(held['spend:past']).toEqual([spent('claude-opus-5-5', recent ?? 0, 7)])
+})
+
 test('/cockpit demo plays every scene on the band, and leaves what the session holds as it was', { timeoutMs: SLOW_MS }, async ($, on) => {
   const held = storing(on)
   const { text, clock } = await open($, on, { context: ROOM, rateLimits: [{ kind: 'five_hour', percentUsed: 50 }] })

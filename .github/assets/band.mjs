@@ -42,7 +42,7 @@ const familyOf = text => /Opus|Sonnet|Haiku|Fable/.exec(text)?.[0]
 // A line cut where two spaces or more part its columns, each piece with the cell it starts at.
 const fieldsOf = line => [...line.matchAll(/\S+(?: \S+)*/g)].map(m => ({ text: m[0], col: [...line.slice(0, m.index)].length }))
 
-// Each kind of line, as pieces of text with the colors the mod gives them: register.tsx for the band, work.ts, lens.ts and spend.ts for the rows.
+// Each kind of line, as pieces of text with the colors the mod gives them: session/draw.tsx for the band, work.ts, lens.ts and spend.ts for the rows.
 // `isBreathing`: the icon of something at work.
 function bandPieces(line) {
   const family = HUE[familyOf(line)]
@@ -52,11 +52,13 @@ function bandPieces(line) {
     const color = level ? levelOf(Number(level[1])) : family
     let at = col
     let isWarning = false
+    let isWaiting = false
     return words.map((word, i) => {
       const piece = { text: word, col: at }
       at += [...word].length + 1
       if (k === 0 && i === 0) return { ...piece, color: family, isBold: true, isBreathing: true }
-      if (k === 0) return { ...piece, color: word.startsWith('✗') ? HUE.bad : family, isBold: !/^[×✗]/.test(word) }
+      if (word === '◆') isWaiting = true
+      if (k === 0) return { ...piece, color: isWaiting ? HUE.warn : word.startsWith('✗') ? HUE.bad : family, isBold: !isWaiting && !/^[×✗]/.test(word) }
       if (!level) return { ...piece, color: HUE.effort }
       if (/^[⚠↺]/.test(word)) isWarning = word === '⚠'
       if (isWarning) return { ...piece, color: HUE.warn }

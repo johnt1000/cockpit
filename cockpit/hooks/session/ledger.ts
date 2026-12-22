@@ -149,6 +149,9 @@ export async function tidySpent($: EngineInterface): Promise<void> {
       const isKept = await keepPast($, kept, now).catch(() => false)
       if (!isKept) await $.store.set(one, kept, { ifVersion: 0 })
     }
+    // and from the entry they were gathered in
+    const past = readSpent(await $.store.get(SPEND_PAST))
+    if (withSpent(past, [], now).length < past.length) await keepPast($, [], now)
     // the lines of sessions that were killed
     for (const one of (await $.store.keys()).filter(name => name.startsWith(PEER_PREFIX))) {
       const { value, version } = await $.store.get(one, { isVersioned: true })

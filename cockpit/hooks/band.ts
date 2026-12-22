@@ -124,7 +124,7 @@ export function cellWidth(text: string): number {
 // ---------- quota windows ----------
 
 // A weekly window of one model: drawn only once that model has used some of it.
-// Claude Code 2.1.353 sends mods only five_hour and seven_day; this is ready for when it sends the others.
+// Claude Code 2.1.353 sends mods five_hour, seven_day and a gateway's spend_limit, and no window of one model: this is ready for when it does.
 export function isModelWindow(kind: string): boolean {
   return /^seven_day_.+$/.test(kind)
 }

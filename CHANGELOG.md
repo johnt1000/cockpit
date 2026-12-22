@@ -14,6 +14,8 @@ What changed in each version of cockpit, newest first. Versions follow [semantic
 - A workflow has its row in what is at work, so "nothing running" is no longer said between two of its phases.
 - What moves on the band, the blinking cells and the figures on their way up, takes the color of the model, as the icon does.
 - The countdown of the prompt cache leaves when you choose another model.
+- The site of an address is told without the name and password that may stand before it, whatever these hold. With an `@` in the password, a part of it was shown, and told to the other sessions.
+- The tokens by model that are older than a week leave the storage as a session starts.
 
 ### Warnings that arrive
 
@@ -29,7 +31,7 @@ What changed in each version of cockpit, newest first. Versions follow [semantic
 - The weekly `⚠` and `◌` go by the hours you worked in the last week as well as by the clock, once a week of them is counted. A weekend ahead no longer lights `⚠`, nor does one behind keep it silent.
 - The notice comes as the 5-hour window gets on course to run out, with the time at which it would. At 70% a window that is on time no longer gives a notice nor turns yellow.
 - `~` marks a quota figure nobody has read in the last hour, and a `~0%` that came by the clock. `◌` leaves with it, since the quota may have been spent elsewhere.
-- A session you have just opened shows the last quota another one read, dimmed, in place of the sentence that promised it. An account with no plan quota is promised none.
+- A session you have just opened shows the last quota another one read, dimmed, as long as it is recent, in place of the sentence that promised it. An account with no plan quota is promised none.
 - A session left idle over the reset of both windows follows the others again.
 - The spend limit of a Claude gateway has a name in each language, a `⚠` and a notice, and is told in the README.
 
@@ -40,6 +42,7 @@ What changed in each version of cockpit, newest first. Versions follow [semantic
 - A session whose last response failed is told to the others, as `✗` in their rows and, for half an hour, with `◆` on their bands. It used to vanish as one that ended well.
 - `❄` also tells what a conversation you bring back sends again, when its prompt cache has expired.
 - `☾ 14:30`: when a session at rest will wake by itself, for a `/loop` or a scheduled task. It has a line in the rows as well.
+- The README tells what the mod newly reads and keeps: the levels of the quota already told, whether the account has a plan quota, when a response failed, whether the terminal has the focus, the wake-ups of the session, and `Esc` at rest.
 
 ## 0.14.2 (2026-12-22)
 

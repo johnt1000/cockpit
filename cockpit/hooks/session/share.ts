@@ -12,7 +12,8 @@ import { aside, changeIsOff, chosen, readIsOff, readReading, save } from './stat
 import type { Timer } from './state'
 import { armExpiry, armPace, armRise } from './waits'
 
-// What the sessions of this machine share: the last quota reading, and whether the band is off. Two values in the mod's own store.
+// What the sessions of this machine share: the last quota reading, whether the band is off, and whether the account has no plan quota.
+// Three values in the mod's own store.
 
 const SHARE_MS = 30_000
 let shareTimer: Timer | null = null

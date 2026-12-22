@@ -1,7 +1,8 @@
 import type { Peer } from '../types'
 
 // Pure logic of what the open sessions of this machine tell each other. Claude Code gives a mod no list of them,
-// so each one writes a line about itself while it works or waits, and takes it away when it rests or ends.
+// so each one writes a line about itself while it works, waits or stands stopped by a response that failed, and takes it away when it
+// rests or ends.
 
 export const PEER_PREFIX = 'live:'
 export const HEARTBEAT_MS = 25_000

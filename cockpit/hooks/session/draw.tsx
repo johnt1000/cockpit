@@ -90,6 +90,8 @@ type Item = {
   isSpent?: boolean
   count?: string
   isTight?: boolean
+  // the count says so with its ~; with no room for it, the percentage does
+  isEstimate?: boolean
 }
 
 // Pieces have a space between them, and the runs of one piece none.
@@ -205,7 +207,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   if (context) {
     const count = contextCount(context, data, t)
     const base = item('context', t.context, context.percent, { isLive: true })
-    items.push(isCompacting ? { ...base, bar: chosen.isAnimated ? squeezedBar(context.percent, state, now) : base.bar, count: t.compacting } : { ...base, count: count.text, isTight: count.isWarning })
+    items.push(isCompacting ? { ...base, bar: chosen.isAnimated ? squeezedBar(context.percent, state, now) : base.bar, count: t.compacting } : { ...base, count: count.text, isTight: count.isWarning, isEstimate: data.context?.isEstimate })
   } else if (running.some(one => one.kind === 'level' && one.id === 'context')) {
     // draining after a compaction
     items.push(item('context', t.context, 0))
@@ -221,7 +223,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
             part === 'empty' ? { key: part, text, isDim: true } : { key: part, text, color: part === 'filled' ? one.color : tone, isDim: part === 'tip' },
           )
         : [],
-      [{ key: 'percent', text: one.percent, color: one.isRising ? tone : one.color, isBold: true }],
+      [{ key: 'percent', text: one.isEstimate && !d.words && !one.isTight ? `~${one.percent}` : one.percent, color: one.isRising ? tone : one.color, isBold: true }],
     ]
     if (one.rise) pieces.push([one.out ? { key: 'rise', text: one.rise, color: 'warning' } : { key: 'rise', text: one.rise, isDim: true }])
     if (one.out) pieces.push([{ key: 'warning', text: `⚠ ${d.words ? `${t.runsOut} ` : ''}${one.out}`, color: 'warning' }])

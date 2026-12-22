@@ -8,7 +8,7 @@ import { playLevels } from './changes'
 import { aside, changeTick, chosen, mainTurn, readReading, readRhythm, save } from './state'
 import type { Timer } from './state'
 
-// Long waits: a reset, a pace, a cache, a rise. Each one is replaced in one go, with nothing awaited between the cancel and
+// Long waits: a reset, a pace, a cache, a rise, a wake-up. Each one is replaced in one go, with nothing awaited between the cancel and
 // the new timer: two calls cannot leave a stray.
 
 // how often the countdown of the cache is drawn, in its last minute

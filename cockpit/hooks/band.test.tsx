@@ -55,6 +55,26 @@ test('the sentence that stands for the quota gives way where it does not fit', a
   }
 })
 
+test('a context that is an estimate says so with its count or, with no room for it, with its percentage', { options: { animations: false } }, async ($, on) => {
+  const kept = [{ role: 'user', text: 'summary', toolUses: [], toolResults: [] }]
+  on('session.compact', () => ({ messages: kept, tokensAfter: 24_000 }) as never)
+  const { session } = await open($, on, { context: { tokens: 332_000, window: 400_000, percent: 83, breakdown: { totalTokens: 332_000, rawMaxTokens: 400_000, categories: [{ id: 'messages', tokens: 300_000 }] } } })
+  await $.session.compact({ trigger: 'manual', messages: kept } as never)
+  const lineAt = async (columns: number) => {
+    const ui = await $.ui.mount(bandAt(columns))
+    const line = (await screenOf(ui)).at(-1)
+    await ui.unmount()
+    return line
+  }
+  await reading($, [five(10, 4)], { window: 400_000 })
+  expect(await lineAt(100)).toMatch(/ {2}Ctx ▰▱▱▱▱ 14% ~56\.0k\/400k$/)
+  expect(await lineAt(50)).toMatch(/ {2}Ctx ▰▱▱▱▱ ~14%$/)
+  // measured again, it is one no more
+  session.context = { tokens: 60_000, window: 400_000, percent: 15 }
+  await reading($, [five(10, 4)], session.context)
+  expect(await lineAt(50)).toMatch(/ {2}Ctx ▰▱▱▱▱ 15%$/)
+})
+
 // ---------- a quota that is used up ----------
 
 test('a quota that is used up tells until when, on the narrowest band', async ($, on) => {

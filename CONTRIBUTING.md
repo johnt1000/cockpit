@@ -35,7 +35,7 @@ Both must pass, on Claude Code 2.1.333 and on the current version: the CI runs t
 - The other files in `hooks/` are pure functions, and are where most changes belong: `band.ts` (the band's figures), `pace.ts` (the forecasts of the quota), `work.ts`, `lens.ts` and `spend.ts` (the rows), `peers.ts` (what sessions tell each other), `wake.ts` (the wake-ups to come), `demo.ts` (the scenes of `/cockpit demo`).
 - `types/index.d.ts` is the contract of what the mod keeps.
 - Every change comes with a test. Each file of tests runs by itself, beside the others, and goes by its subject; `testing.tsx` holds what they share, with `screenOf`, which gives a drawing as the lines a terminal shows.
-- Something the band shows needs a scene in `/cockpit demo`, a row in the README's table of symbols, in both languages, and a line in `CHANGELOG.md`.
+- Something the band shows needs a scene in `/cockpit demo`, unless only some accounts have it, a row in the README's table of symbols, in both languages, and a line in `CHANGELOG.md`.
 - The moving picture at the top of each README is drawn from the text blocks of that README. After changing one of them, run `node .github/assets/band.mjs`: the CI fails when a picture was left behind.
 
 ## Releasing
@@ -44,10 +44,10 @@ The version stands in `cockpit/.claude-plugin/plugin.json` and at the top of `CH
 
 ## Translations
 
-The texts live in `cockpit/hooks/i18n.ts`, one block for each language. To correct one, change it there. To add a language, add its block, its entry in `resolveLocale`, and its name in `plugin.json` and in both READMEs.
+The texts live in `cockpit/hooks/i18n.ts`, one block for each language. To correct one, change it there. To add a language, add its block, its code to `LOCALES` and its names to `NAMES`, and its name in `plugin.json` and in both READMEs.
 
 Keep the texts short: the band must fit a narrow terminal, and a test fails when a line of the demo does not fit a terminal of 80 columns.
 
 ## Style
 
-Code, comments, commit messages and documents are in English; `README.pt-BR.md` follows `README.md`. Commit messages use `feat:`, `fix:`, `docs:`, `test:` or `ci:` and say what changed for the person using the band.
+Code, comments, commit messages and documents are in English; `README.pt-BR.md` follows `README.md`. Commit messages use `feat:`, `fix:`, `refactor:`, `docs:`, `test:` or `ci:` and say what changed for the person using the band.
