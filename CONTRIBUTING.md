@@ -34,7 +34,7 @@ Both must pass, on Claude Code 2.1.333 and on the current version: the CI runs t
 - Claude Code reads the source of a mod before it loads it. An `atom` is only read and updated in the file that declares it, which is why the other files go through the functions of `state.ts`; and `$` is only passed to a function called by its name.
 - The other files in `hooks/` are pure functions, and are where most changes belong: `band.ts` (the band's figures), `work.ts`, `lens.ts` and `spend.ts` (the rows), `peers.ts` (what sessions tell each other), `demo.ts` (the scenes of `/cockpit demo`).
 - `types/index.d.ts` is the contract of what the mod keeps.
-- Every change comes with a test in `hooks/register.test.tsx`.
+- Every change comes with a test. Each file of tests runs by itself, beside the others: `rows.test.tsx` holds the rows under the band, `register.test.tsx` the rest, and `testing.tsx` what they share.
 - Something the band shows needs a scene in `/cockpit demo`, a row in the README's table of symbols, in both languages, and a line in `CHANGELOG.md`.
 - The moving picture at the top of each README is drawn from the text blocks of that README. After changing one of them, run `node .github/assets/band.mjs`: the CI fails when a picture was left behind.
 
