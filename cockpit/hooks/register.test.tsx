@@ -719,7 +719,7 @@ test('a reading from before the reset does not bring the old window back, nor al
   expect(toasts).toEqual([])
 })
 
-test('an idle band never names a moment already past as the one a window runs out', async ($, on) => {
+test('an idle band never names a moment already past as the one a window runs out', { timeoutMs: SLOW_MS }, async ($, on) => {
   const w = { kind: 'five_hour', percentUsed: 90, resetsAt: at(1.7 * HOUR) }
   const { text, clock } = await open($, on, { rateLimits: [w] })
   let redraws = 0

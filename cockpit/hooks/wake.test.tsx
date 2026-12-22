@@ -124,7 +124,7 @@ test('a session at rest tells when it will wake by itself, and never what for', 
 })
 
 // Claude Code tells of a turn that failed or was stopped with no list of what is still to come.
-test('a turn that brings no list leaves what is still to come, and one that is stopped takes the next turn of its loop', { options: { animations: false } }, async ($, on) => {
+test('a turn that brings no list leaves what is still to come, and one that is stopped takes the next turn of its loop', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
   storing(on)
   const { text, clock, complete } = await working($, on, { context: ROOM })
   const hourAt = (ms: number) => `${new Date(ms).getMinutes()} ${new Date(ms).getHours()} * * *`

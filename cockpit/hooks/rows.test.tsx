@@ -234,7 +234,7 @@ test('twenty at once give seven rows, and neither view is ever wider or taller t
   expect(tooBig).toEqual([])
 })
 
-test('a click on the context opens its rows and closes them; they stay, and follow the context', async ($, on) => {
+test('a click on the context opens its rows and closes them; they stay, and follow the context', { timeoutMs: SLOW_MS }, async ($, on) => {
   const { clock, text, session } = await open($, on, { context: { tokens: 248_000, window: 400_000, percent: 62, breakdown: FULL }, rateLimits: [{ kind: 'five_hour', percentUsed: 10 }] })
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   const click = async (key: string) => {

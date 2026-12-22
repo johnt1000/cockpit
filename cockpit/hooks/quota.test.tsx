@@ -46,8 +46,15 @@ test('the moment a warning stops being true is the one at which it leaves the ba
 
 // ---------- the week, by the hours worked ----------
 
-// weekdays from 9 to 18, with noon off, in the time zone of whoever runs the test
-const isOffice = (at: Date) => at.getDay() >= 1 && at.getDay() <= 5 && at.getHours() >= 9 && at.getHours() < 18 && at.getHours() !== 12
+// weekdays from 9 to 18, with noon off
+const isWorked = (day: number, hour: number) => day >= 1 && day <= 5 && hour >= 9 && hour < 18 && hour !== 12
+// in the time zone of whoever runs the test, for dates made in it
+const isOffice = (at: Date) => isWorked(at.getDay(), at.getHours())
+// where NOW is a Saturday night, three hours behind UTC, whatever the zone of the machine
+const isOfficeAtNow = (at: Date) => {
+  const there = new Date(at.getTime() - 3 * HOUR)
+  return isWorked(there.getUTCDay(), there.getUTCHours())
+}
 const local = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime()
 const rhythmAt = (now: number, isAt = isOffice): Rhythm => ({ since: 0, slots: slotsOf(now - 168 * HOUR, now, isAt) })
 const weekUntil = (reset: number, percentUsed: number): UsageWindow => ({ kind: 'seven_day', percentUsed, resetsAt: new Date(reset).toISOString() })
@@ -97,7 +104,7 @@ test('what will go unused is told only when the clock and the hours both say so'
 test('the band goes by the hours of work once there is a week of them, over every session of the machine', { options: { animations: false } }, async ($, on) => {
   // NOW is a Saturday night, and the week resets on Monday morning
   const reset = 34.9
-  const hours = slotsOf(NOW - 168 * HOUR, NOW, isOffice).map(slot => ({ at: slot * 600_000, model: 'claude-opus-5-5', fresh: 1_000 }))
+  const hours = slotsOf(NOW - 168 * HOUR, NOW, isOfficeAtNow).map(slot => ({ at: slot * 600_000, model: 'claude-opus-5-5', fresh: 1_000 }))
   const half = Math.floor(hours.length / 2)
   storing(on, { 'spend:a': hours.slice(0, half), 'spend:b': hours.slice(half), spendSince: NOW - 200 * HOUR })
   on('session.id', () => ({ value: 'mine' }))
@@ -109,7 +116,7 @@ test('the band goes by the hours of work once there is a week of them, over ever
 })
 
 test('the hours of work counted for less than a week say nothing yet', { options: { animations: false } }, async ($, on) => {
-  const hours = slotsOf(NOW - 168 * HOUR, NOW, isOffice).map(slot => ({ at: slot * 600_000, model: 'claude-opus-5-5', fresh: 1_000 }))
+  const hours = slotsOf(NOW - 168 * HOUR, NOW, isOfficeAtNow).map(slot => ({ at: slot * 600_000, model: 'claude-opus-5-5', fresh: 1_000 }))
   storing(on, { 'spend:a': hours, spendSince: NOW - 100 * HOUR })
   on('session.id', () => ({ value: 'mine' }))
   const { text } = await open($, on, { context: ROOM })
@@ -205,7 +212,7 @@ test('the band warns of a burst by its own readings and by those of the others',
   expect(await text(/⚠/)).toBe(undefined)
 })
 
-test('what another session read counts from when it was read, and not from when it came here', async ($, on) => {
+test('what another session read counts from when it was read, and not from when it came here', { timeoutMs: SLOW_MS }, async ($, on) => {
   const held = storing(on, { told: [] })
   const { text, clock } = await open($, on, { context: ROOM })
   await reading($, [five(20, 1), week(40)])
@@ -250,7 +257,7 @@ test('what a window has reached holds until it resets, or goes down with another
 
 // ---------- a figure nobody has just read ----------
 
-test('a reading that has grown old says so by itself, and no longer invites to spend', { options: { animations: false } }, async ($, on) => {
+test('a reading that has grown old says so by itself, and no longer invites to spend', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
   const { text, clock } = await open($, on, { context: ROOM })
   await reading($, [five(37, 4), week(45, 30)])
   expect([await text(/37%$/), await text(/45%$/), await text(/◌/)]).toEqual(['37%', '45%', '◌ ~45% will go unused'])
@@ -297,7 +304,7 @@ test('one account is known by its weekly reset, before and after it passes', () 
   expect(toWindows(shared.windows, [], NOW).map(w => w.isAssumed)).toEqual([undefined, true])
 })
 
-test('a reload of the mod keeps what was read last, by whichever session', { options: { animations: false } }, async ($, on) => {
+test('a reload of the mod keeps what was read last, by whichever session', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
   const held = storing(on)
   // what Claude Code holds is the last response of this session, however old
   const { text, clock } = await open($, on, { context: ROOM, rateLimits: [five(20, 2), week(40)] })
@@ -429,7 +436,7 @@ const responding = ($: any, on: any) => {
   }
 }
 
-test('a response tells the quota of when it began, whenever Claude Code passes it on and whoever has read it since', { options: { animations: false } }, async ($, on) => {
+test('a response tells the quota of when it began, whenever Claude Code passes it on and whoever has read it since', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
   const held = storing(on, { told: [] }) as { quota?: { at: number; windows: object[] } }
   const respond = responding($, on)
   const { text, clock, complete } = await open($, on, { context: ROOM })
@@ -536,7 +543,7 @@ test('figures of no known age, as the mod is loaded, are not taken for a burst',
 
 // ---------- a session that has no figure of its own yet ----------
 
-test('a new session shows the last quota read, as an estimate, until its first response', async ($, on) => {
+test('a new session shows the last quota read, as an estimate, until its first response', { timeoutMs: SLOW_MS }, async ($, on) => {
   const held = storing(on, { quota: { at: NOW - 20 * MIN, windows: [five(92, 2), week(42)] } })
   const { text, clock, toasts } = await open($, on, { context: ROOM })
   const ui = await $.ui.mount(bandAt(75))

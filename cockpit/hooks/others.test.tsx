@@ -4,7 +4,7 @@ import type { Peer } from '../types'
 import { timeLabel } from './band'
 import { MESSAGES } from './i18n'
 import { livePeers, readPeer, waitersOf } from './peers'
-import { bandAt, five, HOUR, MIN, NOW, peer, plain, reading, ROOM, screenOf, storing, week, working } from './testing'
+import { SLOW_MS, bandAt, five, HOUR, MIN, NOW, peer, plain, reading, ROOM, screenOf, storing, week, working } from './testing'
 import { NONE, workRows } from './work'
 
 // ---------- the sessions that wait, by name ----------
@@ -51,7 +51,7 @@ test('one session that waits goes by its name, and more of them by their number'
 
 const failed = (name: string, minutesAgo: number, more: Partial<Peer> = {}) => peer(name, { status: 'waiting', since: NOW - minutesAgo * MIN, failedAt: NOW - minutesAgo * MIN, isInTurn: false, ...more })
 
-test('a session whose last response failed says so to the others, until something new is asked of it', async ($, on) => {
+test('a session whose last response failed says so to the others, until something new is asked of it', { timeoutMs: SLOW_MS }, async ($, on) => {
   const held = storing(on)
   session(on)
   const { clock, complete } = await working($, on, { context: ROOM })
@@ -99,7 +99,7 @@ test('a session whose folder has no name is counted, and leaves the band when it
   expect(seen).toEqual(['◆1', '◆2', '◆1', undefined])
 })
 
-test('the others see a session that failed for half an hour on the band, and for as long as it stands in their rows', async ($, on) => {
+test('the others see a session that failed for half an hour on the band, and for as long as it stands in their rows', { timeoutMs: SLOW_MS }, async ($, on) => {
   const held = storing(on, { 'live:a': failed('storefront', 0) })
   session(on)
   const { text, clock } = await working($, on, { context: ROOM })

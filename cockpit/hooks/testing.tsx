@@ -7,7 +7,7 @@ import type { Pulse } from './work'
 
 // What the tests share: the band to mount, a session whose events are answered, and made-up figures.
 
-// for the tests that play a whole minute of animation, frame by frame
+// for the tests that take seconds where the machine is slow or busy, as the one of the CI
 export const SLOW_MS = 20_000
 
 export const BAND = { plugin: 'cockpit', component: 'AbovePrompt', props: { hasSurvey: false } as never } as const

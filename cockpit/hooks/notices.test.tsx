@@ -63,7 +63,7 @@ test('a window on course to run out is told as soon as it is, once, and not agai
   expect(toasts).toEqual([paced, notice(91, 4)])
 })
 
-test('a warning that cooled down while it waited to be told is left for when it is one again', async ($, on) => {
+test('a warning that cooled down while it waited to be told is left for when it is one again', { timeoutMs: SLOW_MS }, async ($, on) => {
   const held = storing(on, { told: [] })
   focusing(on, () => 'blurred')
   const { toasts, clock, text } = await open($, on, { context: ROOM })
@@ -81,7 +81,7 @@ test('a warning that cooled down while it waited to be told is left for when it 
   expect(toasts[0]).toMatch(/^5h runs out /)
 })
 
-test('a pace nobody was told of, held at its edge, does not swallow the notice of 70%', async ($, on) => {
+test('a pace nobody was told of, held at its edge, does not swallow the notice of 70%', { timeoutMs: SLOW_MS }, async ($, on) => {
   const held = storing(on, { told: [] })
   focusing(on, () => 'blurred')
   const { toasts, clock } = await open($, on, { context: ROOM })
