@@ -25,3 +25,15 @@ jobs:
       - run: claude plugin validate .
       - run: claude plugin validate ./cockpit
       - run: claude plugin test ./cockpit
+
+  picture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # drawn from the text of each README: one changed without the other fails here
+      - run: node .github/assets/band.mjs
+      - name: The pictures are the ones the READMEs describe
+        run: git diff --exit-code --stat -- .github/assets || { echo "::error::Run 'node .github/assets/band.mjs' and commit the pictures."; exit 1; }
