@@ -34,6 +34,7 @@ Both must pass, on Claude Code 2.1.333 and on the current version: the CI runs t
 - `types/index.d.ts` is the contract of what the mod keeps.
 - Every change comes with a test in `hooks/register.test.tsx`.
 - Something the band shows needs a scene in `/cockpit demo`, a row in the README's table of symbols, in both languages, and a line in `CHANGELOG.md`.
+- The moving picture at the top of each README is drawn from the text blocks of that README. After changing one of them, run `node .github/assets/band.mjs`.
 
 ## Translations
 

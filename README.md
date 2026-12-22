@@ -4,9 +4,7 @@ A Claude Code mod that keeps your model, effort, plan quota and context usage in
 
 [Português](README.pt-BR.md)
 
-```
-✻ Opus 5.5 ×2  ◑ Medium  5h ▰▱▱▱▱ 10% ↺ 23:30  7d ▰▰▱▱▱ 35% ↺ Thu 21:00  Ctx ▰▰▱▱▱ 40%
-```
+![The band above the prompt, with its rows open one after another: what is at work, what fills the context and what each model used. A drawing with made-up figures.](.github/assets/band.svg)
 
 ## Install
 
@@ -20,6 +18,10 @@ Requires Claude Code 2.1.333 or later.
 Then run `/cockpit demo` to see, in about a minute, everything the band can say. To update later, update the plugin from `/plugin` and run `/reload-plugins` in each open window. What changed in each version is in the [changelog](CHANGELOG.md).
 
 ## Reading the band
+
+```
+✻ Opus 5.5 ×2  ◑ Medium  5h ▰▱▱▱▱ 10% ↺ 23:30  7d ▰▰▱▱▱ 35% ↺ Thu 21:00  Ctx ▰▰▱▱▱ 40%
+```
 
 | Item | Meaning |
 | --- | --- |

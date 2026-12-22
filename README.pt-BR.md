@@ -4,9 +4,7 @@ Mod para o Claude Code que mostra o modelo, o esforço, a cota do plano e o uso 
 
 [English](README.md)
 
-```
-✻ Opus 5.5 ×2  ◑ Médio  5h ▰▱▱▱▱ 10% ↺ 23:30  7d ▰▰▱▱▱ 35% ↺ Qui 21:00  Ctx ▰▰▱▱▱ 40%
-```
+![A faixa acima do prompt, com as linhas de detalhe abertas uma após a outra: o que está rodando, o que enche o contexto e o que cada modelo usou. Um desenho com números de exemplo.](.github/assets/band.pt-BR.svg)
 
 ## Instalação
 
@@ -20,6 +18,10 @@ Requer o Claude Code 2.1.333 ou mais recente.
 Depois rode `/cockpit demo` para ver, em cerca de um minuto, tudo o que a faixa pode dizer. Para atualizar mais tarde, atualize o plugin em `/plugin` e rode `/reload-plugins` em cada janela aberta. O que mudou em cada versão está no [changelog](CHANGELOG.md), em inglês.
 
 ## Como ler a faixa
+
+```
+✻ Opus 5.5 ×2  ◑ Médio  5h ▰▱▱▱▱ 10% ↺ 23:30  7d ▰▰▱▱▱ 35% ↺ Qui 21:00  Ctx ▰▰▱▱▱ 40%
+```
 
 | Item | Significado |
 | --- | --- |
