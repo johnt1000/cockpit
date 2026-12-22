@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # a release waits for all of this
+  workflow_call:
 
 permissions:
   contents: read
@@ -11,6 +13,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -22,12 +25,24 @@ jobs:
         with:
           node-version: 22
       - run: npm install -g @anthropic-ai/claude-code@${{ matrix.claude-code }}
-      - run: claude plugin validate .
-      - run: claude plugin validate ./cockpit
+      - run: claude --version
+      # strict: by itself a type error is a warning, and passes
+      - run: claude plugin validate --strict .
+      - run: claude plugin validate --strict ./cockpit
+      # no network, no commands, no files: the README says so, and what it says the mod reads is this list
+      - name: The mod calls nothing that the README does not tell of
+        run: |
+          calls=$(claude plugin validate ./cockpit --json | jq -r '.contents[].modules[]?.uses.calls[]')
+          if [ -z "$calls" ]; then echo "::error::Claude Code listed no call of the mod."; exit 1; fi
+          if grep -vxE '(clock|state|store)\.[a-zA-Z]+|ui\.(resolve|toast)|command\.register|config\.list|env\.get|session\.(id|info|messages|model|root|surfaces|usage)' <<< "$calls"; then
+            echo "::error::These calls are new. If they stay, 'What it reads' in both READMEs has to tell of them, and this list as well."
+            exit 1
+          fi
       - run: claude plugin test ./cockpit
 
   picture:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

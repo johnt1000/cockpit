@@ -3,7 +3,10 @@
   "version": "0.15.0",
   "description": "A band above the prompt with the current model, effort, plan quota (5-hour and weekly) and context usage.",
   "author": { "name": "johnt1000" },
+  "homepage": "https://github.com/johnt1000/cockpit#readme",
+  "repository": "https://github.com/johnt1000/cockpit",
   "license": "MIT",
+  "engines": { "claude-code": ">=2.1.333" },
   "types": "./types/index.d.ts",
   "userConfig": {
     "language": {

@@ -6,7 +6,8 @@
     {
       "name": "cockpit",
       "source": "./cockpit",
-      "description": "A band above the prompt with the current model, effort, plan quota (5-hour and weekly) and context usage."
+      "description": "A band above the prompt with the current model, effort, plan quota (5-hour and weekly) and context usage.",
+      "homepage": "https://github.com/johnt1000/cockpit#readme"
     }
   ]
 }
