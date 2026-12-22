@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { SharedQuota } from '../../types'
-import { hasLater, isSameAccount, isSameQuota, laterOf, readShared, toShared, toWindows } from '../band'
+import { hasLater, isSameAccount, isSameQuota, laterOf, readShared, stillKnown, toShared, toWindows } from '../band'
 import { playLevels } from './changes'
 import { wake } from './clock'
 import { followRhythm } from './ledger'
@@ -71,23 +71,21 @@ async function adoptQuota($: EngineInterface): Promise<void> {
   await armExpiry($)
 }
 
-// An account with no plan quota has none to promise: remembered for the next sessions, until a reading says otherwise.
+// An account with no plan quota has none to promise: remembered for the next sessions, until a reading says otherwise. On a machine with an
+// account of each kind, one that was read not long ago speaks louder.
 const NO_QUOTA_KEY = 'hasNoQuota'
-let isWithout = false
 
 export async function recallNoQuota($: EngineInterface): Promise<boolean> {
   try {
-    isWithout = (await $.store.get(NO_QUOTA_KEY)) === true
+    return (await $.store.get(NO_QUOTA_KEY)) === true && stillKnown(await storedQuota($), await $.clock.now()).length === 0
   } catch {
-    isWithout = false
+    return false
   }
-  return isWithout
 }
 
 export async function rememberNoQuota($: EngineInterface, hasNone: boolean): Promise<void> {
-  if (hasNone === isWithout) return
-  isWithout = hasNone
   try {
+    if (((await $.store.get(NO_QUOTA_KEY)) === true) === hasNone) return
     await (hasNone ? $.store.set(NO_QUOTA_KEY, true) : $.store.delete(NO_QUOTA_KEY))
   } catch {
     // the next session finds out by itself

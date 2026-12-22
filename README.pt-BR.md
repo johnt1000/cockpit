@@ -41,7 +41,7 @@ Depois rode `/cockpit demo` para ver, em um minuto e meio, o que a faixa pode di
 | `✦` | A janela acabou de renovar. Aparece por alguns segundos. |
 | `◷ cache 0:45` | O cache do prompt expira em 45 segundos. Aparece só no último minuto: um pedido feito depois que ele expira gasta mais cota. Com 50k tokens ou mais em jogo, mostra quantos: `0:45 · 152k`. |
 | `❄ cache 152k` | O cache do prompt expirou: a sua próxima mensagem grava esses tokens de novo no cache. Aparece a partir de 50k tokens, em uma sessão que ficou aberta ou em uma conversa que você retomou, até você enviar uma mensagem. |
-| `☾ 14:30` | Esta sessão vai acordar sozinha nesse horário, por um `/loop` ou uma tarefa que você agendou. Aparece enquanto ela está em repouso, com um `~` quando se repete, porque nesse caso ela pode começar até meia hora depois. |
+| `☾ 14:30` | Esta sessão vai acordar sozinha nesse horário, por um `/loop` ou uma tarefa que você agendou. Aparece enquanto ela está em repouso, com um `~` quando se repete, porque nesse caso ela pode começar até meia hora depois. Depois de um `/resume`, volta quando o próximo turno termina. |
 | `Ctx` | Quanto da janela de contexto está ocupado, e a contagem de tokens. Usa a mesma janela que o `/context`, que pode ser menor que a do modelo. Durante a resposta, a contagem sobe ao vivo: é estimada pelo texto que chega (com um `~` enquanto for estimativa) e corrigida com o valor exato ao fim de cada pedido ao modelo, então inclui a última resposta. Logo depois de uma compactação, de um `/rewind` ou de um `/resume`, o `~` também marca uma estimativa, até a próxima resposta trazer a medida. Uma barra só enche a última célula em 100%. |
 | `↓17k` | Tokens que faltam para a compactação automática, que acontece antes de a janela encher. Substitui a contagem de tokens quando resta um décimo da janela, ou quando a última rodada acrescentou mais do que o que resta: nesse caso, com um `⚠` antes. |
 
@@ -166,7 +166,7 @@ O Claude Code mostra um aviso curto, e o item pisca por alguns segundos, quando:
 - uma janela de cota passa de 70% antes da hora, ou passa de 90%;
 - o contexto passa de 70%, ou do seu nível de erro.
 
-Cada um é dado uma vez. Com várias sessões abertas, um aviso de cota é dado uma vez só para todas: por aquela em que você está, quando o terminal diz qual é, ou pela que recebeu o número. Uma sessão recém-aberta também avisa, se nenhuma outra avisou. Para desligar, rode `/plugin configure cockpit@cockpit` e defina `alerts` como false.
+Cada um é dado uma vez. Com várias sessões abertas, um aviso de cota é dado uma vez só para todas: por aquela em que você está, quando o terminal diz qual é, ou pela que recebeu o número. No terminal, uma sessão recém-aberta também avisa, se nenhuma outra avisou. Para desligar, rode `/plugin configure cockpit@cockpit` e defina `alerts` como false.
 
 ## Animações
 

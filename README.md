@@ -41,7 +41,7 @@ Then run `/cockpit demo` to see, in a minute and a half, what the band can say. 
 | `✦` | The window has just reset. Shown for a few seconds. |
 | `◷ cache 0:45` | The prompt cache expires in 45 seconds. Shown in its last minute only: a request after it expires costs more quota. With 50k tokens or more at stake, it says how many: `0:45 · 152k`. |
 | `❄ cache 152k` | The prompt cache has expired: your next message caches those tokens again. Shown from 50k tokens, in a session left open or in a conversation you bring back, until you send a message. |
-| `☾ 14:30` | This session will wake by itself at that time, for a `/loop` or a task you scheduled. Shown while it rests, with a `~` when it repeats, since one that does may start up to half an hour late. |
+| `☾ 14:30` | This session will wake by itself at that time, for a `/loop` or a task you scheduled. Shown while it rests, with a `~` when it repeats, since one that does may start up to half an hour late. After a `/resume` it comes back as the next turn ends. |
 | `Ctx` | How full the context window is, and the token count. It measures against the same window as `/context`, which can be smaller than the model's. During a response the count climbs live: it is estimated from the text coming in, and carries a `~` while it is, then set to the exact figure at the end of each model request, so it includes the latest reply. Right after a compaction, a rewind or a resume, `~` also marks an estimate, until the next response measures it. A bar fills its last cell only at 100%. |
 | `↓17k` | Tokens left before automatic compaction, which runs before the window is full. It replaces the token count when the room is down to a tenth of the window, or when the last turn added more than what is left: a `⚠` stands before it then. |
 
@@ -166,7 +166,7 @@ Claude Code shows a short notice, and the item blinks for a few seconds, when:
 - a quota window goes past 70% ahead of time, or past 90%;
 - the context passes 70%, or its error level.
 
-Each is told once. With several sessions open, a notice about the quota is given once for all of them: by the one you are at, where the terminal says which one that is, or by the one that got the figure. A session you have just opened tells it too, when no other one has. To turn this off, run `/plugin configure cockpit@cockpit` and set `alerts` to false.
+Each is told once. With several sessions open, a notice about the quota is given once for all of them: by the one you are at, where the terminal says which one that is, or by the one that got the figure. In the terminal, a session you have just opened tells it too, when no other one has. To turn this off, run `/plugin configure cockpit@cockpit` and set `alerts` to false.
 
 ## Animations
 

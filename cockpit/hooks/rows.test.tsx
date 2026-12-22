@@ -348,17 +348,18 @@ test('a short terminal gives the rows less room, and they never ask for more', a
   await least.unmount()
 })
 
-test('agents at work outlive a /clear', async ($, on) => {
-  const { text, start, end } = await working($, on)
-  await start('a1')
-  await start('a2')
-  await end('a2', 'error')
-  await $.session.end({ reason: 'clear', sessionId: 's1', resume: {} } as never)
-  expect(await text(/×/)).toBe('×1')
-  expect(await text(/✗/)).toBe(undefined)
-  await end('a1')
-  expect(await text(/×/)).toBe(undefined)
-})
+for (const reason of ['clear', 'resume'])
+  test(`agents at work outlive a /${reason}`, async ($, on) => {
+    const { text, start, end } = await working($, on)
+    await start('a1')
+    await start('a2')
+    await end('a2', 'error')
+    await $.session.end({ reason, sessionId: 's1', resume: {} } as never)
+    expect(await text(/×/)).toBe('×1')
+    expect(await text(/✗/)).toBe(undefined)
+    await end('a1')
+    expect(await text(/×/)).toBe(undefined)
+  })
 
 test('an agent at work breathes with the band, one still for long stops, and the model takes the color of the band', () => {
   // a stuck agent has a sign of its own: the breath of the others passes through every icon

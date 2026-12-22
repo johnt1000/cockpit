@@ -17,6 +17,7 @@ What changed in each version of cockpit, newest first. Versions follow [semantic
 - The countdown of the prompt cache leaves when you choose another model.
 - A turn that dies with no response no longer brings an older figure of the quota back, here and in the other sessions.
 - A clock that is set back no longer leaves every session with an old figure of the quota until its hour comes again.
+- Agents that go on working after a `/resume` or a `/branch` stay on the band, as they did after a `/clear`.
 - `↑` leaves a minute after its own window rose, when two of them rise at different moments.
 - The site of an address is told without the name and password that may stand before it, whatever these hold. With an `@` in the password, a part of it was shown, and told to the other sessions.
 - The tokens by model that are older than a week leave the storage as a session starts.

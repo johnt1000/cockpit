@@ -26,8 +26,9 @@ export type SharedQuota = { at: number; windows: Pick<UsageWindow, 'kind' | 'per
 export type Told = { kind: string; resetsAt: string; level: number }
 
 // a wake-up of the session: when, and whether it comes again after that. What it brings is not kept.
-// `isLoop`: the next turn of a loop that paces itself, which the person cancels with Esc
-export type Wake = { at: number; isRecurring?: boolean; isLoop?: boolean }
+// `isLoop`: the next turn of a loop that paces itself, which the person cancels with Esc. `schedule`: of one that repeats, by which its next
+// time is known when no list comes.
+export type Wake = { at: number; isRecurring?: boolean; isLoop?: boolean; schedule?: string }
 
 export type Reading = {
   windows: UsageWindow[]

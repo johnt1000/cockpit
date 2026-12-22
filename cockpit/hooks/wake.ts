@@ -66,13 +66,21 @@ export function wakesOf(crons: readonly { schedule: string; recurring: boolean }
     .flatMap(({ schedule, recurring }): Wake[] => {
       const at = nextMatch(schedule, now)
       if (at === null || (!recurring && at - now > PASSED_MS)) return []
-      return [recurring ? { at, isRecurring: true } : HOUR_ALONE.test(schedule.trim()) ? { at, isLoop: true } : { at }]
+      return [recurring ? { at, isRecurring: true, schedule } : HOUR_ALONE.test(schedule.trim()) ? { at, isLoop: true } : { at }]
     })
     .sort((a, b) => a.at - b.at)
 }
 
-// A turn that failed or was stopped brings no list: what it was woken by has passed, and stopping it ends a loop that paces itself.
-export const leftAfter = (wakes: readonly Wake[], now: number, isStopped: boolean): Wake[] => wakes.filter(one => one.at > now && !(isStopped && one.isLoop))
+// A turn that failed or was stopped brings no list. What it was woken by has passed, and comes again if it repeats; stopping it ends a loop
+// that paces itself.
+export const leftAfter = (wakes: readonly Wake[], now: number, isStopped: boolean): Wake[] =>
+  wakes
+    .flatMap((one): Wake[] => {
+      if (one.at > now) return isStopped && one.isLoop ? [] : [one]
+      const at = one.schedule === undefined ? null : nextMatch(one.schedule, now)
+      return at === null ? [] : [{ ...one, at }]
+    })
+    .sort((a, b) => a.at - b.at)
 
 // When one leaves the band if no turn came of it: nothing tells a mod that a wake-up was cancelled.
 export const goneAt = (one: Wake): number => one.at + (one.isRecurring ? LATE_MS : MINUTE_MS)

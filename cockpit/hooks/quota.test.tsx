@@ -497,6 +497,20 @@ test('the first session of an account with no quota leaves word of it', async ($
   expect(await text(/^Quota/)).toBe(undefined)
 })
 
+test('on a machine with an account of each kind, a figure read not long ago speaks louder than the word that there is none', { options: { animations: false } }, async ($, on) => {
+  const held = storing(on, { hasNoQuota: true, quota: { at: NOW - 5 * MIN, windows: [five(37), week(42)] } })
+  const { text, clock } = await open($, on, { context: ROOM })
+  await clock.advance(1_000)
+  expect(await text(/^~\d+%$/)).toBe('~37%')
+  expect(await text(/^Quota/)).toBe(undefined)
+  await reading($, [five(38), week(42)])
+  expect(held.hasNoQuota).toBe(undefined)
+  // another session, with no quota, says so again meanwhile
+  held.hasNoQuota = true
+  await reading($, [five(39), week(42)])
+  expect(held.hasNoQuota).toBe(undefined)
+})
+
 test('a figure read again is as new for the others as the last time it was read', { options: { animations: false } }, async ($, on) => {
   const held = storing(on) as { quota?: { at: number } }
   on('turn.step', answering(() => 1_000))

@@ -46,6 +46,8 @@ const HEARD_TOKENS = 200
 
 export const register: Register = (on, options) => {
   const canMove = options.animations !== false
+  // whether the conversation about to end goes on in a copy of itself
+  let isBranching = false
   // the quota as Claude Code reported it last. It does so again with the same figures, when something else has moved
   let reported: readonly { kind: string; percentUsed: number; resetsAt?: string }[] = []
   chosen.isAnimated = canMove
@@ -440,7 +442,11 @@ export const register: Register = (on, options) => {
 
   // A rewind, a resume or a branch swaps the conversation: the count starts again from a local estimate of the new one.
   on('session.load', async ($, e, next) => {
-    const r = await next(e)
+    // the one it takes the place of ends meanwhile
+    isBranching = e.id === undefined && (e.messages?.length ?? 0) > 0
+    const r = await next(e).finally(() => {
+      isBranching = false
+    })
     if (r.skip !== undefined) return r
     await restoreCarried($)
     await closeDetail($)
@@ -459,7 +465,7 @@ export const register: Register = (on, options) => {
     return r
   })
 
-  // A /clear ends the conversation and no session.start follows it: forget what belonged to it, keep the quota.
+  // A /clear, a /resume or a /branch ends the conversation and no session.start follows it: forget what belonged to it, keep the quota.
   on('session.end', async ($, e, next) => {
     await stopDemo($)
     sleep()
@@ -473,20 +479,21 @@ export const register: Register = (on, options) => {
     back.tokens = null
     mainTurn.isOpen = false
     if (e.reason === 'unload') stopFollowing()
+    const isSwapped = e.reason === 'clear' || e.reason === 'resume'
     if (e.reason !== 'unload') {
       await changeEffects($, () => [])
       await changeActivity($, () => IDLE)
       await changeLive($, () => null)
-      if (e.reason === 'clear') {
-        // what runs in the background outlives the conversation that started it
+      if (isSwapped) {
+        // what runs in the background outlives the conversation that started it, whichever takes its place
         await changeWork($, forgiven)
         if (agentsOf(await readWork($)).length) attend($)
       } else {
         for (const one of [spawned, begun, pulse]) one.clear()
         await changeWork($, () => NONE)
       }
-      await save($, previous => ({ ...previous, growth: null, endedAt: null, context: null, cacheExpiresAt: null, recacheTokens: null, coldTokens: null, resumedTokens: null, wakes: e.reason === 'clear' ? previous.wakes : [] }))
-      if (e.reason === 'clear' || e.reason === 'resume') {
+      await save($, previous => ({ ...previous, growth: null, endedAt: null, context: null, cacheExpiresAt: null, recacheTokens: null, coldTokens: null, resumedTokens: null, wakes: e.reason === 'clear' || isBranching ? previous.wakes : [] }))
+      if (isSwapped) {
         await armWakes($)
         await armExpiry($)
         armRise($)

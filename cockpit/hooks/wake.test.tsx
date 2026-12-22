@@ -37,7 +37,7 @@ test('what is not a schedule has no moment', () => {
 
 test('the wake-ups come in order, and one that repeats is given time to start late', () => {
   const wakes = wakesOf([{ schedule: '0 9 * * *', recurring: true }, { schedule: 'broken', recurring: false }, { schedule: '30 22 19 12 *', recurring: false }], SOME)
-  expect(wakes).toEqual([{ at: local(12, 19, 22, 30) }, { at: local(12, 20, 9), isRecurring: true }])
+  expect(wakes).toEqual([{ at: local(12, 19, 22, 30) }, { at: local(12, 20, 9), isRecurring: true, schedule: '0 9 * * *' }])
   expect(comingWakes(wakes, local(12, 19, 22, 29)).length).toBe(2)
   expect(comingWakes(wakes, local(12, 19, 22, 32))).toEqual([wakes[1]])
   expect(comingWakes(wakes, local(12, 20, 9, 30)).length).toBe(1)
@@ -51,11 +51,18 @@ test('the next turn of a loop that paces itself is told apart from a task set fo
   expect([false, true].map(isStopped => leftAfter(wakes, SOME, isStopped).map(one => one.at - SOME))).toEqual([[1, 2, 3], [2, 3]])
 })
 
+test('of the wake-ups that have passed only one that repeats comes again, in its place among the others', () => {
+  const every = { at: local(12, 19, 22, 0), isRecurring: true, schedule: '*/20 * * * *' }
+  expect(leftAfter([{ at: local(12, 19, 22, 1) }, every, { at: local(12, 19, 22, 10) }], SOME, false)).toEqual([{ at: local(12, 19, 22, 10) }, { ...every, at: local(12, 19, 22, 20) }])
+  // one of which nothing is known but a moment that has passed
+  expect(leftAfter([{ at: SOME - 1, isRecurring: true }], SOME, false)).toEqual([])
+})
+
 test('one that comes once and whose moment has just passed is not taken for that of next year', () => {
   expect(wakesOf([{ schedule: '30 14 19 12 *', recurring: false }], SOME)).toEqual([])
   expect(wakesOf([{ schedule: '30 14 3 3 *', recurring: false }], SOME)).toEqual([{ at: local(3, 3, 14, 30, 2027) }])
   // one that repeats does come again
-  expect(wakesOf([{ schedule: '30 14 19 12 *', recurring: true }], SOME)).toEqual([{ at: local(12, 19, 14, 30, 2027), isRecurring: true }])
+  expect(wakesOf([{ schedule: '30 14 19 12 *', recurring: true }], SOME).map(one => one.at)).toEqual([local(12, 19, 14, 30, 2027)])
 })
 
 test('a wake-up more than a week away is not written as one of this week', () => {
@@ -117,13 +124,14 @@ test('a session at rest tells when it will wake by itself, and never what for', 
 })
 
 // Claude Code tells of a turn that failed or was stopped with no list of what is still to come.
-test('a turn that brings no list takes what has passed off the band, and one that is stopped the next turn of its loop', { options: { animations: false } }, async ($, on) => {
+test('a turn that brings no list leaves what is still to come, and one that is stopped takes the next turn of its loop', { options: { animations: false } }, async ($, on) => {
   storing(on)
   const { text, clock, complete } = await working($, on, { context: ROOM })
+  const hourAt = (ms: number) => `${new Date(ms).getMinutes()} ${new Date(ms).getHours()} * * *`
   const [every, once, loop] = [
-    { schedule: '*/10 * * * *', recurring: true },
+    { schedule: hourAt(NOW + 5 * MIN), recurring: true },
     { schedule: cronAt(NOW + 50 * MIN), recurring: false },
-    { schedule: `${new Date(NOW + 40 * MIN).getMinutes()} ${new Date(NOW + 40 * MIN).getHours()} * * *`, recurring: false },
+    { schedule: hourAt(NOW + 40 * MIN), recurring: false },
   ]
   const turn = async (reason: string, crons?: object[]) => {
     await $.turn.start({ turnId: 't1', text: 'tick' } as never)
@@ -131,24 +139,31 @@ test('a turn that brings no list takes what has passed off the band, and one tha
     await complete(reason)
     return text(/☾/)
   }
-  const next = label(nextMatch('*/10 * * * *', NOW) ?? 0)
-  expect(await turn('answer', [every, once, loop])).toBe(`☾ ~${next}`)
-  expect(await turn('error')).toBe(`☾ ~${next}`)
+  expect(await turn('answer', [every, once, loop])).toBe(`☾ ~${label(NOW + 5 * MIN)}`)
+  expect(await turn('error')).toBe(`☾ ~${label(NOW + 5 * MIN)}`)
+  // the turn it woke the session for fails: it comes again tomorrow
   await clock.advance(6 * MIN)
   expect(await turn('error')).toBe(`☾ ${label(NOW + 40 * MIN)}`)
   expect(await turn('aborted')).toBe(`☾ ${label(NOW + 50 * MIN)}`)
+  await clock.advance(50 * MIN)
+  expect(await text(/☾/)).toBe(`☾ ~${timeLabel(NOW + 5 * MIN + 24 * HOUR, NOW + 56 * MIN, MESSAGES.en)}`)
   // its last word is the list
   expect(await turn('answer', [])).toBe(undefined)
 })
 
-test('the wake-ups of a session outlive a /clear, and not the change to another conversation', { options: { animations: false } }, async ($, on) => {
+test('the wake-ups of a session outlive a /clear and a /branch, and not the change to another conversation', { options: { animations: false } }, async ($, on) => {
   storing(on)
-  const { text } = await working($, on, { context: ROOM })
+  const { text, session } = await working($, on, { context: ROOM })
+  // Claude Code ends the conversation that leaves while it loads the one that comes
+  session.leave = () => $.session.end({ reason: 'resume', sessionId: 's1', resume: { id: 's1' } } as never)
   await $.classic.Stop({ background_tasks: [], session_crons: [{ id: 'c1', schedule: '0 9 * * *', recurring: true, prompt: SECRET }] } as never)
   expect(await text(/☾/)).toMatch(/^☾ ~/)
   await $.session.end({ reason: 'clear', sessionId: 's1', resume: {} } as never)
   expect(await text(/☾/)).toMatch(/^☾ ~/)
-  await $.session.end({ reason: 'resume', sessionId: 's1', resume: { id: 's2' } } as never)
+  // a copy of the same conversation
+  await $.session.load({ messages: [{ role: 'user', text: 'hi', toolUses: [], toolResults: [] }] } as never)
+  expect(await text(/☾/)).toMatch(/^☾ ~/)
+  await $.session.load({ id: 's2' } as never)
   expect(await text(/☾/)).toBe(undefined)
 })
 

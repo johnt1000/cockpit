@@ -34,15 +34,18 @@ export const at = (ms: number) => new Date(NOW + ms).toISOString()
 export async function open($: any, on: any, usage: { context?: object; rateLimits?: object[]; promptCache?: object }, isInteractive = true) {
   const clock = mock.clock(on, { now: NOW })
   const toasts: string[] = []
-  // `hold`: what the figures wait for, for a test that needs them late
-  const session: { context: object; rateLimits: object[]; promptCache?: object; hold?: Promise<void> } = { context: { window: 400_000 }, rateLimits: [], ...usage }
+  // `hold`: what the figures wait for, for a test that needs them late; `leave`: what happens while another conversation is loaded
+  const session: { context: object; rateLimits: object[]; promptCache?: object; hold?: Promise<void>; leave?: () => Promise<unknown> } = { context: { window: 400_000 }, rateLimits: [], ...usage }
   on('ui.toast', (_: unknown, e: { text: string }) => {
     toasts.push(e.text)
     return { value: undefined }
   })
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   on('session.end', () => ({ sessionId: 's1' }))
-  on('session.load', () => ({ skip: 'on hold' }))
+  on('session.load', async () => {
+    await session.leave?.()
+    return { skip: 'on hold' }
+  })
   on('session.measure', (_: unknown, e: { changed?: string[] }) => ({ changed: e.changed ?? [] }))
   on('session.usage', async () => {
     await session.hold

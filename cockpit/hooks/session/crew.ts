@@ -84,13 +84,19 @@ export async function restoreCarried($: EngineInterface): Promise<void> {
 
 // After a reload the agents of before may still be at work; in a session at rest there are none.
 export async function resumeWork($: EngineInterface): Promise<void> {
-  if (agentsOf(await readWork($)).length === 0) return
+  const agents = agentsOf(await readWork($))
+  if (agents.length === 0) return
   let isBusy = false
   try {
     isBusy = (await $.session.info()).state?.status !== 'idle'
   } catch {
     isBusy = false
   }
-  if (!isBusy) await changeWork($, rested)
-  else attend($)
+  if (!isBusy) {
+    await changeWork($, rested)
+    return
+  }
+  // their turns are open, though nobody here saw them start
+  for (const { id, startedAt } of agents) if (!begun.has(id)) begun.set(id, startedAt ?? (await $.clock.now()))
+  attend($)
 }
