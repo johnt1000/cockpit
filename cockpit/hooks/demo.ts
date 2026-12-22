@@ -123,7 +123,8 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
     growth: is('tight') ? 30_000 : null,
     cacheExpiresAt: is('cache', 'cold') ? at('cold') : null,
     recacheTokens: is('cache') ? tokens : null,
-    coldTokens: is('cold') ? tokens : null,
+    // another model was chosen in the last scene: it has none of the conversation in its cache
+    coldTokens: is('cold', 'model') ? tokens : null,
     wakes: is('wake') ? [{ at: origin + 1.5 * HOUR, isRecurring: true }] : [],
   }
 
@@ -198,9 +199,9 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
               windows: ['five_hour', 'seven_day'],
               from: origin - 96 * HOUR,
               models: [
-                { name: modelName(BEFORE, t), fresh: [420_000, 6_100_000], rise: 12_000, roseAt: began },
-                { name: modelName(AFTER, t), fresh: [130_000, 2_400_000] },
-                { name: modelName(SMALL, t), fresh: [64_000, 900_000] },
+                { name: modelName(BEFORE, t), fresh: [420_000, 6_100_000], share: [83, 85], rise: 12_000, roseAt: began },
+                { name: modelName(AFTER, t), fresh: [130_000, 2_400_000], share: [15, 13] },
+                { name: modelName(SMALL, t), fresh: [64_000, 900_000], share: [2, 2] },
               ],
             },
           }

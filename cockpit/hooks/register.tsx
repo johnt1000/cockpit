@@ -18,6 +18,7 @@ import { announce, isDrawn, isPresent, leaveOthers, noteFailure, setPresence, ta
 import { closeDetail, followCompaction, followSpend, lensOnShow, refreshDetail, toggleDetail } from './session/rows'
 import { applyOff, followOthers, recallNoQuota, rememberNoQuota, shareQuota, startFollowing, stopFollowing, timed, welcome } from './session/share'
 import {
+  answered,
   aside,
   back,
   changeActivity,
@@ -39,7 +40,7 @@ import {
   save,
 } from './session/state'
 import { isDemoOn, startDemo, stopDemo } from './session/tour'
-import { armCache, armExpiry, armRise, armWakes, followModel, noteWakes, stopWaits } from './session/waits'
+import { armCache, armExpiry, armRise, armWakes, followModel, hearSwitch, noteWakes, stopWaits } from './session/waits'
 
 // how much an agent writes between two looks at the clock: a few lines
 const HEARD_TOKENS = 200
@@ -171,15 +172,22 @@ export const register: Register = (on, options) => {
       await (wasOn ? stopDemo($) : startDemo($))
       return { text: wasOn ? t.command.demoOver : t.command.demo, isTextDisplayOnly: true }
     }
-    if (word !== '' && word !== 'on' && word !== 'off') return { text: t.command.usage, isTextDisplayOnly: true }
-    let current = await readIsOff($)
-    try {
-      const stored = await $.store.get('isOff')
-      if (typeof stored === 'boolean') current = stored
-    } catch {
-      // as this session has it
+    // Alone it changes nothing and says how the band stands: it is what Enter runs in the menu of commands, before anyone knows what it does.
+    if (word === '') {
+      const isOff = await readIsOff($)
+      // the shortcuts do nothing with the band off, and an app opens no rows
+      let surfaces: readonly string[] = []
+      try {
+        surfaces = await $.session.surfaces()
+      } catch {
+        // told as at a terminal
+      }
+      const hasKeys = !isOff && (surfaces.length === 0 || surfaces.includes('terminal'))
+      const lines = [isOff ? t.command.off : t.command.on, t.command.usage, ...(hasKeys ? [t.command.keys] : [])]
+      return { text: lines.join('\n'), isTextDisplayOnly: true }
     }
-    const next = word === '' ? !current : word === 'off'
+    if (word !== 'on' && word !== 'off') return { text: t.command.usage, isTextDisplayOnly: true }
+    const next = word === 'off'
     // a demo plays with the band off as well, but not past the moment it is turned off
     if (next) await stopDemo($)
     await applyOff($, next)
@@ -211,6 +219,7 @@ export const register: Register = (on, options) => {
   })
   on('classic.PostModelSwitch', async ($, e, next) => {
     try {
+      await hearSwitch($, e)
       if (e.source === 'picker') await followModel($)
     } catch {
       // the next request tells
@@ -310,7 +319,8 @@ export const register: Register = (on, options) => {
       gauge.isMeasured = false
       back.tokens = null
       const held = await readReading($)
-      if (held?.coldTokens || held?.resumedTokens) await save($, previous => ({ ...previous, coldTokens: null, resumedTokens: null }))
+      // with a message sent, what a choice of model would have it send again is said no more
+      if (held?.coldTokens || held?.resumedTokens || held?.switchedTo) await save($, previous => ({ ...previous, coldTokens: null, resumedTokens: null, switchedTo: null }))
       if (gauge.anchor === null) {
         const tokens = Math.max((await readLive($)) ?? 0, (await readReading($))?.context?.tokens ?? 0)
         if (tokens > 0) gauge.anchor = tokens
@@ -377,6 +387,8 @@ export const register: Register = (on, options) => {
     // a model without effort levels sends none
     const held = await readReading($)
     if (held?.effort !== effort || held.cachedBy !== e.model) await save($, previous => ({ ...previous, effort, cachedBy: e.model || previous.cachedBy }))
+    answered.requests += 1
+    if (e.model) answered.last.set(e.model, { at: await $.clock.now(), n: answered.requests })
 
     mainTurn.doing = null
     announce($)
@@ -473,6 +485,8 @@ export const register: Register = (on, options) => {
       aside(count(r.skip === undefined ? r.usage : null))
       try {
         if (r.skip === undefined) {
+          // what each model cached of the conversation is of no use to the one that takes its place
+          answered.last.clear()
           await dropContext($, before, before && compactedContext(before, fixed, r.tokensAfter))
           if (onShow !== null) followCompaction($, onShow)
         }
@@ -511,6 +525,8 @@ export const register: Register = (on, options) => {
       // answered stands: in plan mode `opusplan` and `haiku` send their requests to another model than the one the session says it is on
       if ((await modelNow($)) !== startedOn) await followModel($, e.usage?.model ?? null)
       else await changeModel($, e.usage?.model ?? null)
+      // one chosen in the middle of the turn: what the next message sends is told once the turn is over
+      if ((await readReading($))?.switchedTo) await armCache($)
       await refreshContextLimit($)
     }
     return r
@@ -568,7 +584,7 @@ export const register: Register = (on, options) => {
         for (const one of [spawned, begun, pulse]) one.clear()
         await changeWork($, () => NONE)
       }
-      await save($, previous => ({ ...previous, growth: null, endedAt: null, context: null, cacheExpiresAt: null, recacheTokens: null, coldTokens: null, cachedBy: null, resumedTokens: null, wakes: e.reason === 'clear' || isBranching ? previous.wakes : [] }))
+      await save($, previous => ({ ...previous, growth: null, endedAt: null, context: null, cacheExpiresAt: null, recacheTokens: null, coldTokens: null, cachedBy: null, switchedTo: null, resumedTokens: null, wakes: e.reason === 'clear' || isBranching ? previous.wakes : [] }))
       if (isSwapped) {
         await armWakes($)
         await armExpiry($)

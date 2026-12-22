@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import type { Rhythm, UsageWindow } from '../types'
 import { answeredAt, bar, emptied, isCarriedOn, isOldReading, isOutdated, isSameAccount, lastRead, laterOf, PACED, quotaLevel, stillKnown, timeLabel, toShared, toWindows, windowName } from './band'
 import { MESSAGES } from './i18n'
-import { burstEta, forecast, isOnCourse, paceEta, paceStaleAt, unusedShare, withReading } from './pace'
+import { burstEta, forecast, isOnCourse, paceEta, paceStaleAt, unusedShare, withReading, withStep } from './pace'
 import { answering, at, BAND, bandAt, five, HOUR, MIN, NOW, open, reading, ROOM, screenOf, slotsOf, SLOW_MS, storing, usageOf, wallOf, week } from './testing'
 
 const windowOf = (kind: string, percentUsed: number, hoursLeft: number): UsageWindow => ({ kind, percentUsed, resetsAt: new Date(NOW + hoursLeft * HOUR).toISOString() })
@@ -177,6 +177,95 @@ test('the hours of work counted for less than a week say nothing yet', { options
   expect(await text(/⚠/)).toMatch(/^⚠ out /)
 })
 
+// ---------- the week, as in the last day ----------
+
+const steps = (...list: [hoursAgo: number, percent: number][]) => list.map(([ago, percent]) => ({ at: NOW - ago * HOUR, percent }))
+// the week at `percent` now, with `hoursLeft` of it to go and what it stood at before
+const daily = (percent: number, hoursLeft: number, ...past: [hoursAgo: number, percent: number][]) =>
+  forecast(windowOf('seven_day', percent, hoursLeft), NOW, { since: NOW, slots: [], trail: steps(...past, [0, percent]) })
+
+test('a day that would use the week up if it came again is warned of, however quiet the week was before it', () => {
+  // five days to 30%, and 35 points in the last one: the 35 that are left go in one more
+  expect(paceEta(windowOf('seven_day', 65, 48), NOW)).toBe(null)
+  const { out, staleAt } = daily(65, 48, [30, 29], [24, 30], [12, 45])
+  expect(out).toBe(NOW + 24 * HOUR)
+  expect((staleAt ?? 0) > NOW && (staleAt ?? 0) <= (out ?? 0)).toBe(true)
+  // a lighter day would not, nor one that the reset cuts short
+  expect(daily(60, 48, [30, 29], [24, 30], [12, 45]).out).toBe(null)
+  expect(daily(65, 26, [30, 29], [24, 30], [12, 45]).out).toBe(null)
+  // the earlier of the two forecasts is told
+  expect(daily(85, 80, [24, 60]).out).toBe(Math.min(paceEta(windowOf('seven_day', 85, 80), NOW) ?? 0, NOW + (15 / 25) * 24 * HOUR))
+  // and no share is said to go unused beside it
+  const rhythm = { since: NOW, slots: [], trail: steps([20, 5], [0, 55]) }
+  const late = windowOf('seven_day', 55, 30)
+  expect(unusedShare(late, NOW)).toBe(30)
+  expect(forecast(late, NOW, rhythm).out === null).toBe(false)
+  expect(unusedShare(late, NOW, rhythm)).toBe(null)
+})
+
+test('a heavy Friday is not expected to come again on a day off', () => {
+  // 70% on the Friday, 32 points of it in the last day, in a week that resets on Monday the 21st at 9
+  const w = weekUntil(local(21, 9), 70)
+  const at = (now: number, isAt = isOffice) => forecast(w, now, { ...rhythmAt(now, isAt), trail: [{ at: now - 24 * HOUR, percent: 38 }, { at: now, percent: 70 }] })
+  expect([local(18, 18), local(18, 22), local(19, 6)].map(now => at(now).out)).toEqual([null, null, null])
+  // someone who works on Saturdays is warned, and so is anyone while a good part of the Friday is still to be worked
+  expect(at(local(18, 18), one => one.getHours() >= 9).out).toBe(local(18, 18) + 22.5 * HOUR)
+  const { out, staleAt } = at(local(18, 15))
+  expect(out).toBe(local(18, 15) + 22.5 * HOUR)
+  // with no more use the warning leaves once less than an hour of work is left of it
+  expect(staleAt).toBe(local(18, 17))
+  // on course to end near full, the week keeps its warning, day off or not
+  const full = forecast(weekUntil(local(21, 9), 75), local(18, 18), { ...rhythmAt(local(18, 18)), trail: [{ at: local(17, 18), percent: 43 }, { at: local(18, 18), percent: 75 }] })
+  expect(full.out).toBe(local(18, 18) + 18.75 * HOUR)
+})
+
+test('a figure read more than a day and a half ago is not taken for that of a day ago', () => {
+  // 40% on Friday, and 70% by the first reading three days later: used elsewhere, at some time in between
+  expect(paceEta(windowOf('seven_day', 70, 40), NOW)).toBe(null)
+  expect(daily(70, 40, [64, 40], [0.5, 70]).out).toBe(null)
+  // one of a day and a half ago at most still stands for it, over a night with no reading
+  expect(daily(70, 40, [34, 40]).out).toBe(NOW + 24 * HOUR)
+})
+
+test('what the week stood at is kept about an hour apart, a day back, and what stood before a quiet stretch with it', () => {
+  const at = (hours: number, percent: number) => ({ at: hours * HOUR, percent })
+  let trail: { at: number; percent: number }[] = []
+  for (let minute = 0; minute <= 30 * 60; minute += 5) trail = withStep(trail, at(minute / 60, 10 + Math.floor(minute / 100)))
+  expect(trail.length <= 50 && trail[0]!.at <= 6 * HOUR && trail[1]!.at > 6 * HOUR).toBe(true)
+  // ten minutes of work, and then two quiet days: where it stood at the end of them is what stays
+  trail = [at(0, 30), at(0.8, 50)]
+  expect(withStep(trail, at(50, 51))).toEqual([at(0.8, 50), at(50, 51)])
+  // one read no later than the latest changes nothing, and neither does a point or two down
+  trail = [at(1, 30), at(5, 40)]
+  expect(withStep(trail, at(3, 12))).toBe(trail)
+  expect(withStep(trail, at(5, 41))).toBe(trail)
+  expect(withStep(trail, at(6, 38))).toBe(trail)
+  // further down, it is a limit reset or another plan: what came before is of a quota that is gone
+  expect(withStep(trail, at(6, 2))).toEqual([at(6, 2)])
+})
+
+test('what the week stood at goes from one session to the next, each account with its own', { options: { animations: false } }, async ($, on) => {
+  const one = (hoursAgo: number, percent: number, resetsIn = 60) => ({ at: NOW - hoursAgo * HOUR, percent, resetsAt: at(resetsIn * HOUR) })
+  const held = storing(on, { trail: [one(26, 20), one(20, 24), one(10, 45), one(9, 80, 30), one(9, 3, -1), 'broken', one(-2, 90)] })
+  const { text } = await open($, on, { context: ROOM })
+  await reading($, [five(10), week(62, 60)])
+  // 42 points in a day, with 38 left
+  expect(await text(/⚠/)).toMatch(/^⚠ out /)
+  // what is over, cannot be read or is dated ahead leaves, and that of the other account stays
+  expect((held.trail as { percent: number }[]).map(it => it.percent)).toEqual([80, 20, 24, 45, 62])
+})
+
+test('a reading with no date of its own, or older than the latest, takes nothing from what was kept', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
+  const kept = [{ at: NOW - 24 * HOUR, percent: 20, resetsAt: at(60 * HOUR) }, { at: NOW - MIN, percent: 50, resetsAt: at(60 * HOUR) }]
+  const held = storing(on, { trail: kept })
+  // the mod loaded into a session whose last response is of who knows when, and then into one that answered an hour ago
+  const { session } = await open($, on, { context: ROOM, rateLimits: [five(20), week(25, 60)] })
+  expect(held.trail).toEqual(kept)
+  Object.assign(session, { promptCache: { isWarm: false, expiresAt: NOW, ttl: '1h' } })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(held.trail).toEqual(kept)
+})
+
 // ---------- a burst ----------
 
 const seen = (...list: [minutesAgo: number, percent: number][]) => list.map(([ago, percent]) => ({ at: NOW - ago * MIN, percent }))
@@ -294,10 +383,17 @@ test('what another session read counts from when it was read, and not from when 
 // ---------- levels, by the pace ----------
 
 test('a window stands at a level by what it is on course for, and near its end by what it has', () => {
-  const level = (w: UsageWindow) => quotaLevel(w, forecast(w, NOW))
+  const level = (w: UsageWindow) => quotaLevel(w, forecast(w, NOW), NOW)
   expect(level(windowOf('five_hour', 78, 0.75))).toBe(0)
   expect(level(windowOf('five_hour', 71, 1.55))).toBe(70)
-  expect(level(windowOf('five_hour', 40, 3.5))).toBe(PACED)
+  expect(level(windowOf('five_hour', 55, 3))).toBe(PACED)
+  // on course to run out with less than half of it used: the band says so, and no notice yet
+  expect([forecast(windowOf('five_hour', 40, 3.5), NOW).out === null, level(windowOf('five_hour', 40, 3.5))]).toEqual([false, 0])
+  // unless it runs out within half an hour: 45% after a burst of 40 points in twenty minutes leaves 28 of them
+  expect(level(bursting(seen([19, 5], [10, 20], [0, 45])))).toBe(PACED)
+  expect(level(bursting(seen([19, 2], [10, 20], [0, 36])))).toBe(0)
+  // a spend limit is not the 5-hour window
+  expect(level(bursting(seen([19, 2], [10, 20], [0, 36]), 2, 'spend_limit'))).toBe(PACED)
   expect(level(windowOf('five_hour', 92, 0.1))).toBe(90)
   // Claude Code itself warns of a week on course to run out
   expect(level(windowOf('seven_day', 60, 118))).toBe(0)
@@ -685,7 +781,8 @@ test('a new session shows the last quota read, as an estimate, until its first r
 
   await reading($, [five(5, 3), week(43)])
   await clock.advance(2_000)
-  expect(await screen()).toMatch(/5h ▰▱▱▱▱ 5% {2}7d ▰▰▱▱▱ 43%/)
+  // figures of its own, with their bars: here the word of the effort has given its room to the two resets
+  expect(await screen()).toMatch(/◕ {2}5h ▰▱▱▱▱ 5% ↺ \d\d:\d\d {2}7d ▰▰▱▱▱ 43% ↺ /)
   await ui.unmount()
 })
 

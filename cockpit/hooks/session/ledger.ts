@@ -1,8 +1,8 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { ModelSpend, Reading, Spend } from '../../types'
-import { modelName, RISE_VISIBLE_MS } from '../band'
-import { SLOT_MS, WEEK_MS } from '../pace'
+import type { ModelSpend, Reading, Seen, Spend, UsageWindow } from '../../types'
+import { isAhead, modelName, RISE_VISIBLE_MS } from '../band'
+import { resetTime, SLOT_MS, WEEK_MS, withStep } from '../pace'
 import { isSilent, PEER_PREFIX, readPeer } from '../peers'
 import { isSpendWindow, readSpent, SPEND_PREFIX, sumSpent, toSpent, windowStart, withSpent } from '../spend'
 import type { Spent } from '../spend'
@@ -91,17 +91,53 @@ async function readAll($: EngineInterface, now: number): Promise<Spent[]> {
   return withSpent((await Promise.all(names.map(async one => readSpent(await $.store.get(one))))).flat(), [], now)
 }
 
-// The hours of work of the last week, by which the pace of the weekly window is told. Read again as that window moves, and from the
-// first week on: before that they say nothing.
+// What the week stood at over the last day, in a key of its own: a day outlasts most sessions. Two accounts on one machine reset at
+// different times, and each has its own.
+const TRAIL_KEY = 'trail'
+const SAME_RESET_MS = 5 * 60_000
+type Step = Seen & { resetsAt: string }
+
+// What is over, what cannot be read, and what a clock set back since has dated ahead are left out.
+function readSteps(value: unknown, now: number): Step[] {
+  if (!Array.isArray(value)) return []
+  return (value as (Partial<Step> | null)[]).flatMap(one =>
+    typeof one?.at === 'number' && typeof one.percent === 'number' && typeof one.resetsAt === 'string' && Date.parse(one.resetsAt) > now && !isAhead(one.at, now)
+      ? [{ at: one.at, percent: one.percent, resetsAt: one.resetsAt }]
+      : [],
+  )
+}
+
+// Adds what was read to what the others wrote, and returns what is known of this window. A figure with no date of its own is not added: it
+// may be of any time before.
+async function keepTrail($: EngineInterface, w: UsageWindow, readAt: number | undefined, now: number): Promise<Seen[]> {
+  const { resetsAt } = w
+  if (!resetsAt || w.isAssumed) return []
+  const isMine = (one: Step): boolean => Math.abs(Date.parse(one.resetsAt) - resetTime(w)) < SAME_RESET_MS
+  let mine: Seen[] = []
+  for (let i = 0; i < SPEND_TRIES; i += 1) {
+    const held = await $.store.get(TRAIL_KEY, { isVersioned: true })
+    const all = readSteps(held.value, now)
+    const past = all.filter(isMine).map(({ at, percent }) => ({ at, percent }))
+    mine = readAt === undefined ? past : withStep(past, { at: readAt, percent: w.percentUsed })
+    if (mine === past) break
+    const { isSet } = await $.store.set(TRAIL_KEY, [...all.filter(one => !isMine(one)), ...mine.map(one => ({ ...one, resetsAt }))], { ifVersion: held.version })
+    if (isSet) break
+  }
+  return mine
+}
+
+// What the pace of the weekly window is told by: the hours of work of the last week, from the first whole week on, and what the window stood
+// at over the last day. Read again as that window moves.
 export async function followRhythm($: EngineInterface, before: Reading | null, after: Reading | null): Promise<void> {
-  const [was, is] = [before, after].map(one => one?.windows.find(w => w.kind === 'seven_day')?.percentUsed)
-  if (is === undefined || (is === was && (await readRhythm($)) !== null)) return
+  const [was, is] = [before, after].map(one => one?.windows.find(w => w.kind === 'seven_day'))
+  if (!is || (is.percentUsed === was?.percentUsed && (await readRhythm($)) !== null)) return
   try {
     const now = await $.clock.now()
+    const trail = await keepTrail($, is, after?.readAt, now)
     const since = await $.store.get('spendSince')
-    if (typeof since !== 'number' || since > now - WEEK_MS) return
-    const slots = [...new Set((await readAll($, now)).map(one => one.at / SLOT_MS))].sort((a, b) => a - b)
-    await changeRhythm($, () => ({ since, slots }))
+    const isWhole = typeof since === 'number' && since <= now - WEEK_MS
+    const slots = isWhole ? [...new Set((await readAll($, now)).map(one => one.at / SLOT_MS))].sort((a, b) => a - b) : []
+    await changeRhythm($, () => ({ since: typeof since === 'number' ? since : now, slots, trail }))
   } catch {
     // the plain average stands in for them
   }

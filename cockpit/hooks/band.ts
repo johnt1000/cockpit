@@ -185,7 +185,7 @@ export function toWindows(limits: SharedQuota['windows'], previous: UsageWindow[
 
 // The figures Claude Code holds came with the last response, and it does not say when that was. Each response moves the moment its prompt
 // cache expires, which tells.
-const TTL_MS = { '5m': 5 * 60_000, '1h': HOUR_MS }
+export const TTL_MS = { '5m': 5 * 60_000, '1h': HOUR_MS }
 export const answeredAt = (cache: { expiresAt?: number; ttl?: keyof typeof TTL_MS } | undefined, now: number): number | undefined =>
   cache?.expiresAt === undefined || cache.ttl === undefined ? undefined : Math.min(now, cache.expiresAt - TTL_MS[cache.ttl])
 
@@ -283,9 +283,10 @@ export function withTold(told: readonly Told[], news: readonly UsageWindow[], le
 export const COLD_MIN_TOKENS = 50_000
 type PromptCache = { isWarm: boolean; expiresAt?: number; recacheTokens?: number }
 
-// What the next request caches again. With no expiry at all, the account never caches: that is not a cold cache.
-export function coldCache(cache: PromptCache | undefined, wasWarm: boolean): number | null {
-  if (!cache || cache.isWarm || (cache.expiresAt === undefined && !wasWarm)) return null
+// What the next request caches again. Each model has a cache of its own: with another one chosen, `isOther`, that is all of it, warm as the
+// cache may be. With no expiry at all, the account never caches: that is not a cold cache.
+export function coldCache(cache: PromptCache | undefined, wasWarm: boolean, isOther = false): number | null {
+  if (!cache || (cache.isWarm && !isOther) || (cache.expiresAt === undefined && !wasWarm)) return null
   return (cache.recacheTokens ?? 0) >= COLD_MIN_TOKENS ? (cache.recacheTokens ?? null) : null
 }
 
@@ -397,11 +398,16 @@ export function alertLevel(exact: number, before = 0, top = 90): number {
 
 // A window of the quota is news at 70% only when it is used faster than it passes; whoever uses most of a week spends its last days up there.
 // One on course to run out stands above that at any percentage, but for the week, of which Claude Code itself warns. Near the end it always is.
+// That of the 5-hour window waits until half of it is used, or it is to run out within half an hour: below that, many of them calm down by
+// themselves. The band says so all along.
 export const PACED = 80
-export function quotaLevel(w: UsageWindow, ahead: Forecast): number {
+const PACED_FROM = { percent: 50, left: 30 * 60_000 }
+export function quotaLevel(w: UsageWindow, ahead: Forecast, now: number): number {
   const reached = alertLevel(w.percentUsed)
   if (reached === 90) return 90
-  if (canBurst(w.kind) && ahead.out !== null) return PACED
+  if (canBurst(w.kind) && ahead.out !== null) {
+    if (w.kind !== 'five_hour' || Math.round(w.percentUsed) >= PACED_FROM.percent || ahead.out - now <= PACED_FROM.left) return PACED
+  }
   return reached === 70 && !isOnCourse(ahead) ? 70 : 0
 }
 
@@ -530,9 +536,10 @@ export function morphStep(effect: { startedAt: number }, now: number): number {
   return Math.min(MORPH_STEPS - 1, Math.max(0, Math.floor((now - effect.startedAt) / 100)))
 }
 
-// What a narrow band gives up, one after the other: the next wake-up, token counts and wording, reset times, the name of a session that
-// waits, bars, and what each window rose by. What warns stays, in fewer words.
-const GIVEN_UP = ['wake', 'words', 'resets', 'names', 'bars', 'rises'] as const
+// What a narrow band gives up, one after the other: the next wake-up, token counts and wording, the word of the effort, whose sign stays,
+// reset times, the name of a session that waits, bars, what each window rose by, and at last the reset beside a ⚠: that of the week first, then
+// that of a window that comes back sooner. What warns stays, in fewer words.
+const GIVEN_UP = ['wake', 'words', 'effort', 'resets', 'names', 'bars', 'rises', 'weekOutReset', 'outReset'] as const
 export type Fit = Record<(typeof GIVEN_UP)[number], boolean>
 const without = (n: number): Fit => Object.fromEntries(GIVEN_UP.map((name, i) => [name, i >= n])) as Fit
 const LEAST = without(GIVEN_UP.length)
@@ -540,5 +547,8 @@ const FITS: readonly Fit[] = GIVEN_UP.map((_, n) => without(n))
 
 export function pickFit(columns: number | undefined, width: (d: Fit) => number): Fit {
   if (columns === undefined) return without(0)
-  return FITS.find(d => width(d) <= columns) ?? LEAST
+  const fit = FITS.find(d => width(d) <= columns) ?? LEAST
+  // the word is a few cells: once something wider has gone, there can be room for it again
+  const worded = { ...fit, effort: true }
+  return width(worded) <= columns ? worded : fit
 }

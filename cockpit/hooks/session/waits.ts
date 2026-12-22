@@ -1,12 +1,13 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Reading, Wake } from '../../types'
-import { CACHE_COUNTDOWN_MS, COLD_MIN_TOKENS, coldCache, emptied, isExpired, knownFor, modelName, READING_OLD_MS, RISE_VISIBLE_MS } from '../band'
+import { CACHE_COUNTDOWN_MS, COLD_MIN_TOKENS, coldCache, emptied, isExpired, knownFor, modelName, READING_OLD_MS, RISE_VISIBLE_MS, TTL_MS } from '../band'
+import type { Messages } from '../i18n'
 import { forecast } from '../pace'
 import { comingWakes, goneAt } from '../wake'
 import { changeModel, playLevels } from './changes'
 import { modelNow, refreshContextLimit } from './config'
-import { aside, changeTick, chosen, mainTurn, messagesFor, readReading, readRhythm, save } from './state'
+import { answered, aside, changeTick, chosen, mainTurn, messagesFor, readReading, readRhythm, save, switches } from './state'
 import type { Timer } from './state'
 
 // Long waits: a reset, a pace, a cache, a rise, a wake-up. Each one is replaced in one go, with nothing awaited between the cancel and
@@ -97,20 +98,69 @@ export async function armWakes($: EngineInterface): Promise<void> {
   })
 }
 
+// Whether `model` is one of those named. A bare family, as `sonnet`, stands for every version of it.
+const isAmong = (model: string, names: readonly string[], t: Messages): boolean =>
+  names.some(one => modelName(model, t) === modelName(one, t) || modelName(model, t).startsWith(`${modelName(one, t)} `))
+
 // Each model has a cache of its own: with another one chosen since the last request, hurrying would save nothing.
 function isOtherModel(past: Reading | null): boolean {
-  if (!past?.cachedBy || !past.model) return false
+  if (!past?.cachedBy) return false
   const t = messagesFor(past)
-  return modelName(past.cachedBy, t) !== modelName(past.model, t)
+  if (past.switchedTo) return !isAmong(past.cachedBy, past.switchedTo, t)
+  return Boolean(past.model) && modelName(past.cachedBy, t) !== modelName(past.model, t)
 }
 
-// Another model may have been chosen, for good or for this session alone. The countdown of the cache leaves with the one that wrote it, and is
-// back with it as long as nothing was sent.
-// `answered`: the model of the response that is over, for when the session does not say which one it is on.
-export async function followModel($: EngineInterface, answered: string | null = null): Promise<void> {
-  if (!(await changeModel($, (await modelNow($)) ?? answered))) return
+// The API looks back some twenty blocks for what it cached, which a few requests add up to.
+const NEAR_REQUESTS = 4
+// Until when one of the models chosen, which answered in this conversation a moment ago, finds most of it in its own cache; null for none.
+function keptUntil(past: Reading, now: number, ttl: number): number | null {
+  const ends = [...answered.last].flatMap(([model, one]) => (now - one.at < ttl && answered.requests - one.n <= NEAR_REQUESTS && isAmong(model, past.switchedTo ?? [], messagesFor(past)) ? [one.at + ttl] : []))
+  return ends.length ? Math.max(...ends) : null
+}
+
+async function noteSwitch($: EngineInterface, switchedTo: string[]): Promise<void> {
+  await save($, previous => ({ ...previous, switchedTo }))
+}
+
+// Claude Code names the model the next request goes to, as one is chosen and as a rule changes it by itself: `opusplan` and `haiku` on the way
+// in and out of plan mode.
+export async function hearSwitch($: EngineInterface, e: { source: string; to_model?: string; requested_model?: string | null }): Promise<void> {
+  if (!e.to_model) return
+  switches.isHeard = true
+  // of a conversation brought back Claude Code says by itself what it sends again
+  if (e.source === 'resume') return
+  // a switch of its own is nothing the person chose: it only moves what one of theirs left
+  if (e.source === 'auto' && !(await readReading($))?.switchedTo) return
+  // of a long conversation `opusplan` sends to Sonnet in plan mode too, and the event still names Opus
+  const isSplit = (e.source === 'auto' || e.requested_model === 'opusplan') && /opus/i.test(e.to_model)
+  await noteSwitch($, isSplit ? [e.to_model, 'sonnet'] : [e.to_model])
+  await armCache($)
+}
+
+// Under these settings the session says it is on one model, and in plan mode the requests go to another.
+const PLAN_RULES: Record<string, string[]> = { opusplan: ['opus', 'sonnet'], haiku: ['haiku', 'sonnet'] }
+// Where the switches are not told, the model the session says it is on stands for them. Under a rule that is either of its two: which one, the
+// permission mode decides, and nothing tells it as it changes.
+async function guessSwitch($: EngineInterface, model: string): Promise<void> {
+  let rule: string[] = []
+  try {
+    const row = (await $.config.list()).find(one => one.key === 'model')
+    rule = PLAN_RULES[String(row?.value).replace(/\[.*\]$/, '')] ?? []
+  } catch {
+    // the model alone
+  }
+  await noteSwitch($, [model, ...rule])
+}
+
+// Another model may have been chosen, for good or for this session alone. The countdown of the cache leaves with the one that wrote it, and
+// `❄` says what the next message sends again; both are as they were once that one is chosen back with nothing sent.
+// `fallback`: the model of the response that is over, for when the session does not say which one it is on.
+export async function followModel($: EngineInterface, fallback: string | null = null): Promise<void> {
+  const model = (await modelNow($)) ?? fallback
+  if (!model || !(await changeModel($, model))) return
   // each has an effort of its own as well, and a window: the next request tells the one, Claude Code the other
   await save($, previous => ({ ...previous, effort: null }))
+  if (!switches.isHeard) await guessSwitch($, model)
   await armCache($)
   await refreshContextLimit($)
 }
@@ -120,12 +170,20 @@ export async function armCache($: EngineInterface): Promise<void> {
   let expiresAt: number | null = null
   let recacheTokens: number | null = null
   let coldTokens: number | null = null
+  let kept: number | null = null
   try {
     const cache = (await $.session.usage()).promptCache
     const past = await readReading($)
-    expiresAt = cache?.isWarm && !isOtherModel(past) ? (cache.expiresAt ?? null) : null
+    const isOther = isOtherModel(past)
+    // chosen by the person, and not one that only answered: the next message sends all of it to a model that has none of it
+    const isSwitched = isOther && Boolean(past?.switchedTo)
+    kept = isSwitched && past !== null && cache !== undefined ? keptUntil(past, await $.clock.now(), TTL_MS[cache.ttl]) : null
+    expiresAt = cache?.isWarm && !isOther ? (cache.expiresAt ?? null) : null
     recacheTokens = cache?.recacheTokens ?? null
-    coldTokens = mainTurn.isOpen ? null : coldCache(cache, Boolean(past?.cacheExpiresAt || past?.coldTokens))
+    // after a rewind Claude Code still tells the size of the longer conversation: while the context is an estimate, no more than it holds
+    const most = past?.context?.isEstimate ? past.context.tokens : null
+    const sized = cache?.recacheTokens !== undefined && most !== null ? { ...cache, recacheTokens: Math.min(cache.recacheTokens, most) } : cache
+    coldTokens = mainTurn.isOpen || kept !== null ? null : coldCache(sized, Boolean(past?.cacheExpiresAt || past?.coldTokens), isSwitched)
   } catch {
     expiresAt = null
   }
@@ -134,6 +192,13 @@ export async function armCache($: EngineInterface): Promise<void> {
   await save($, previous => ({ ...previous, cacheExpiresAt: until, recacheTokens, coldTokens }))
   cacheTimer?.cancel()
   cacheTimer = null
+  // held back for a model that answered a moment ago: looked at again once its cache is over too
+  if (kept !== null) {
+    cacheTimer = $.clock.after(Math.max(0, kept - now) + 1_000, () => {
+      aside(armCache($))
+    })
+    return
+  }
   // a small one leaves without a word, and so does one with no size: the conversation was rewritten since the last response, as by a compaction
   if (until === null || (recacheTokens ?? 0) < COLD_MIN_TOKENS) return
   const left = until - now

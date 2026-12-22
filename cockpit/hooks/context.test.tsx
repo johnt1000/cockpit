@@ -330,9 +330,10 @@ test('the countdown of the cache leaves with the model that wrote it', async ($,
   expect(await text(/◷/)).toBe('◷ cache 0:45 · 90k')
   session.model = 'claude-sonnet-5-5'
   await $.config.set({ key: 'model', value: 'sonnet' } as never)
-  expect(await text(/◷/)).toBe(undefined)
+  // in its place, what the next message sends again to the model chosen
+  expect([await text(/◷/), await text(/❄/)]).toEqual([undefined, '❄ cache 90k'])
   await clock.advance(60_000)
-  expect(await text(/◷|❄/)).toBe(undefined)
+  expect([await text(/◷/), await text(/❄/)]).toEqual([undefined, '❄ cache 90k'])
 })
 
 test('the countdown is back with the model that wrote the cache, as long as nothing was sent with another one', { options: { animations: false } }, async ($, on) => {

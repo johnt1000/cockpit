@@ -8,7 +8,7 @@ import { MESSAGES, resolveLocale } from './i18n'
 import { paceEta, unusedShare } from './pace'
 import { readSpent, spendRows, sumSpent, toSpent, windowStart, withSpent } from './spend'
 import type { Spent } from './spend'
-import { answering, askEffort, at, BAND, bandAt, CONFIG_ROWS, configRows, HOUR, limits, MIN, NOW, onModel, open, peer, ROOM, SLOW_MS, spent, storing, usageOf, WEEK_RESET, working } from './testing'
+import { answering, askEffort, at, BAND, bandAt, CONFIG_ROWS, configRows, FULL, HOUR, inApp, limits, linesOf, MIN, NOW, onModel, open, peer, ROOM, SLOW_MS, spent, storing, usageOf, WEEK_RESET, working } from './testing'
 import { NONE, crewRise, doingOf } from './work'
 
 test('shows model, effort and quota windows with bars on every surface', async ($, on) => {
@@ -221,7 +221,7 @@ test('with the animations off nothing moves from one drawing to the next, and a 
   expect([...seen]).toEqual(['✻ ▱▱▱▱'])
 })
 
-test('a narrow band drops token counts, then reset times, then bars', async ($, on) => {
+test('a narrow band drops token counts, then the word of the effort, then reset times, then bars', async ($, on) => {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('config.list', () => ({ value: CONFIG_ROWS }))
   on('env.get', () => ({ value: undefined }))
@@ -242,15 +242,17 @@ test('a narrow band drops token counts, then reset times, then bars', async ($, 
   const seen = async (columns: number) => {
     const ui = await $.ui.mount(bandAt(columns))
     const has = async (text: RegExp) => Boolean(await ui.find({ type: 'Text', text }))
-    const result = [await has(/159\.0k/), await has(/↺/), await has(/▰/), await has(/^10%$/)]
+    const result = [await has(/159\.0k/), await has(/High/), await has(/↺/), await has(/▰/), await has(/^10%$/)]
     await ui.unmount()
     return result
   }
-  expect(await seen(67)).toEqual([true, true, true, true])
-  expect(await seen(66)).toEqual([false, true, true, true])
-  expect(await seen(54)).toEqual([false, false, true, true])
-  expect(await seen(46)).toEqual([false, false, false, true])
-  expect(await seen(10)).toEqual([false, false, false, true])
+  expect(await seen(67)).toEqual([true, true, true, true, true])
+  expect(await seen(66)).toEqual([false, true, true, true, true])
+  expect(await seen(54)).toEqual([false, false, true, true, true])
+  // the word comes back once something wider than it has gone
+  expect(await seen(49)).toEqual([false, true, false, true, true])
+  expect(await seen(41)).toEqual([false, true, false, false, true])
+  expect(await seen(10)).toEqual([false, false, false, false, true])
 })
 
 test('morph frames keep one width, start from the old name and reach the new one', () => {
@@ -1132,11 +1134,17 @@ test('/cockpit turns the band off and on, silently, and the choice is kept', asy
   await $.session.measure({ changed: ['rateLimits'], context: ROOM, rateLimits: [{ kind: 'five_hour', percentUsed: 75 }] } as never)
   expect(toasts).toEqual([])
 
-  expect(await run('')).toBe('Band on.')
+  // alone it changes nothing: whoever picks it from the menu to see what it does keeps the band as it was
+  const usage = 'Usage: /cockpit [on|off|demo]'
+  expect(await run('')).toBe(`Band off. To bring it back: /cockpit on\n${usage}`)
+  expect(held.isOff).toBe(true)
+  expect(await run('on')).toBe('Band on.')
+  expect(held.isOff).toBe(false)
+  expect(await run('')).toBe(`Band on.\n${usage}\nRows under the band: ctrl+x, then j (what is at work), l (what fills the context) or u (what each model used). Claude Code 2.1.337 or later.`)
   expect(held.isOff).toBe(false)
   await clock.advance(2_000)
   expect(await text(/^75%$/)).toBe('75%')
-  expect(await run('maybe')).toBe('Usage: /cockpit [on|off|demo]')
+  expect(await run('maybe')).toBe(usage)
   expect(await text(/^5h$/)).toBe('5h')
 
   // a demo ends with the band, and still plays on one already off
@@ -1147,6 +1155,13 @@ test('/cockpit turns the band off and on, silently, and the choice is kept', asy
   expect(await text(/^5h$/)).toBe(undefined)
   await run('demo')
   expect(await text(/^▶ demo/)).toMatch(/demo/)
+})
+
+test('in an app, where no rows open, /cockpit alone tells of no shortcut', async ($, on) => {
+  storing(on)
+  inApp(on, ['desktop'])
+  await open($, on, { context: ROOM })
+  expect((await $.command.run({ command: 'cockpit', args: '' } as never)).text).toBe('Band on.\nUsage: /cockpit [on|off|demo]')
 })
 
 test('a band turned off in another session leaves this one too, and comes back with it', async ($, on) => {
@@ -1223,6 +1238,179 @@ test('an expired cache says what the next message caches again, until it is sent
   expect(await text(/❄/)).toBe(undefined)
 })
 
+// A conversation that opus answered, its cache warm, on a machine where the person can choose another model.
+async function answered($: any, on: any, { cachedBy = 'claude-opus-5-5' } = {}) {
+  on('config.set', (_: unknown, e: { value: unknown }) => ({ value: e.value }))
+  on('command.run', { command: 'model' }, () => ({}))
+  on('classic.PostModelSwitch', () => ({}))
+  on('turn.step', answering(() => 221_000))
+  const warm = { isWarm: true, expiresAt: NOW + HOUR, ttl: '1h', recacheTokens: 221_000 }
+  const base = await open($, on, { context: ROOM, promptCache: warm })
+  const send = async (model: string, requests = 1) => {
+    await $.turn.start({ turnId: 't1', text: 'hi' })
+    for (let i = 0; i < requests; i++) await base.step(model)
+    await base.complete('answer')
+  }
+  const choose = async (model: string) => {
+    base.session.model = model
+    await $.config.set({ key: 'model', value: model })
+  }
+  // as Claude Code tells it: the model the next request goes to
+  const heard = (source: string, to: string, asked: string | null = null) => $.classic.PostModelSwitch({ source, to_model: to, requested_model: asked })
+  await send(cachedBy)
+  return { ...base, send, choose, heard, cold: () => base.text(/❄/) }
+}
+const OPUS = 'claude-opus-5-5'
+const FULL_ROOM = { tokens: 248_000, window: 400_000, percent: 62 }
+const SONNET = 'claude-sonnet-5-5'
+
+test('another model chosen says what the next message sends again, and choosing back takes it away', { options: { animations: false } }, async ($, on) => {
+  const { choose, send, cold, text, clock, session } = await answered($, on)
+  await choose(SONNET)
+  expect(await cold()).toBe('❄ cache 221k')
+  await choose(OPUS)
+  expect(await cold()).toBe(undefined)
+  await choose(SONNET)
+  await send(SONNET)
+  expect(await cold()).toBe(undefined)
+  // opus answered a moment ago, and finds what it cached then
+  await choose(OPUS)
+  expect(await cold()).toBe(undefined)
+  // and no longer once much was added since
+  await choose(SONNET)
+  await send(SONNET, 5)
+  await choose(OPUS)
+  expect(await cold()).toBe('❄ cache 221k')
+  // nor after its cache is over
+  await choose(SONNET)
+  await send(OPUS)
+  await send(SONNET)
+  ;(session as { promptCache?: object }).promptCache = { isWarm: true, expiresAt: NOW + 3 * HOUR, ttl: '1h', recacheTokens: 221_000 }
+  await clock.advance(HOUR + MIN)
+  await choose(OPUS)
+  expect(await text(/❄/)).toBe('❄ cache 221k')
+  // held back for one that answered a moment ago, and left until that cache is over too: it says so by itself
+  await choose(SONNET)
+  await send(OPUS)
+  await send(SONNET)
+  await choose(OPUS)
+  expect(await cold()).toBe(undefined)
+  await clock.advance(HOUR + MIN)
+  expect(await text(/❄/)).toBe('❄ cache 221k')
+})
+
+test('a model chosen says nothing of a cache that is small, gone with a clear, or rewritten by a compaction', { options: { animations: false } }, async ($, on) => {
+  on('session.compact', () => ({ tokensAfter: 30_000 }) as never)
+  const { choose, cold, session } = await answered($, on)
+  const cache = (recacheTokens?: number) => {
+    ;(session as { promptCache?: object }).promptCache = { isWarm: true, expiresAt: NOW + HOUR, ttl: '1h', recacheTokens }
+  }
+  cache(49_000)
+  await choose(SONNET)
+  expect(await cold()).toBe(undefined)
+  await choose(OPUS)
+  // after a compaction Claude Code tells no size until the next response
+  cache(undefined)
+  await choose(SONNET)
+  expect(await cold()).toBe(undefined)
+  await choose(OPUS)
+  cache(221_000)
+  await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
+  await choose(SONNET)
+  expect(await cold()).toBe(undefined)
+})
+
+// A rewind cannot be answered by a test (`real-engine/walk.py` makes one): a compaction leaves the same estimate, here with the size of the
+// longer conversation still told, as Claude Code tells it after a rewind.
+test('while the context is an estimate, another model is not said to read again more than it holds', { options: { animations: false } }, async ($, on) => {
+  let left = 0
+  const kept = [{ role: 'user', text: 'summary', toolUses: [], toolResults: [] }]
+  on('session.compact', () => ({ messages: kept, tokensAfter: left }) as never)
+  const { choose, cold, session } = await answered($, on)
+  // 32k of it is no conversation, and stays through a compaction
+  const cutTo = async (conversation: number) => {
+    left = conversation
+    session.context = { ...FULL_ROOM, breakdown: FULL }
+    await $.session.compact({ trigger: 'manual', messages: kept } as never)
+    await $.session.measure({ changed: ['promptCache'], context: { window: 400_000 }, rateLimits: [] })
+  }
+  await choose(SONNET)
+  expect(await cold()).toBe('❄ cache 221k')
+  await cutTo(48_000)
+  expect(await cold()).toBe('❄ cache 80k')
+  // chosen afterwards
+  await choose(OPUS)
+  await cutTo(28_000)
+  await choose(SONNET)
+  expect(await cold()).toBe('❄ cache 60k')
+  // what is left is too small for a word
+  await cutTo(1_000)
+  expect(await cold()).toBe(undefined)
+})
+
+test('a model chosen while a response comes in is told of once the turn is over', { options: { animations: false } }, async ($, on) => {
+  const { choose, cold, step, complete } = await answered($, on)
+  await $.turn.start({ turnId: 't2', text: 'hi' } as never)
+  await step(OPUS)
+  await choose(SONNET)
+  await step(OPUS)
+  expect(await cold()).toBe(undefined)
+  await complete('answer')
+  expect(await cold()).toBe('❄ cache 221k')
+})
+
+for (const [setting, resting] of [['opusplan', SONNET], ['haiku', 'claude-haiku-5-5']] as const) {
+  test(`with the switches kept from mods, ${setting} chosen says nothing of a cache that either of its two models wrote`, { options: { animations: false } }, async ($, on) => {
+    const { choose, send, cold, session } = await answered($, on, { cachedBy: setting === 'haiku' ? SONNET : OPUS })
+    session.rows = [{ key: 'model', label: 'Model', kind: 'choice', value: setting }]
+    await choose(resting)
+    expect(await cold()).toBe(undefined)
+    // one that neither of them wrote is sent again for certain, once what they cached is left far behind
+    await send('claude-fable-5-2', 5)
+    await choose(OPUS)
+    await choose(resting)
+    expect(await cold()).toBe('❄ cache 221k')
+  })
+}
+
+test('where Claude Code names the model the next request goes to, that is what is said, in and out of plan mode', { options: { animations: false } }, async ($, on) => {
+  const { heard, choose, send, cold } = await answered($, on)
+  // \`opusplan\` chosen outside plan mode: the next request goes to sonnet
+  await heard('command', SONNET, 'opusplan')
+  await choose(SONNET)
+  expect(await cold()).toBe('❄ cache 221k')
+  // into plan mode it goes to opus, which has the conversation, and back out to sonnet again
+  await heard('auto', OPUS)
+  expect(await cold()).toBe(undefined)
+  await heard('auto', SONNET)
+  expect(await cold()).toBe('❄ cache 221k')
+  await send(SONNET)
+  expect(await cold()).toBe(undefined)
+  // with nothing chosen since, a mode says nothing, though it changes where the requests go
+  await heard('auto', OPUS)
+  expect(await cold()).toBe(undefined)
+})
+
+test('opusplan chosen in plan mode says nothing of what sonnet wrote, which a long conversation still goes to', { options: { animations: false } }, async ($, on) => {
+  const { heard, cold } = await answered($, on, { cachedBy: SONNET })
+  await heard('command', OPUS, 'opusplan')
+  expect(await cold()).toBe(undefined)
+  await heard('command', OPUS, 'opus')
+  expect(await cold()).toBe('❄ cache 221k')
+  // a model picked for this session alone, by the shortcut
+  await heard('picker', SONNET, 'sonnet')
+  expect(await cold()).toBe(undefined)
+})
+
+test('a model other than the one asked for that only answered has nothing sent again', { options: { animations: false } }, async ($, on) => {
+  const { cold, step } = await answered($, on)
+  await $.turn.start({ turnId: 't2', text: 'hi' } as never)
+  await step(OPUS)
+  await $.turn.complete({ turnId: 't2', reason: 'answer', answer: '', durationMs: 1, usage: { ...usageOf(1, 1), model: SONNET } } as never)
+  await $.session.measure({ changed: ['promptCache'], context: ROOM, rateLimits: [] })
+  expect(await cold()).toBe(undefined)
+})
+
 test('a small cache, or an account that never caches, shows no weight', () => {
   expect(coldCache({ isWarm: false, expiresAt: 1, recacheTokens: 50_000 }, false)).toBe(50_000)
   expect(coldCache({ isWarm: false, expiresAt: 1, recacheTokens: 49_999 }, false)).toBe(null)
@@ -1237,8 +1425,9 @@ test('a small cache, or an account that never caches, shows no weight', () => {
 
 test('requests add up by model and ten minutes, and leave after the longest window', () => {
   const usage = { model: 'claude-haiku-5-5', input_tokens: 10, cache_creation_input_tokens: 200, cache_read_input_tokens: 5_000, output_tokens: 90 }
-  // the model that answered counts, not the one asked for, and the cache read again does not
-  expect(toSpent(usage, 'opus', 25 * MIN)).toEqual(spent('claude-haiku-5-5', 20 * MIN, 300))
+  // the model that answered counts, not the one asked for, and the cache read again is in the weight alone: 5000 of it at 1, 10 read for the
+  // first time at 10, 200 written to the cache at 12.5 and 90 of the model's at 50
+  expect(toSpent(usage, 'opus', 25 * MIN)).toEqual({ ...spent('claude-haiku-5-5', 20 * MIN, 300), load: 12_100 })
   expect(toSpent(null, 'opus', 0)).toBe(null)
   expect(toSpent({ input_tokens: 0, output_tokens: 0 }, 'opus', 0)).toBe(null)
 
@@ -1258,10 +1447,52 @@ test('a window counts from its own start, and one that has not begun counts noth
   expect(windowStart({ kind: 'five_hour', percentUsed: 0 }, now)).toBe(now)
   const name = (id: string) => id.replace(/-2026.*/, '')
   const all = [spent('a', 20 * MIN, 5), spent('a-20260101', 30 * MIN, 5), spent('b', 10 * MIN, 99), spent('old', 0, 1)]
-  expect(sumSpent(all, [20 * MIN, 10 * MIN], name)).toEqual([
+  expect(sumSpent(all, [20 * MIN, 10 * MIN], name)).toMatchObject([
     { name: 'b', fresh: [0, 99] },
     { name: 'a', fresh: [10, 10] },
   ])
+})
+
+// as /usage of Claude Code shared out the same requests, one agent for each: 33, 17, 13, 10 and 3 in a hundred
+test('the share of a window is by weight, as Claude Code counts it, and the order with it', () => {
+  const now = 100 * MIN
+  const of = (model: string, input: number, written: number, read: number, output: number) =>
+    toSpent({ input_tokens: input, cache_creation_input_tokens: written, cache_read_input_tokens: read, output_tokens: output }, model, now) as Spent
+  const all = [
+    of('claude-fable-5-2', 100_000, 0, 0, 0),
+    of('claude-opus-5-6', 100_000, 0, 0, 0),
+    of('claude-sonnet-5-6', 0, 100_000, 0, 0),
+    of('claude-haiku-5-5', 90_000, 0, 0, 0),
+    // Claude Code gives Mythos no weight of its own
+    of('claude-mythos-5-2', 0, 0, 1_000_000, 20_000),
+  ]
+  const rows = sumSpent(all, [now], id => id.replace('claude-', ''))
+  expect(rows.map(one => [one.name, one.fresh[0], Math.round(one.share?.[0] ?? -1)])).toEqual([
+    ['fable-5-2', 100_000, 39],
+    ['mythos-5-2', 20_000, 23],
+    ['opus-5-6', 100_000, 19],
+    ['sonnet-5-6', 100_000, 15],
+    ['haiku-5-5', 90_000, 4],
+  ])
+})
+
+test('a window that holds what an older version wrote goes by the tokens until that is out of it', () => {
+  const now = 10 * HOUR
+  const old = spent('claude-haiku-5-5', now - 6 * HOUR, 900)
+  const opus: Spent = { at: now, model: 'claude-opus-5-5', fresh: 100, load: 1_000 }
+  const haiku: Spent = { at: now, model: 'claude-haiku-5-5', fresh: 100, load: 1_000 }
+  const [first, second] = sumSpent([old, opus, haiku], [now - 4 * HOUR, now - 8 * HOUR], id => id)
+  // the shorter window began after it: by weight. The longer one holds it: by the tokens, and so are the rows ordered
+  expect([first?.name, first?.share?.map(Math.round), second?.name, second?.share?.map(Math.round)]).toEqual(['claude-haiku-5-5', [17, 91], 'claude-opus-5-5', [83, 9]])
+  // added to one of them, what is known of the weight says nothing of the whole
+  expect(withSpent([old], [{ ...haiku, at: old.at }], now)).toEqual([spent('claude-haiku-5-5', old.at, 1_000)])
+  expect(withSpent([haiku], [haiku], now)).toEqual([{ ...haiku, fresh: 200, load: 2_000 }])
+  expect(readSpent([haiku, { ...old, load: 'much' }])).toEqual([haiku, old])
+})
+
+test('a bar is drawn by the share by weight, and its figure stays in tokens', () => {
+  const some = { windows: ['five_hour'], from: NOW, models: [{ name: 'Opus 5.5', fresh: [10_000], share: [83] }, { name: 'Haiku 5.5', fresh: [900_000], share: [17] }] }
+  expect(linesOf(spendRows(some, MESSAGES.en, NOW, 100, 7)).slice(2)).toEqual(['    Opus 5.5     ▰▰▰▰▱   10k', '    Haiku 5.5    ▰▱▱▱▱  900k'])
 })
 
 test('the quota opens what each model used, over every session of the machine', async ($, on) => {
@@ -1515,7 +1746,7 @@ for (const isTaken of [false, true])
     await $.session.end({ reason: 'other', sessionId: 's1' } as never)
     // the first of them says since when they are counted
     expect(held.spendSince).toBe(NOW)
-    expect([held['spend:past'], held['spend:mine']]).toEqual(isTaken ? [[spent('claude-opus-5-5', slot, 7)], [spent('claude-opus-5-5', slot, 1_000)]] : [[spent('claude-opus-5-5', slot, 1_007)], undefined])
+    expect([held['spend:past'], held['spend:mine']]).toEqual(isTaken ? [[spent('claude-opus-5-5', slot, 7)], [{ ...spent('claude-opus-5-5', slot, 1_000), load: 10_000 }]] : [[spent('claude-opus-5-5', slot, 1_007)], undefined])
   })
 
 test('a session starts without waiting for the entries of the others to be put in order', async ($, on) => {
@@ -1567,7 +1798,7 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
     lens: [/System tools ~14k/, /^┆$/],
     spend: [/Opus 5\.5/, /6\.1M/],
     wake: [/^☾ ~/, /wakes by itself · repeats/],
-    model: [/^Sonnet 5\.5$/],
+    model: [/^Sonnet 5\.5$/, /^❄ cache 56k$/],
   }
   let at = 0
   const missing: string[] = []

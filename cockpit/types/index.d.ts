@@ -9,11 +9,15 @@ export type UsageWindow = {
   isAssumed?: boolean
   resetWas?: string
   // the last readings of a window that can run out in a burst, oldest first
-  recent?: { at: number; percent: number }[]
+  recent?: Seen[]
 }
 
-// the ten-minute slots of the last week in which some session of this machine made a request, and since when they are counted
-export type Rhythm = { since: number; slots: number[] }
+// what a window stood at, and when
+export type Seen = { at: number; percent: number }
+
+// the ten-minute slots of the last week in which some session of this machine made a request, and since when they are counted.
+// `trail`: what the week stood at over the last day, as any session read it, oldest first
+export type Rhythm = { since: number; slots: number[]; trail?: Seen[] }
 
 // context window usage at the last response: input tokens over the model's window size.
 // Right after a compaction, a rewind or a resume it is an estimate, until the next response measures it.
@@ -53,6 +57,8 @@ export type Reading = {
   coldTokens?: number | null
   // the model that wrote that cache: the one the last request of the conversation went to
   cachedBy?: string | null
+  // the models the next message can go to, as of one chosen since the last; a bare family, as `sonnet`, stands for every version of it
+  switchedTo?: string[] | null
   // when the quota on show was read, by this session or by another one
   readAt?: number
   // a response came with no quota window: this account has none to show
@@ -113,7 +119,8 @@ export type Lens = {
 
 // the tokens each model used, one figure for each of the windows, as the sessions of this machine wrote them down
 // `rise`: what the longest window gained in the latest burst of work, and `roseAt` when it last grew; told for a minute, as on the band
-export type ModelSpend = { name: string; fresh: number[]; rise?: number; roseAt?: number }
+// `share`: its part of what this machine used of each window, by weight, from 0 to 100; with none, its part of the tokens
+export type ModelSpend = { name: string; fresh: number[]; share?: number[]; rise?: number; roseAt?: number }
 // `from`: when the longest window began, or when the mod began to write, if later
 export type Spend = { windows: string[]; from: number; models: ModelSpend[] }
 

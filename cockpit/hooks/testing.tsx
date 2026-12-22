@@ -47,7 +47,7 @@ export async function open($: any, on: any, { effort = 'high', ...usage }: { con
   const clock = mock.clock(on, { now: NOW })
   const toasts: string[] = []
   // `hold`: what the figures wait for, for a test that needs them late; `leave`: what happens while another conversation is loaded; `rows`: more
-  // rows of the settings
+  // rows of the settings, each in the place of the one that has its name
   const session: { model: string; context: object; rateLimits: object[]; promptCache?: object; hold?: Promise<void>; leave?: () => Promise<unknown>; rows?: object[] } = { model: 'claude-opus-5-5', context: { window: 400_000 }, rateLimits: [], ...usage }
   onModel(on, () => session.model)
   on('ui.toast', (_: unknown, e: { text: string }) => {
@@ -66,7 +66,8 @@ export async function open($: any, on: any, { effort = 'high', ...usage }: { con
     const { context, rateLimits, promptCache } = session
     return { value: { startedAt: 0, context, rateLimits, promptCache } }
   })
-  on('config.list', () => ({ value: [...(CONFIG_ROWS as object[]), ...(session.rows ?? [])] }))
+  const named = (rows: object[]) => rows as { key?: string }[]
+  on('config.list', () => ({ value: [...named(CONFIG_ROWS as object[]).filter(row => !named(session.rows ?? []).some(one => one.key === row.key)), ...(session.rows ?? [])] }))
   on('env.get', () => ({ value: undefined }))
   on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))

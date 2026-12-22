@@ -53,15 +53,20 @@ test('with no word of what was told before, as after an update, the levels are w
   expect(toasts).toEqual([notice(91, 6)])
 })
 
-test('a window on course to run out is told as soon as it is, once, and not again at 70%', async ($, on) => {
+test('a window on course to run out is told once half of it is used, once, and not again at 70%', async ($, on) => {
   const held = storing(on, { told: [] })
-  const { toasts, clock } = await open($, on, { context: ROOM })
+  const { toasts, clock, text } = await open($, on, { context: ROOM })
   // an hour into the window
   await reading($, [five(15, 4), week(40)])
-  expect(toasts).toEqual([])
+  expect(await text(/⚠/)).toBe(undefined)
   await reading($, [five(30, 4), week(40)])
-  // 30% in an hour: the other 70 in two and a third more
-  const paced = `5h runs out ${label(NOW + HOUR * (1 / 0.3 - 1))} at this pace, before it resets ${label(NOW + 4 * HOUR)}`
+  // the band says so from the first moment, and the notice waits
+  expect(await text(/⚠/)).toMatch(/^⚠ out /)
+  expect(toasts).toEqual([])
+  expect(held.told).toEqual([])
+  await reading($, [five(50, 4), week(40)])
+  // half of it in an hour: the other half in one more
+  const paced = `5h runs out ${label(NOW + HOUR)} at this pace, before it resets ${label(NOW + 4 * HOUR)}`
   expect(toasts).toEqual([paced])
   expect(held.told).toEqual([mark(PACED, 4)])
   await reading($, [five(72, 4), week(40)])
@@ -112,15 +117,15 @@ test('a warning that cooled down while it waited to be told is left for when it 
   const held = storing(on, { told: [] })
   focusing(on, () => 'blurred')
   const { toasts, clock, text } = await open($, on, { context: ROOM })
-  await reading($, [five(10, 4), week(40)])
-  // an hour into the window, just enough to run out before its reset; a minute later it no longer is
-  await reading($, [five(21.4, 4), week(40)])
+  await reading($, [five(10, 2.5), week(40)])
+  // half of the window gone, and just enough used to run out before its reset; a minute later it no longer is
+  await reading($, [five(52.8, 2.5), week(40)])
   expect(await text(/⚠/)).toMatch(/^⚠ out /)
   await clock.advance(2 * MIN)
   expect(await text(/⚠/)).toBe(undefined)
   expect(toasts).toEqual([])
   expect(held.told).toEqual([])
-  await reading($, [five(40, 4), week(40)])
+  await reading($, [five(60, 2.5), week(40)])
   await clock.advance(2 * MIN)
   expect(toasts.length).toBe(1)
   expect(toasts[0]).toMatch(/^5h runs out /)
@@ -145,7 +150,7 @@ test('a pace nobody was told of, held at its edge, does not swallow the notice o
 })
 
 // a 5-hour window used at an even pace, read each time it moves a whole point, with the requests of one long turn in between
-for (const [perHour, from, to, what] of [[21.5, 0.6, 2.2, 'on the edge of running out'], [20.1, 3.4, 4.4, 'past 70% and on time']] as const)
+for (const [perHour, from, to, what] of [[21.5, 2.2, 3.2, 'on the edge of running out'], [20.1, 3.4, 4.4, 'past 70% and on time']] as const)
   for (const isInteractive of [true, false])
     test(`a level is told once, ${what}${isInteractive ? '' : ', with nobody at the keyboard'}`, { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
       on('turn.step', answering(() => 100_000))

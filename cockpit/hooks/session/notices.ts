@@ -60,7 +60,7 @@ async function recordLevels($: EngineInterface, before: Reading | null, after: R
   for (const { id, percent, window } of levels(after)) {
     const past = known.find(one => one.id === id)
     const announced = window && !isCarriedOn(past?.window, window) ? 0 : (after.alerted?.[id] ?? 0)
-    const reached = window ? Math.max(quotaLevel(window, forecast(window, now, rhythm)), announced) : alertLevel(percent, announced, topLevel(after))
+    const reached = window ? Math.max(quotaLevel(window, forecast(window, now, rhythm), now), announced) : alertLevel(percent, announced, topLevel(after))
     alerted[id] = reached
     if (past && reached > announced) risen.push({ id, percent, window })
   }
@@ -114,7 +114,7 @@ async function tellQuota($: EngineInterface, now: number, isReader: boolean, ris
   const isLoud = await mayTell($)
   const rhythm = await readRhythm($)
   // where it stands now, and not what it has reached: one that waited to be told may have cooled down, and is left for when it is news
-  const levelOf = (w: UsageWindow): number => quotaLevel(w, forecast(w, now, rhythm))
+  const levelOf = (w: UsageWindow): number => quotaLevel(w, forecast(w, now, rhythm), now)
   const say = async (w: UsageWindow): Promise<void> => {
     if (!isLoud) return
     const words = { label: windowName(w.kind, t), percent: String(Math.round(w.percentUsed)), time: w.resetsAt ? timeLabel(Date.parse(w.resetsAt), now, t) : '' }

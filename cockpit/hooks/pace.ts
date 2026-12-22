@@ -1,4 +1,4 @@
-import type { Rhythm, UsageWindow } from '../types'
+import type { Rhythm, Seen, UsageWindow } from '../types'
 
 // Pure logic of the forecasts: when a window of the quota runs out, and how much of the week goes unused.
 
@@ -146,9 +146,7 @@ function weekForecast(w: UsageWindow, now: number, week: Week): Forecast {
 // to stop cleanly. Only a window about to run out counts: a burst further from it ends by itself more often than not.
 const BURST = { span: 20 * MINUTE_MS, least: 5 * MINUTE_MS, readings: 3, rise: 8, within: 45 * MINUTE_MS, margin: 15 * MINUTE_MS }
 
-type Seen = { at: number; percent: number }
-
-// a week does not run out in a burst
+// the week has a rule of its own, below
 export const canBurst = (kind: string): boolean => kind === 'five_hour' || kind === 'spend_limit'
 
 // The readings a burst is told by: those of the span, and the one that stood as it began. A figure read again is the same reading.
@@ -183,15 +181,67 @@ function burstStaleAt(w: UsageWindow, now: number, eta: number): number {
   return Math.min(at, eta)
 }
 
+// ---------- as in the last day ----------
+
+// A day of many agents is lost in the average of a week, and so is all that comes after a limit reset, which takes the figure back to zero.
+// Another day like the last one tells both in time. A figure read more than a day and a half ago does not stand for that of a day ago: what
+// was used elsewhere since then would pass for the use of today.
+const DAY = { span: 24 * HOUR_MS, oldest: 36 * HOUR_MS, step: HOUR_MS, margin: 6 * HOUR_MS }
+// a figure put right by a point or two is the same quota
+const SAME_QUOTA = 5
+
+// What the week stood at, oldest first, back to the last one read a day ago or more, with no three of them within an hour. The one that
+// stood before a stretch with no reading stays. Returns what it was given when there is nothing to add.
+export function withStep(past: Seen[], one: Seen): Seen[] {
+  const last = past.at(-1)
+  // one read no later than the latest adds nothing, and must not take its place
+  if (last && one.at <= last.at) return past
+  // further down than that, it fell: a limit reset, or another plan
+  if (last && one.percent < last.percent) return one.percent < last.percent - SAME_QUOTA ? [one] : past
+  const before = past.at(-2)
+  const list = [...(before && one.at - before.at < DAY.step ? past.slice(0, -1) : past), one]
+  return list.slice(Math.max(0, list.findLastIndex(it => it.at <= one.at - DAY.span)))
+}
+
+// When the week runs out if the day to come is like the last one, or null when it lasts until the reset.
+export function dayEta(w: UsageWindow, now: number, trail: readonly Seen[]): number | null {
+  const ago = now - DAY.span
+  const first = trail.findLast(it => it.at <= ago && it.at > now - DAY.oldest) ?? trail.find(it => it.at > ago)
+  const rise = first ? w.percentUsed - first.percent : 0
+  if (isSpent(w) || rise <= 0 || w.percentUsed + rise < 100) return null
+  const eta = now + ((100 - w.percentUsed) * DAY.span) / rise
+  const reset = resetTime(w)
+  return eta < reset - Math.min(DAY.margin, (reset - now) * MARGIN_OF_REST) ? eta : null
+}
+
+// A heavy Friday does not come again on Saturday: no word of another such day where, by the week before, the one to come holds less than
+// an hour of work and the week ends with plenty to spare. A week on course to end near full keeps the warning, day off or not: silenced there
+// too, it would too often be told late.
+const WORKDAY_SLOTS = 6
+function isDayOff(week: Week | null, at: number): boolean {
+  if (!week) return false
+  const left = week.slots.toCome.filter(slot => slot > Math.floor(at / SLOT_MS))
+  const inDay = left.filter(slot => slot <= Math.floor((at + DAY.span) / SLOT_MS)).length
+  return inDay < WORKDAY_SLOTS && week.endAt(at, left.length).mean < HOURS.plenty
+}
+
+// With no more use, what was used a day ago leaves the count, and a day off comes closer.
+function dayStaleAt(w: UsageWindow, now: number, trail: readonly Seen[], week: Week | null, eta: number): number {
+  let at = now
+  while (at < eta && !isDayOff(week, at) && dayEta(w, at, trail) !== null) at += SLOT_MS
+  return Math.min(at, eta)
+}
+
 // ---------- what the band says ----------
 
 export function forecast(w: UsageWindow, now: number, rhythm: Rhythm | null = null): Forecast {
   const week = weekOf(w, now, rhythm)
-  if (week) return weekForecast(w, now, week)
-  const steady: Forecast = { out: paceEta(w, now), end: steadyEnd(w, now)?.end ?? null, staleAt: paceStaleAt(w, now) }
-  const burst = burstEta(w, now)
-  if (burst === null || (steady.out !== null && steady.out <= burst)) return steady
-  return { ...steady, out: burst, staleAt: burstStaleAt(w, now, burst) }
+  const steady: Forecast = week ? weekForecast(w, now, week) : { out: paceEta(w, now), end: steadyEnd(w, now)?.end ?? null, staleAt: paceStaleAt(w, now) }
+  // what it rose by lately: in the last day for the week, in the last minutes for what can run out in a burst
+  const trail = w.kind === 'seven_day' ? rhythm?.trail : undefined
+  const late = trail ? (isDayOff(week, now) ? null : dayEta(w, now, trail)) : burstEta(w, now)
+  if (late === null || (steady.out !== null && steady.out <= late)) return steady
+  return { ...steady, out: late, staleAt: trail ? dayStaleAt(w, now, trail, week, late) : burstStaleAt(w, now, late) }
 }
 
 // Used no faster than it passes: a high figure alone is no news then.
@@ -205,7 +255,8 @@ export function unusedShare(w: UsageWindow, now: number, rhythm: Rhythm | null =
   const left = resetTime(w) - now
   if (w.kind !== 'seven_day' || !(left > 0 && left <= UNUSED.ahead)) return null
   const steady = steadyEnd(w, now)
-  if (!steady) return null
+  // nor beside a warning that another day like the last one uses it all
+  if (!steady || dayEta(w, now, rhythm?.trail ?? []) !== null) return null
   const week = weekOf(w, now, rhythm)
   const end = week ? Math.max(steady.end, week.endAt(now, week.slots.toCome.length).hours) : steady.end
   const share = 100 - end

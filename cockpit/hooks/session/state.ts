@@ -146,11 +146,19 @@ export const gauge: { compactions: number; anchor: number | null; streamed: numb
   answerAt: null,
 }
 
+// Of each model that answered in this conversation, when it did last and at which request: what it cached then is there for as long as a
+// cache lasts, and is found again while little was added since.
+export const answered: { requests: number; last: Map<string, { at: number; n: number }> } = { requests: 0, last: new Map() }
+
+// Whether Claude Code tells this mod of the switches of model: with some logins it keeps them from the mods a person installs.
+export const switches: { isHeard: boolean } = { isHeard: false }
+
 export function liveTarget(): number | null {
   return gauge.anchor === null ? null : Math.round(gauge.anchor + gauge.streamed)
 }
 
 export function forgetLive(): void {
+  answered.last.clear()
   gauge.anchor = null
   gauge.streamed = 0
   gauge.isMeasured = false

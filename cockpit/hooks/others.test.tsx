@@ -21,13 +21,15 @@ test('one session that waits goes by its name, and more of them by their number'
   const { text, clock } = await working($, on, { context: ROOM })
   await clock.advance(5_100)
   expect(await text(/◆/)).toBe('◆ storefront')
-  // on a terminal of 80 columns the name outlasts the counts and the reset times, and a narrower one has room for the number alone
+  // on a terminal of 80 columns the name outlasts the counts, the reset times and the word of the effort, and a narrower one has room for the
+  // number alone
   await reading($, [five(10, 4), week(35)])
   await clock.advance(2_000)
   for (const [columns, line] of [
     [74, '✻ Opus 5.5 ◆ storefront  ◕ High  5h ▰▱▱▱▱ 10%  7d ▰▰▱▱▱ 35%  Ctx ▰▱▱▱▱ 25%'],
-    [73, '✻ Opus 5.5 ◆1  ◕ High  5h ▰▱▱▱▱ 10%  7d ▰▰▱▱▱ 35%  Ctx ▰▱▱▱▱ 25%'],
-    [40, '✻ Opus 5.5 ◆1  ◕ High  5h 10%  7d 35%  Ctx 25%'],
+    [73, '✻ Opus 5.5 ◆ storefront  ◕  5h ▰▱▱▱▱ 10%  7d ▰▰▱▱▱ 35%  Ctx ▰▱▱▱▱ 25%'],
+    [68, '✻ Opus 5.5 ◆1  ◕ High  5h ▰▱▱▱▱ 10%  7d ▰▰▱▱▱ 35%  Ctx ▰▱▱▱▱ 25%'],
+    [40, '✻ Opus 5.5 ◆1  ◕  5h 10%  7d 35%  Ctx 25%'],
   ] as const) {
     const narrow = await $.ui.mount(bandAt(columns))
     expect((await screenOf(narrow)).at(-1)).toBe(line)

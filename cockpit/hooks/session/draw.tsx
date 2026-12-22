@@ -244,7 +244,8 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     if (one.unused) pieces.push([{ key: 'unused', text: `◌ ${d.words ? t.unused.replace('{n}', String(one.unused)) : `~${one.unused}%`}`, color: 'suggestion' }])
     if (one.isFresh) pieces.push([{ key: 'fresh', text: '✦', color: 'success' }])
     else if (one.reset && one.isSpent) pieces.push([{ key: 'reset', text: `↺ ${one.reset}`, color: 'error' }])
-    else if (one.reset && d.resets) pieces.push([{ key: 'reset', text: `↺ ${one.reset}`, isDim: true }])
+    // beside a ⚠ it says for how long there would be no quota
+    else if (one.reset && (one.out ? (one.id.startsWith('seven_day') ? d.weekOutReset : d.outReset) : d.resets)) pieces.push([{ key: 'reset', text: `↺ ${one.reset}`, isDim: true }])
     if (one.count && one.isTight) pieces.push([{ key: 'tokens', text: one.count, color: 'warning' }])
     else if (one.count && (d.words || one.isKept)) pieces.push([{ key: 'tokens', text: one.count, isDim: true }])
     return pieces.filter(piece => piece.length > 0)
@@ -276,12 +277,12 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
 
   // ---------- what fits ----------
   const markOf = (d: Fit): string => (scene ? `▶ ${d.words ? 'demo ' : ''}${scene.left}` : '')
-  // two cells between the groups; the icon and the effort's come with a space after them
+  // two cells between the groups; the icon comes with a space after it
   const shape = pickFit(e.props.bodyColumns, d => {
     const groups = [
       cellWidth(markOf(d)),
       2 + widthOf(headOf(d)),
-      effort ? 2 + cellWidth(effort) : 0,
+      effort ? cellWidth(effortIcon(data.effort)) + (d.effort ? 1 + cellWidth(effort) : 0) : 0,
       isPending && d.words ? cellWidth(t.quotaPending) : 0,
       ...items.map(one => widthOf(piecesOf(one, d))),
       cellWidth(cacheText(d)),
@@ -344,7 +345,8 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
         </Box>
         {effort ? (
           <Text color="suggestion">
-            {effortIcon(data.effort)} {effort}
+            {effortIcon(data.effort)}
+            {shape.effort ? ` ${effort}` : ''}
           </Text>
         ) : null}
         {isPending && shape.words ? <Text dimColor>{t.quotaPending}</Text> : null}

@@ -8,10 +8,17 @@ import { SLOT_MS, WEEK_MS, windowDuration } from './pace'
 // Pure logic of what each model used. Claude Code gives a mod the quota as a whole, so every session
 // writes down the tokens of its own requests, and the rows add up what the sessions of this machine wrote.
 
-// `fresh` is what the model read for the first time or wrote. What it reads again from the prompt cache is left out: there is
-// far more of it, and it weighs far less.
-export type Spent = { at: number; model: string; fresh: number }
-type Usage = { model?: string; input_tokens?: number | null; output_tokens?: number | null; cache_creation_input_tokens?: number | null }
+// `fresh` is what the model read for the first time or wrote. What it reads again from the prompt cache is left out of the figures: there
+// is far more of it, and it weighs far less.
+// `load` is what all of it weighs, that included, as Claude Code itself counts for the shares it tells in /usage: against a token read from
+// the cache, one read for the first time weighs 10, one written to the cache 12.5 and one the model writes 50. The family weighs on top, as
+// the rows are drawn. Anthropic does not say how a plan counts them: it sets the order and the bars, and no figure says it.
+export type Spent = { at: number; model: string; fresh: number; load?: number }
+type Usage = { model?: string; input_tokens?: number | null; output_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null }
+const WEIGHT = { read: 1, input: 10, written: 12.5, output: 50 }
+// what a token of each family weighs, by the same count; of any other as much as of Sonnet
+const FAMILY_WEIGHTS: readonly [RegExp, number][] = [[/fable/i, 10], [/opus/i, 5], [/haiku/i, 1]]
+const familyWeight = (model: string): number => FAMILY_WEIGHTS.find(([family]) => family.test(model))?.[1] ?? 3
 
 // Requests are added up in slots of ten minutes, and forgotten once the longest window is past them.
 const slotOf = (at: number) => at - (at % SLOT_MS)
@@ -20,8 +27,18 @@ export const SPEND_PREFIX = 'spend:'
 
 export function toSpent(usage: Usage | null | undefined, model: string, now: number): Spent | null {
   if (!usage) return null
-  const fresh = (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.output_tokens ?? 0)
-  return fresh > 0 ? { at: slotOf(now), model: usage.model || model, fresh } : null
+  const input = usage.input_tokens ?? 0
+  const written = usage.cache_creation_input_tokens ?? 0
+  const output = usage.output_tokens ?? 0
+  const fresh = input + written + output
+  const load = Math.round((usage.cache_read_input_tokens ?? 0) * WEIGHT.read + input * WEIGHT.input + written * WEIGHT.written + output * WEIGHT.output)
+  return fresh > 0 ? { at: slotOf(now), model: usage.model || model, fresh, load } : null
+}
+
+// An older version of the mod wrote no load: a sum with one of those has none either.
+function added(a: Spent, b: Spent): Spent {
+  const sum: Spent = { at: a.at, model: a.model, fresh: a.fresh + b.fresh }
+  return a.load === undefined || b.load === undefined ? sum : { ...sum, load: a.load + b.load }
 }
 
 // Both lists as one, with one entry for each model and slot.
@@ -31,7 +48,7 @@ export function withSpent(held: readonly Spent[], more: readonly Spent[], now: n
     if (now - one.at > KEEP_MS || isAhead(one.at, now)) continue
     const id = `${one.at} ${one.model}`
     const past = all.get(id)
-    all.set(id, past ? { ...past, fresh: past.fresh + one.fresh } : one)
+    all.set(id, past ? added(past, one) : one)
   }
   return [...all.values()]
 }
@@ -40,7 +57,9 @@ export function withSpent(held: readonly Spent[], more: readonly Spent[], now: n
 export function readSpent(value: unknown): Spent[] {
   if (!Array.isArray(value)) return []
   return (value as (Partial<Spent> | null)[]).flatMap(one =>
-    typeof one?.model === 'string' && Number.isFinite(one.at) && Number.isFinite(one.fresh) ? [{ at: one.at as number, model: one.model, fresh: one.fresh as number }] : [],
+    typeof one?.model === 'string' && Number.isFinite(one.at) && Number.isFinite(one.fresh)
+      ? [{ at: one.at as number, model: one.model, fresh: one.fresh as number, ...(Number.isFinite(one.load) ? { load: one.load as number } : {}) }]
+      : [],
   )
 }
 
@@ -54,20 +73,26 @@ export function windowStart(w: UsageWindow, now: number): number {
   return w.percentUsed > 0 ? now - length : now
 }
 
-// One entry for each model, with what it used since each of the starts. The most used in the last one, the longest, comes first.
-// Two ids of one model (with and without its date) count as one, through the name on show.
+// One entry for each model, with what it used since each of the starts, in tokens, and its share of all of them by weight. The one that
+// weighs most in the last one, the longest, comes first. Two ids of one model (with and without its date) count as one, through the name on
+// show. A window that holds something an older version wrote, with no weight, goes by the tokens until that is out of it.
 export function sumSpent(all: readonly Spent[], starts: readonly number[], nameOf: (id: string) => string): ModelSpend[] {
-  const models = new Map<string, number[]>()
+  const from = starts.map(slotOf)
+  const isWeighed = from.map(start => all.every(one => one.at < start || one.load !== undefined))
+  const models = new Map<string, { fresh: number[]; load: number[] }>()
   for (const one of all) {
     const name = nameOf(one.model)
-    const past = models.get(name) ?? starts.map(() => 0)
-    models.set(name, past.map((n, i) => n + (one.at >= slotOf(starts[i] ?? 0) ? one.fresh : 0)))
+    const past = models.get(name) ?? { fresh: from.map(() => 0), load: from.map(() => 0) }
+    const since = (list: number[], more: (i: number) => number) => list.map((n, i) => n + (one.at >= (from[i] ?? 0) ? more(i) : 0))
+    const weight = (one.load ?? 0) * familyWeight(one.model)
+    models.set(name, { fresh: since(past.fresh, () => one.fresh), load: since(past.load, i => (isWeighed[i] ? weight : one.fresh)) })
   }
-  const last = (one: ModelSpend) => one.fresh.at(-1) ?? 0
+  const totals = from.map((_, i) => [...models.values()].reduce((n, one) => n + (one.load[i] ?? 0), 0))
+  const last = (one: ModelSpend) => one.share?.at(-1) ?? 0
   return [...models]
-    .map(([name, fresh]) => ({ name, fresh }))
+    .map(([name, { fresh, load }]) => ({ name, fresh, share: load.map((n, i) => (totals[i] ? (n / (totals[i] ?? 0)) * 100 : 0)) }))
     .filter(one => one.fresh.some(n => n > 0))
-    // with the same figure, by name: the rows never trade places for nothing
+    // with the same share, by name: the rows never trade places for nothing
     .sort((a, b) => last(b) - last(a) || a.name.localeCompare(b.name))
 }
 
@@ -104,7 +129,8 @@ export function spendRows(
     const label = windowName(kind, t)
     const total = models.reduce((n, one) => n + (one.fresh[i] ?? 0), 0)
     const figures = shown.map(one => shortTokens(one.fresh[i] ?? 0, t))
-    const filled = shown.map(one => cellsOf(total > 0 ? ((one.fresh[i] ?? 0) / total) * 100 : 0))
+    // the figure is in tokens, the bar is the share by weight
+    const filled = shown.map(one => cellsOf(one.share?.[i] ?? (total > 0 ? ((one.fresh[i] ?? 0) / total) * 100 : 0)))
     return { label, figures, filled, width: widest([label, ...figures]) }
   })
   // one model alone has the whole of them: its bars would say nothing, and read as two windows used up
