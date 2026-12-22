@@ -47,8 +47,9 @@ export function nextMatch(schedule: string, after: number): number | null {
     if (!months.includes(day.getMonth() + 1) || !isDay(day)) continue
     for (const hour of hours)
       for (const minute of minutes) {
-        const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute).getTime()
-        if (at > after) return at
+        const one = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute)
+        // an hour the clock skips on that day has no such moment
+        if (one.getTime() > after && one.getHours() === hour && one.getMinutes() === minute) return one.getTime()
       }
   }
   return null

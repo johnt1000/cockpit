@@ -138,10 +138,11 @@ export async function armCache($: EngineInterface): Promise<void> {
   })
 }
 
-// Nothing else redraws an idle band, so drop the "↑" from the state once its minute is over.
-export function armRise($: EngineInterface): void {
-  riseTimer?.cancel()
-  riseTimer = $.clock.after(RISE_VISIBLE_MS, () => {
+// Nothing else redraws an idle band, so drop the "↑" from the state once its minute is over. Two windows can rise at different moments:
+// the timer is for the first one, and what is left after it has the next.
+export function armRise($: EngineInterface, after = RISE_VISIBLE_MS): void {
+  riseTimer ??= $.clock.after(after, () => {
+    riseTimer = null
     aside((async () => {
       const now = await $.clock.now()
       await save($, previous => ({
@@ -150,6 +151,8 @@ export function armRise($: EngineInterface): void {
           w.roseAt !== undefined && now - w.roseAt >= RISE_VISIBLE_MS ? { ...w, rise: undefined, roseAt: undefined } : w,
         ),
       }))
+      const left = ((await readReading($))?.windows ?? []).flatMap(w => (w.roseAt === undefined ? [] : [w.roseAt + RISE_VISIBLE_MS - now]))
+      if (left.length > 0) armRise($, Math.min(...left))
     })())
   })
 }

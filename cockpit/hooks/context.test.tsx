@@ -169,6 +169,25 @@ for (const outcome of ['compacted', 'closed meanwhile', 'skipped'] as const) {
   })
 }
 
+test('a compaction shows with the animations off, and nothing that belongs to a session at rest', { options: { animations: false } }, async ($, on) => {
+  let finish: () => void = () => {}
+  const gate = new Promise<void>(resolve => {
+    finish = resolve
+  })
+  on('session.compact', async () => {
+    await gate
+    return { messages: kept, tokensAfter: 20_000 } as never
+  })
+  const { text, clock } = await open($, on, { context: FULL_CONTEXT, promptCache: cacheFor(50_000) } as never)
+  expect(await text(/◷/)).toBe('◷ cache 0:50 · 90k')
+  const compaction = $.session.compact({ trigger: 'manual', messages: kept } as never)
+  await clock.advance(1_000)
+  expect([await text(/^compacting$/), await text(/◷/), await text(/^[·✢✶✻✽]$/)]).toEqual(['compacting', undefined, '✻'])
+  finish()
+  await compaction
+  expect(await text(/^compacting$/)).toBe(undefined)
+})
+
 test('rows closed while they are measured after a compaction stay closed', async ($, on) => {
   on('session.compact', () => ({ messages: kept, tokensAfter: 20_000 }) as never)
   const { text, clock, session } = await open($, on, { context: FULL_CONTEXT } as never)

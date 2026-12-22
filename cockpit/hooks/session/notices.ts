@@ -89,7 +89,11 @@ async function tellQuota($: EngineInterface, now: number, isReader: boolean, ris
   const t = messagesFor(data)
   const isLoud = await mayTell($)
   const rhythm = await readRhythm($)
-  const levelOf = (w: UsageWindow): number => data.alerted?.[w.kind] ?? 0
+  // one that waited to be told may have cooled down meanwhile: it is no news then, and is left for when it is
+  const levelOf = (w: UsageWindow): number => {
+    const level = data.alerted?.[w.kind] ?? 0
+    return level === PACED && forecast(w, now, rhythm).out === null ? 0 : level
+  }
   const say = async (w: UsageWindow): Promise<void> => {
     if (!isLoud) return
     const words = { label: windowName(w.kind, t), percent: String(Math.round(w.percentUsed)), time: w.resetsAt ? timeLabel(Date.parse(w.resetsAt), now, t) : '' }

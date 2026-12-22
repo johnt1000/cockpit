@@ -120,6 +120,27 @@ test('an agent that has stopped shows on the band by itself, with the animations
   await ui.unmount()
 })
 
+test('an agent whose own agent has just ended is not taken for stuck before it goes on', { options: { animations: false } }, async ($, on) => {
+  on('turn.step', async function* (_: unknown, e: { turnId: string; index: number }) {
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [{ name: 'Agent', input: { description: 'inner' } }], stopReason: 'tool_use', usage: null } as never
+  })
+  const { start, end, clock, text } = await working($, on)
+  await start('outer')
+  for await (const _ of $.turn.step({ turnId: 'outer', agentId: 'outer', index: 0, model: 'haiku', messageCount: 1 } as never)) {
+    // just drain the stream
+  }
+  await $.agent.spawn({ prompt: 'inner', description: 'inner', subagentType: 'x', parentAgentId: 'outer' } as never)
+  await $.turn.start({ turnId: 'inner', agentId: 'inner', text: '' } as never)
+  await clock.advance(20 * MIN)
+  expect(await text(/^ · \d+m$/)).toBe(undefined)
+  await end('inner')
+  expect(await text(/^×/)).toBe('×1')
+  expect(await text(/^ · \d+m$/)).toBe(undefined)
+  // it was given what it waited for: from here on its silence counts
+  await clock.advance(11 * MIN)
+  expect(await text(/^ · \d+m$/)).toBe(' · 31m')
+})
+
 test('the animations coming back with agents at work leave the band breathing when these are done', { timeoutMs: SLOW_MS }, async ($, on) => {
   let isScreenReader = true
   on('session.info', () => ({ value: { transcriptPath: '', isScreenReader } }) as never)

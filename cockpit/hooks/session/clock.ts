@@ -130,8 +130,9 @@ async function dropOver($: EngineInterface): Promise<void> {
   await changeEffects($, list => list.filter(one => isRunning(one, now)))
 }
 
+// With the animations off nothing moves in a phase; only the red of a failure has to be taken away.
 export async function enter($: EngineInterface, phase: Activity['phase']): Promise<void> {
   const since = await $.clock.now()
   await changeActivity($, () => ({ phase, since }))
-  if (phase !== 'idle') wake($)
+  if (phase === 'failed' || (phase !== 'idle' && chosen.isAnimated)) wake($)
 }

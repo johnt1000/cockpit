@@ -1,7 +1,7 @@
 import type { Register } from 'claude-code'
 
 import type { ContextUsage, UsageWindow } from '../types'
-import { COLD_MIN_TOKENS, compactedContext, estimateTokens, fullerModel, isPlanRule, loadedContext, toContextUsage, toWindows } from './band'
+import { COLD_MIN_TOKENS, compactedContext, estimateTokens, fullerModel, isPlanRule, laterOf, loadedContext, toContextUsage, toWindows } from './band'
 import { MESSAGES } from './i18n'
 import type { Locale } from './i18n'
 import { wakesOf } from './wake'
@@ -70,15 +70,15 @@ export const register: Register = (on, options) => {
     let context: ContextUsage | null = null
     try {
       const u = await $.session.usage()
-      windows = toWindows(u.rateLimits, [], now)
+      // it does not say when they were read, so they tell nothing of the last minutes
+      windows = toWindows(u.rateLimits, [], now).map(w => ({ ...w, recent: undefined }))
       context = toContextUsage(u.context)
     } catch {
       windows = []
     }
     const isWithout = await recallNoQuota($)
     await save($, previous => ({
-      windows: windows.length ? windows : previous.windows,
-      // Claude Code does not say how old the figures are that it holds as the mod is loaded into an open session
+      windows: windows.length ? laterOf(windows, previous.windows) : previous.windows,
       readAt: previous.readAt ?? (windows.length ? now : undefined),
       model: isPlanRule(model) ? (previous.model ?? model) : fullerModel(model, previous.model),
       effort: effort ?? previous.effort ?? null,
@@ -378,7 +378,7 @@ export const register: Register = (on, options) => {
     const fixed = await measureFixed($)
     gauge.compactions += 1
     try {
-      if (chosen.isAnimated) await enter($, 'compacting')
+      await enter($, 'compacting')
       const r = await next(e)
       try {
         if (r.skip === undefined) {

@@ -129,6 +129,8 @@ export function shownActivity(activity: Activity, w: Work, now: number): Activit
 // One line, with nothing in it whose width the terminal and cellWidth could disagree on.
 export function clean(text: string): string {
   return text
+    // an accent written apart takes no cell of its own, and would be counted as one
+    .normalize('NFC')
     .replace(/[\p{Extended_Pictographic}\p{Cf}\uFE0F]/gu, '')
     .replace(/[\s\p{Cc}]+/gu, ' ')
     .trim()

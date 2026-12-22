@@ -1,10 +1,10 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Rhythm, UsageWindow } from '../types'
-import { emptied, isOldReading, isSameAccount, PACED, quotaLevel, stillKnown, timeLabel, toShared, toWindows, windowName } from './band'
+import { bar, emptied, isOldReading, isSameAccount, laterOf, PACED, quotaLevel, stillKnown, timeLabel, toShared, toWindows, windowName } from './band'
 import { MESSAGES } from './i18n'
 import { burstEta, forecast, isOnCourse, paceEta, paceStaleAt, unusedShare, withReading } from './pace'
-import { at, bandAt, five, HOUR, MIN, NOW, open, reading, ROOM, screenOf, slotsOf, SLOW_MS, storing, week } from './testing'
+import { at, BAND, bandAt, five, HOUR, MIN, NOW, open, reading, ROOM, screenOf, slotsOf, SLOW_MS, storing, week } from './testing'
 
 const windowOf = (kind: string, percentUsed: number, hoursLeft: number): UsageWindow => ({ kind, percentUsed, resetsAt: new Date(NOW + hoursLeft * HOUR).toISOString() })
 
@@ -149,6 +149,31 @@ test('a burst takes three readings, eight points and a window about to run out',
   expect(burstEta({ kind: 'five_hour', percentUsed: 80 }, NOW)).toBe(null)
 })
 
+test('what is written as 100% is used up in every sign: a full bar, and nothing left to run out', () => {
+  const almost = { ...windowOf('five_hour', 99.6, 1.5), recent: seen([19, 60], [10, 80], [0, 99.6]) }
+  expect(bar(99.6).filled).toBe('▰▰▰▰▰')
+  expect(forecast(almost, NOW).out).toBe(null)
+  expect(paceEta({ ...almost, percentUsed: 99.4 }, NOW) === null).toBe(false)
+  expect(bar(99.4).filled).toBe('▰▰▰▰')
+})
+
+test('each window keeps the sign of its rise for a minute of its own', { options: { animations: false } }, async ($, on) => {
+  const { clock } = await open($, on, { context: ROOM })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const rises = async () => (await ui.findAll({ type: 'Text', text: /↑/ })).map(one => one.text)
+  await reading($, [five(10, 4), week(40)])
+  await reading($, [five(12, 4), week(40)])
+  await clock.advance(40_000)
+  await reading($, [five(12, 4), week(41)])
+  expect(await rises()).toEqual(['↑2', '↑1'])
+  // nobody touches the band
+  await clock.advance(21_500)
+  expect(await rises()).toEqual(['↑1'])
+  await clock.advance(40_000)
+  expect(await rises()).toEqual([])
+  await ui.unmount()
+})
+
 test('the readings of a burst are kept for its span, and one figure counts once', () => {
   let list = withReading(undefined, { at: 0, percent: 10 })
   for (let minute = 1; minute <= 60; minute++) list = withReading(list, { at: minute * MIN, percent: 10 + Math.floor(minute / 10) })
@@ -258,6 +283,48 @@ test('one account is known by its weekly reset, before and after it passes', () 
   const shared = toShared([over, five(3, 4)], NOW)
   expect(shared.windows[0]).toEqual({ kind: 'seven_day', percentUsed: 0, resetsAt: undefined, isAssumed: true, resetWas: at(-2 * HOUR) })
   expect(toWindows(shared.windows, [], NOW).map(w => w.isAssumed)).toEqual([undefined, true])
+})
+
+test('a reload of the mod keeps what was read last, by whichever session', { options: { animations: false } }, async ($, on) => {
+  const held = storing(on)
+  // what Claude Code holds is the last response of this session, however old
+  const { text, clock } = await open($, on, { context: ROOM, rateLimits: [five(20, 2), week(40)] })
+  const figures = async () => [await text(/^~?\d+%$/), (await text(/⚠/)) !== undefined]
+  await reading($, [five(20, 2), week(40)])
+  held.quota = { at: NOW + 1_000, windows: [five(75, 2), week(44)] }
+  await clock.advance(31_000)
+  expect(await figures()).toEqual(['75%', true])
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(await figures()).toEqual(['75%', true])
+  // the warning cools down with no more use; the figure stands
+  await clock.advance(35 * MIN)
+  expect(await figures()).toEqual(['75%', false])
+  // with the age of the reading kept, and not that of the reload
+  await clock.advance(26 * MIN)
+  expect(await figures()).toEqual(['~75%', false])
+})
+
+test('of two readings the later is told by the figure or, for two windows, by the reset', () => {
+  const kinds = (held: UsageWindow[], known: UsageWindow[]) => laterOf(held, known).map(w => w.percentUsed)
+  expect(kinds([five(20), week(40)], [five(50), week(39)])).toEqual([50, 40])
+  // one that has reset since, on either side
+  expect(kinds([emptied(five(90, -1))], [five(4, 4)])).toEqual([4])
+  expect(kinds([five(4, 4)], [emptied(five(90, -1))])).toEqual([4])
+  expect(kinds([five(80, 1)], [five(4, 5.5)])).toEqual([4])
+  expect(kinds([five(20)], [])).toEqual([20])
+})
+
+test('figures of no known age, as the mod is loaded, are not taken for a burst', async ($, on) => {
+  const held = storing(on, { told: [] })
+  const { text, clock, toasts } = await open($, on, { context: ROOM, rateLimits: [five(20, 2), week(40)] })
+  await clock.advance(20_000)
+  for (const percent of [50, 50.5, 51, 51.5]) {
+    await reading($, [five(percent, 2), week(40)])
+    await clock.advance(2 * MIN)
+  }
+  expect(await text(/⚠/)).toBe(undefined)
+  expect(toasts).toEqual([])
+  expect(held.told).toEqual([])
 })
 
 // ---------- a session that has no figure of its own yet ----------

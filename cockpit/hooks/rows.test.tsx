@@ -131,6 +131,8 @@ test('what an agent is doing: the tool and its target, never the command', () =>
   expect(doingOf([{ name: 'WebFetch', input: { url: 'https://user:pass@docs.python.org:443/3/?q=1' } }])).toEqual({ tool: 'WebFetch', target: 'docs.python.org' })
   expect(doingOf([{ name: 'SubagentHandback' }])).toBe(null)
   expect(clean('a\n\tb\u0007 🚀 c')).toBe('a b c')
+  // an accent written apart, as a file system may keep it, takes no cell of its own
+  expect(clean('sessa\u0303o').length).toBe(6)
   expect([12_000, 9 * MIN, 65 * MIN, 49 * 60 * MIN].map(age)).toEqual(['12s', '9m', '1h05', '2d'])
 })
 

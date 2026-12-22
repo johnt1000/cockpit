@@ -63,6 +63,24 @@ test('a window on course to run out is told as soon as it is, once, and not agai
   expect(toasts).toEqual([paced, notice(91, 4)])
 })
 
+test('a warning that cooled down while it waited to be told is left for when it is one again', async ($, on) => {
+  const held = storing(on, { told: [] })
+  focusing(on, () => 'blurred')
+  const { toasts, clock, text } = await open($, on, { context: ROOM })
+  await reading($, [five(10, 4), week(40)])
+  // an hour into the window, just enough to run out before its reset; a minute later it no longer is
+  await reading($, [five(21.4, 4), week(40)])
+  expect(await text(/⚠/)).toMatch(/^⚠ out /)
+  await clock.advance(2 * MIN)
+  expect(await text(/⚠/)).toBe(undefined)
+  expect(toasts).toEqual([])
+  expect(held.told).toEqual([])
+  await reading($, [five(40, 4), week(40)])
+  await clock.advance(2 * MIN)
+  expect(toasts.length).toBe(1)
+  expect(toasts[0]).toMatch(/^5h runs out /)
+})
+
 test('the week on course to run out is not told: Claude Code itself does', async ($, on) => {
   storing(on, { told: [] })
   const { toasts, text } = await open($, on, { context: ROOM })

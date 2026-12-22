@@ -21,6 +21,9 @@ export function windowDuration(kind: string): number | null {
 
 export const resetTime = (w: { resetsAt?: string }): number => (w.resetsAt ? Date.parse(w.resetsAt) : Number.NaN)
 
+// What the band writes as 100% is used up: there is nothing left to run out.
+export const isSpent = (w: UsageWindow): boolean => Math.round(w.percentUsed) >= 100
+
 // ---------- at a steady pace since the window opened ----------
 
 // When a pace is worth a warning: how much of the window must have passed, and how long before the reset it must run out,
@@ -34,7 +37,7 @@ const paceRule = (kind: string) => (kind === 'five_hour' ? PACE.hours : PACE.wee
 export function paceEta(w: UsageWindow, now: number): number | null {
   const duration = windowDuration(w.kind)
   const reset = resetTime(w)
-  if (duration === null || Number.isNaN(reset) || w.percentUsed <= 0 || w.percentUsed >= 100 || now >= reset) return null
+  if (duration === null || Number.isNaN(reset) || w.percentUsed <= 0 || isSpent(w) || now >= reset) return null
   const { minElapsed, margin } = paceRule(w.kind)
   const startedAt = reset - duration
   const elapsed = now - startedAt
@@ -101,7 +104,7 @@ function weekOf(w: UsageWindow, now: number, rhythm: Rhythm | null): Week | null
   }
   const isLit = (at: number, left: number): boolean => {
     const passed = passedAt(at)
-    if (passed < PACE.week.minElapsed || percentUsed >= 100) return false
+    if (passed < PACE.week.minElapsed || isSpent(w)) return false
     const over = 100 / (1 - Math.min(PACE.week.margin, (1 - passed) * MARGIN_OF_REST))
     const end = endAt(at, left)
     return (end.clock > over && end.hours >= HOURS.plenty) || end.mean > over
@@ -152,7 +155,7 @@ export function withReading(past: readonly Seen[] | undefined, one: Seen): Seen[
 export function burstEta(w: UsageWindow, now: number): number | null {
   const all = w.recent ?? []
   const inSpan = all.filter(it => it.at > now - BURST.span)
-  if (inSpan.length < BURST.readings || w.percentUsed >= 100) return null
+  if (inSpan.length < BURST.readings || isSpent(w)) return null
   // a figure stands until the next one: that of twenty minutes ago is the last one read before then, unless nobody was reading
   const first = all.findLast(it => it.at <= now - BURST.span && it.at > now - 1.5 * BURST.span) ?? inSpan[0]
   if (!first) return null

@@ -38,6 +38,10 @@ export async function taskStarted($: EngineInterface, id: string, kind: 'shell' 
 export async function jobEnded($: EngineInterface, id: string, outcome: Outcome): Promise<void> {
   const tokens = pulse.get(id)?.tokens ?? 0
   const now = await $.clock.now()
+  // the agent that waited for it has just been given something to go on with
+  const parent = (await readWork($)).jobs.find(job => job.id === id)?.parentId
+  const waiting = parent === undefined ? undefined : pulse.get(parent)
+  if (parent !== undefined && waiting) pulse.set(parent, { ...waiting, heardAt: now })
   await changeWork($, one => ended(one, id, outcome, now, tokens))
   announce($)
 }

@@ -1,6 +1,6 @@
 import type { Activity, ContextUsage, Effect, Reading, SharedQuota, Told, UsageWindow } from '../types'
 import type { Messages } from './i18n'
-import { canBurst, isOnCourse, resetTime, WEEK_MS, withReading } from './pace'
+import { canBurst, isOnCourse, isSpent, resetTime, WEEK_MS, withReading } from './pace'
 import type { Forecast } from './pace'
 
 // Pure logic of the band: names, figures and animation frames. Nothing here touches the session.
@@ -156,7 +156,7 @@ export function isSameWindow(a: { resetsAt?: string }, b: { resetsAt?: string })
 
 // Of the windows that are used up, the one that resets last: the others free nothing before it does. That of a model holds back that model alone.
 export function freedLast(windows: readonly UsageWindow[]): UsageWindow | null {
-  const full = windows.filter(w => Math.round(w.percentUsed) >= 100 && !isModelWindow(w.kind) && !Number.isNaN(resetTime(w)))
+  const full = windows.filter(w => isSpent(w) && !isModelWindow(w.kind) && !Number.isNaN(resetTime(w)))
   return full.sort((a, b) => resetTime(b) - resetTime(a))[0] ?? null
 }
 
@@ -182,6 +182,17 @@ export function toWindows(limits: SharedQuota['windows'], previous: UsageWindow[
       return delta > 0 ? { ...base, rise: delta, roseAt: now } : { ...base, rise: old.rise, roseAt: old.roseAt }
     })
     .sort((a, b) => sortKey(a).localeCompare(sortKey(b)))
+}
+
+// What Claude Code holds as the mod is loaded into an open session is the last response of this one; another may have read the quota since.
+// Of two readings of one window the higher is the later, since usage only rises, and of two windows the one that resets last.
+export function laterOf(held: readonly UsageWindow[], known: readonly UsageWindow[]): UsageWindow[] {
+  return held.map(w => {
+    const other = known.find(one => one.kind === w.kind)
+    if (!other) return w
+    if (isSameWindow(other, w)) return other.percentUsed >= w.percentUsed ? other : w
+    return (resetTime(other) || 0) > (resetTime(w) || 0) ? other : w
+  })
 }
 
 // ---------- quota shared between sessions ----------
@@ -355,7 +366,7 @@ export function topLevel(data: Reading): number {
 // ---------- drawing ----------
 
 export function cellsOf(percent: number): number {
-  if (percent >= 100) return CELLS
+  if (Math.round(percent) >= 100) return CELLS
   // the last cell is for a window that is used up, and for nothing less
   return percent > 0 ? Math.max(1, Math.min(CELLS - 1, Math.round(percent / (100 / CELLS)))) : 0
 }
