@@ -2,7 +2,8 @@ import { expect, test } from 'claude-code/testing'
 
 import { MESSAGES } from './i18n'
 import { grownLens, lensOf, lensTotal } from './lens'
-import { at, BAND, bandAt, breakdown, FULL, HOUR, limits, NOW, open, ROOM, screenOf, SLOW_MS, storing, usageOf } from './testing'
+import type { Spent } from './spend'
+import { at, BAND, bandAt, breakdown, FULL, HOUR, limits, MIN, NOW, open, ROOM, screenOf, SLOW_MS, storing, usageOf } from './testing'
 
 // ---------- the context, request by request ----------
 
@@ -34,8 +35,8 @@ for (const animations of [false, true]) {
     const seen: (string | undefined)[] = []
     for (let i = 0; i < 4; i++) {
       await step(i)
-      // time for the count to climb, where it does
-      if (animations) await clock.advance(6_000)
+      // time for the count to climb, where it does, and for a notice to have been read
+      await clock.advance(8_000)
       seen.push(await text(/400k$|↓/))
     }
     expect(seen).toEqual(['200.0k/400k', '290.0k/400k', '320.0k/400k', '↓8k'])
@@ -74,6 +75,13 @@ test('what comes in between two measurements goes to the tools, but for the word
 })
 
 const FULL_CONTEXT = { tokens: 248_000, window: 400_000, percent: 62, breakdown: FULL }
+
+test('Claude Code 2.1.333 gives the parts of the context with no id, and the conversation goes by its name', () => {
+  const full = FULL as { categories: { id: string }[] }
+  const asThen = { ...full, categories: full.categories.map(one => ({ ...one, id: undefined })) } as never
+  expect(lensOf(asThen)).toEqual(lensOf(FULL))
+  expect(lensOf(FULL)?.tops.fixed.map(one => one.name)).toEqual(['System tools', 'Memory files'])
+})
 
 test('the open rows tell what the tools bring in the middle of a turn, and what was said', { options: { animations: false } }, async ($, on) => {
   requests(on, [
@@ -189,7 +197,7 @@ test('the first turn of a session tells the context as it goes, however long it 
 for (const [what, before] of [['a new conversation', {}], ['one brought back', { tokens: 90_000, percent: 9 }]] as const)
   test(`the first turn goes by the window Claude Code compacts at, settled as it starts: ${what}`, { options: { animations: false } }, async ($, on) => {
     requests(on, [100_000, 200_000, 300_000, 360_000].map(total => ({ total })))
-    const { text, toasts, session } = await open($, on, { context: { window: 1_000_000, ...before, breakdown: limits(1_000_000, 967_000) } })
+    const { text, toasts, session, clock } = await open($, on, { context: { window: 1_000_000, ...before, breakdown: limits(1_000_000, 967_000) } })
     const step = stepOf($)
     await $.turn.start({ turnId: 't1', text: 'hi' } as never)
     session.context = { ...session.context, breakdown: limits(400_000, 367_000) }
@@ -197,6 +205,7 @@ for (const [what, before] of [['a new conversation', {}], ['one brought back', {
     for (let i = 0; i < 4; i++) {
       await step(i)
       seen.push(await text(/%$/))
+      await clock.advance(8_000)
     }
     expect(seen).toEqual(['25%', '50%', '75%', '90%'])
     expect(toasts).toEqual(['Context at 75%', 'Context at 90%'])
@@ -223,6 +232,29 @@ test('a compaction shows with the animations off, and nothing that belongs to a 
   finish()
   await compaction
   expect(await text(/^compacting$/)).toBe(undefined)
+})
+
+test('what a compaction uses counts for the model of its conversation, and one made ahead counts once', { options: { animations: false } }, async ($, on) => {
+  const held = storing(on) as Record<string, Spent[] | undefined>
+  on('session.id', () => ({ value: 'mine' }))
+  on('agent.spawn', () => ({ model: 'claude-haiku-5-5', agentId: 'a1' }) as never)
+  // as the types have it, one that puts in place a summary made ahead has no figures of its own, and one refused did nothing
+  let answer: object = {}
+  on('session.compact', () => answer as never)
+  const { clock } = await open($, on, { context: FULL_CONTEXT } as never)
+  await $.agent.spawn({ prompt: 'a1', description: 'look', subagentType: 'x' } as never)
+  const written = async (call: object, result: object) => {
+    answer = result
+    await $.session.compact({ messages: kept, ...call } as never)
+    await clock.advance(11_000)
+    return (held['spend:mine'] ?? []).map(one => `${one.model} ${one.fresh}`)
+  }
+  const done = { messages: kept, tokensAfter: 20_000 }
+  expect(await written({ trigger: 'manual' }, { ...done, usage: usageOf(300_000, 6_000) })).toEqual(['claude-opus-5-5 306000'])
+  expect(await written({ trigger: 'precompute' }, { ...done, usage: usageOf(10_000, 5_000) })).toEqual(['claude-opus-5-5 321000'])
+  expect(await written({ trigger: 'auto' }, done)).toEqual(['claude-opus-5-5 321000'])
+  expect(await written({ trigger: 'manual' }, { skip: 'blocked' })).toEqual(['claude-opus-5-5 321000'])
+  expect(await written({ trigger: 'auto', agentId: 'a1' }, { ...done, usage: usageOf(40_000, 2_000) })).toEqual(['claude-opus-5-5 321000', 'claude-haiku-5-5 42000'])
 })
 
 test('rows closed while they are measured after a compaction stay closed', async ($, on) => {
@@ -282,16 +314,56 @@ const cacheFor = (ms: number) => ({ isWarm: true, expiresAt: NOW + ms, ttl: '5m'
 
 test('the countdown of the cache leaves with the model that wrote it', async ($, on) => {
   on('config.set', (_, e) => ({ value: e.value }) as never)
-  const { text, clock } = await open($, on, { context: { tokens: 90_000, window: 400_000, percent: 23 }, promptCache: cacheFor(45_000) } as never)
+  const { text, clock, session } = await open($, on, { context: { tokens: 90_000, window: 400_000, percent: 23 }, promptCache: cacheFor(45_000) } as never)
   expect(await text(/◷/)).toBe('◷ cache 0:45 · 90k')
   // the same model by its alias is no change
   await $.config.set({ key: 'model', value: 'opus' } as never)
   expect(await text(/◷/)).toBe('◷ cache 0:45 · 90k')
-  await $.config.set({ key: 'model', value: 'claude-sonnet-5-5' } as never)
+  session.model = 'claude-sonnet-5-5'
+  await $.config.set({ key: 'model', value: 'sonnet' } as never)
   expect(await text(/◷/)).toBe(undefined)
   await clock.advance(60_000)
   expect(await text(/◷|❄/)).toBe(undefined)
 })
+
+test('the countdown is back with the model that wrote the cache, as long as nothing was sent with another one', { options: { animations: false } }, async ($, on) => {
+  on('config.set', (_, e) => ({ value: e.value }) as never)
+  requests(on, [{ total: 90_000 }])
+  const { text, clock, session, complete } = await open($, on, { context: { tokens: 90_000, window: 400_000, percent: 23 }, promptCache: cacheFor(5 * MIN) } as never)
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  await stepOf($)(0)
+  await complete('answer')
+  const choose = async (model: string) => {
+    session.model = model
+    await $.config.set({ key: 'model', value: model } as never)
+  }
+  await choose('claude-sonnet-5-5')
+  await clock.advance(4.25 * MIN)
+  expect(await text(/◷/)).toBe(undefined)
+  await choose('claude-opus-5-5')
+  expect(await text(/◷/)).toBe('◷ cache 0:45 · 90k')
+  // and once it is over the next message sends all of it again, which was not told either
+  session.promptCache = { ...cacheFor(5 * MIN), isWarm: false }
+  await clock.advance(MIN)
+  expect(await text(/◷|❄/)).toBe('❄ cache 90k')
+})
+
+for (const left of [5, 0.75])
+  test(`the countdown is not of the cache a compaction left behind, ${left === 5 ? 'before' : 'in'} its last minute`, { options: { animations: false } }, async ($, on) => {
+    on('session.compact', () => ({ messages: kept, tokensAfter: 20_000 }) as never)
+    const { text, clock, session } = await open($, on, { context: FULL_CONTEXT, promptCache: cacheFor(left * MIN) } as never)
+    expect(await text(/◷/)).toBe(left === 5 ? undefined : '◷ cache 0:45 · 90k')
+    await $.session.compact({ trigger: 'manual', messages: kept } as never)
+    // Claude Code keeps the hour of the old one, and does not know the size of the new one until a response
+    session.promptCache = { isWarm: true, expiresAt: NOW + left * MIN, ttl: '5m' }
+    for (let seconds = 0; seconds < left * 60; seconds += 15) {
+      expect(await text(/◷|❄/)).toBe(undefined)
+      await clock.advance(15_000)
+    }
+    session.promptCache = { ...cacheFor((left + 0.75) * MIN), recacheTokens: 52_000 }
+    await $.session.measure({ changed: ['promptCache'], context: ROOM, rateLimits: [] } as never)
+    expect(await text(/◷/)).toBe('◷ cache 0:45 · 52k')
+  })
 
 test('with the animations off the countdown ends as the cache does, wherever in its last minute it began', { options: { animations: false } }, async ($, on) => {
   const { text, clock } = await open($, on, { context: ROOM, promptCache: cacheFor(46_000) } as never)
@@ -318,6 +390,20 @@ test('a reload of the mod keeps the warning of a context with little room', { op
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   expect(await text(/↓/)).toBe('⚠ ↓10k')
 })
+
+for (const [endedAt, what] of [[101_000, 'as measured'], [null, 'as the estimate it was, of a turn that was stopped']] as const)
+  test(`the count of the context stands ${what} when the mod is loaded again`, { options: { animations: false } }, async ($, on) => {
+    // what the copy before this one left: the last request, with the reply in it, and what the turn ended at
+    const left: Record<string, unknown> = { live: 101_000, reading: { windows: [], model: 'claude-opus-5-5', effort: 'high', endedAt } }
+    on('state.get', (_: unknown, e: { plugin: string; key: string }, next: any) => (e.plugin === 'cockpit' && left[e.key] !== undefined ? { value: { value: left[e.key], version: 0 } } : next(e)))
+    on('state.set', (_: unknown, e: { plugin: string; key: string }, next: any) => {
+      if (e.plugin === 'cockpit') delete left[e.key]
+      return next(e)
+    })
+    const { text } = await open($, on, { context: { tokens: 100_500, window: 400_000, percent: 25 } })
+    expect(await text(/400k$/)).toBe(`${endedAt === null ? '~' : ''}101.0k/400k`)
+    delete left.live
+  })
 
 test('a screen reader turned on with the session open stills the band at the next turn, and hears the countdown four times', async ($, on) => {
   let isScreenReader = false

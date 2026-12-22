@@ -1,11 +1,12 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Wake } from '../../types'
-import { CACHE_COUNTDOWN_MS, coldCache, emptied, isExpired, knownFor, READING_OLD_MS, RISE_VISIBLE_MS } from '../band'
+import type { Reading, Wake } from '../../types'
+import { CACHE_COUNTDOWN_MS, COLD_MIN_TOKENS, coldCache, emptied, isExpired, knownFor, modelName, READING_OLD_MS, RISE_VISIBLE_MS } from '../band'
 import { forecast } from '../pace'
 import { comingWakes, goneAt } from '../wake'
-import { playLevels } from './changes'
-import { aside, changeTick, chosen, mainTurn, readReading, readRhythm, save } from './state'
+import { changeModel, playLevels } from './changes'
+import { modelNow, refreshContextLimit } from './config'
+import { aside, changeTick, chosen, mainTurn, messagesFor, readReading, readRhythm, save } from './state'
 import type { Timer } from './state'
 
 // Long waits: a reset, a pace, a cache, a rise, a wake-up. Each one is replaced in one go, with nothing awaited between the cancel and
@@ -96,11 +97,22 @@ export async function armWakes($: EngineInterface): Promise<void> {
   })
 }
 
-// Another model was chosen: the cache belongs to the one that wrote it, and hurrying would save nothing.
-export async function dropCountdown($: EngineInterface): Promise<void> {
-  cacheTimer?.cancel()
-  cacheTimer = null
-  await save($, previous => ({ ...previous, cacheExpiresAt: null }))
+// Each model has a cache of its own: with another one chosen since the last request, hurrying would save nothing.
+function isOtherModel(past: Reading | null): boolean {
+  if (!past?.cachedBy || !past.model) return false
+  const t = messagesFor(past)
+  return modelName(past.cachedBy, t) !== modelName(past.model, t)
+}
+
+// Another model may have been chosen, for good or for this session alone. The countdown of the cache leaves with the one that wrote it, and is
+// back with it as long as nothing was sent.
+// `answered`: the model of the response that is over, for when the session does not say which one it is on.
+export async function followModel($: EngineInterface, answered: string | null = null): Promise<void> {
+  if (!(await changeModel($, (await modelNow($)) ?? answered))) return
+  // each has an effort of its own as well, and a window: the next request tells the one, Claude Code the other
+  await save($, previous => ({ ...previous, effort: null }))
+  await armCache($)
+  await refreshContextLimit($)
 }
 
 // Follows the prompt cache: asleep until its last minute, then a redraw a second for the countdown, or a few in all with the animations off.
@@ -111,7 +123,7 @@ export async function armCache($: EngineInterface): Promise<void> {
   try {
     const cache = (await $.session.usage()).promptCache
     const past = await readReading($)
-    expiresAt = cache?.isWarm ? (cache.expiresAt ?? null) : null
+    expiresAt = cache?.isWarm && !isOtherModel(past) ? (cache.expiresAt ?? null) : null
     recacheTokens = cache?.recacheTokens ?? null
     coldTokens = mainTurn.isOpen ? null : coldCache(cache, Boolean(past?.cacheExpiresAt || past?.coldTokens))
   } catch {
@@ -122,7 +134,8 @@ export async function armCache($: EngineInterface): Promise<void> {
   await save($, previous => ({ ...previous, cacheExpiresAt: until, recacheTokens, coldTokens }))
   cacheTimer?.cancel()
   cacheTimer = null
-  if (until === null) return
+  // a small one leaves without a word, and so does one with no size: the conversation was rewritten since the last response, as by a compaction
+  if (until === null || (recacheTokens ?? 0) < COLD_MIN_TOKENS) return
   const left = until - now
   if (left > CACHE_COUNTDOWN_MS) {
     cacheTimer = $.clock.after(left - CACHE_COUNTDOWN_MS, () => {
@@ -145,6 +158,21 @@ export async function armCache($: EngineInterface): Promise<void> {
       await changeTick($, n => (n + 1) % 1_000_000)
     })())
   })
+}
+
+// A machine that sleeps stops the timers of some systems (Linux), and not the clock on the wall: what was two hours away comes two hours after
+// it wakes. The short timers are the first to see that the time has jumped, and set the long ones again.
+const JUMP_MS = 30_000
+let lookedAt: number | null = null
+export async function catchUp($: EngineInterface): Promise<void> {
+  const now = await $.clock.now()
+  const hasJumped = lookedAt !== null && now - lookedAt > JUMP_MS
+  lookedAt = now
+  if (!hasJumped) return
+  await armExpiry($)
+  await armCache($)
+  await armWakes($)
+  await changeTick($, n => (n + 1) % 1_000_000)
 }
 
 // Nothing else redraws an idle band, so drop the "↑" from the state once its minute is over. Two windows can rise at different moments:

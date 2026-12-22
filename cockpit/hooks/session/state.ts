@@ -105,6 +105,9 @@ export function changeTick($: EngineInterface, change: (previous: number) => num
 // What the person chose. A screen reader stills the band with the session open, so this is looked up at each use and handed to no timer.
 export const chosen: { hasAlerts: boolean; isAnimated: boolean } = { hasAlerts: true, isAnimated: true }
 
+// How many steps the clock has taken since the band was last drawn where it can be seen: on a terminal, and not collapsed.
+export const sight: { ticks: number } = { ticks: 0 }
+
 export type Timer = { cancel: () => void }
 
 // Work nothing waits for: when it fails the band stays as it was, and no error is left loose in the session.

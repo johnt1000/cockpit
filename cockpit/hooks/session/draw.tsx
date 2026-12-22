@@ -11,6 +11,7 @@ import {
   contextCount,
   effortIcon,
   effortLabel,
+  FAILED_ICON,
   freedLast,
   icon,
   isActive,
@@ -48,7 +49,7 @@ import { comingWakes } from '../wake'
 import { AGENT_ICON, age, agentsOf, clean, crewRise, shownActivity, stuckFor, workRows } from '../work'
 import { pulse } from './crew'
 import { toggleDetail } from './rows'
-import { chosen, gauge, mainTurn, messagesFor, readActivity, readDetail, readEffects, readIsOff, readLive, readReading, readRhythm, readTick, readWaiters, readWork } from './state'
+import { chosen, gauge, mainTurn, messagesFor, readActivity, readDetail, readEffects, readIsOff, readLive, readReading, readRhythm, readTick, readWaiters, readWork, sight } from './state'
 import { demoScene } from './tour'
 
 // The band, and the rows open under it.
@@ -62,6 +63,9 @@ const NAME_CELLS = 16
 
 // `isCalm`: a window used no faster than it passes, where a high figure is no warning until it is near the end
 const usageColor = (p: number, top = 90, isCalm = false) => (p >= top ? 'error' : p >= 70 && !isCalm ? 'warning' : 'success')
+
+// Claude Code refuses the whole band for one control character in it: a name that holds one is drawn with a blank in its place.
+const drawn = (text: string): string => text.replace(/\p{Cc}/gu, ' ')
 
 type Draw = MatchedHook<'ui.render', { component: 'AbovePrompt' }>
 
@@ -116,6 +120,8 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const scene = e.props.hasSurvey ? null : await demoScene($, held, e.surface === 'terminal')
   const data = scene ? scene.data : held
   if (e.props.hasSurvey || data === null || (!scene && (await readIsOff($)))) return next(e)
+  // on the screen, so the clock keeps its pace
+  if (e.surface === 'terminal' && !e.props.isCollapsed) sight.ticks = 0
 
   const { Box, Button, Text } = $.ui.resolve(e)
   // elsewhere a Button is drawn as a native one; in a demo nothing opens
@@ -187,7 +193,8 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const isOld = isOldReading(data, now)
   // with no reading yet, what another session read last: as an estimate, with no level and no warning, since it may be of another account
   const known = data.windows.length === 0 && !data.hasNoQuota ? stillKnown(data.lastKnown, now) : []
-  const items: Item[] = known.map(w => ({ ...item(w.kind, windowName(w.kind, t), w.percentUsed, { isGuess: true }), isFaint: true }))
+  const resetOf = (w: { resetsAt?: string }): string => (w.resetsAt ? timeLabel(Date.parse(w.resetsAt), now, t) : '')
+  const items: Item[] = known.map(w => ({ ...item(w.kind, windowName(w.kind, t), w.percentUsed, { isGuess: true }), isFaint: true, reset: resetOf(w) }))
   for (const { id, percent, window: w } of levels(data)) {
     if (!w) continue
     const ahead = forecast(w, now, rhythm)
@@ -200,7 +207,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
       rise: rise > 0 ? `↑${localNumber(rise, t)}` : '',
       out: ahead.out !== null ? runsOutLabel(ahead.out, now, t) : '',
       unused: isGuess ? 0 : (unusedShare(w, now, rhythm) ?? 0),
-      reset: w.resetsAt ? timeLabel(Date.parse(w.resetsAt), now, t) : '',
+      reset: resetOf(w),
       isSpent: w === lastFull,
     })
   }
@@ -218,7 +225,11 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
 
   // What an item says, in as many words as there is room for. What warns stays on the narrowest band.
   const piecesOf = (one: Item, d: Fit): Run[][] => {
-    if (one.isFaint) return [[{ key: 'label', text: one.label, isDim: true }], [{ key: 'percent', text: one.percent, isDim: true }]]
+    if (one.isFaint) {
+      // the reset it was read with says whether to wait for it; that of the week can wait
+      const reset: Run[][] = one.reset && (one.id !== 'seven_day' || d.resets) ? [[{ key: 'reset', text: `↺ ${one.reset}`, isDim: true }]] : []
+      return [[{ key: 'label', text: one.label, isDim: true }], [{ key: 'percent', text: one.percent, isDim: true }], ...reset]
+    }
     const pieces: Run[][] = [
       [{ key: 'label', text: one.label, color: one.color, isInverse: one.isBlinking }],
       d.bars
@@ -244,12 +255,12 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const cacheLeft = data.cacheExpiresAt ? data.cacheExpiresAt - now : 0
   // with the animations off the activity stays idle, and the turn tells by itself
   const isResting = !isWorking && !isCompacting && (scene !== null || !mainTurn.isOpen)
-  const isCounting = isResting && cacheLeft > 0 && cacheLeft <= CACHE_COUNTDOWN_MS
+  const isCounting = isResting && cacheLeft > 0 && cacheLeft <= CACHE_COUNTDOWN_MS && (data.recacheTokens ?? 0) >= COLD_MIN_TOKENS
   const cacheText = (d: Fit): string => {
     const word = d.words ? `${t.cache} ` : ''
     if (isCounting) {
       const left = `${Math.floor(cacheLeft / 60_000)}:${String(Math.floor((cacheLeft % 60_000) / 1_000)).padStart(2, '0')}`
-      const weight = d.words && (data.recacheTokens ?? 0) >= COLD_MIN_TOKENS ? ` · ${shortTokens(data.recacheTokens ?? 0, t)}` : ''
+      const weight = d.words ? ` · ${shortTokens(data.recacheTokens ?? 0, t)}` : ''
       return `◷ ${word}${left}${weight}`
     }
     // of a session left open, or of a conversation brought back
@@ -286,7 +297,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const opens = (id: string): Detail['kind'] | null => (!isClickable ? null : id === 'context' ? 'context' : isSpendWindow(id) ? 'spend' : null)
   const written = (run: Run, link: { isOpen?: boolean; hasHover?: boolean } = {}) => (
     <Text key={run.key} color={run.color} dimColor={run.isDim} bold={run.isBold} inverse={run.isInverse} underline={link.isOpen} hover={link.hasHover ? { underline: true } : undefined}>
-      {run.text}
+      {drawn(run.text)}
     </Text>
   )
   // pieces in one line of a Button, which lays out only text: the spaces between them are text too
@@ -314,11 +325,12 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
 
   return (
     <Box flexDirection="column" marginTop={rows.length + 2 > maxRows ? 0 : 1}>
-      <Box gap="md">
+      {/* where not even the least fits, whole items go to a second row: left to shrink, they would break in the middle of their words */}
+      <Box columnGap="md" flexWrap="wrap">
         {mark ? <Text color="suggestion">{mark}</Text> : null}
         <Box gap="xs">
           <Text color={hasFailed ? 'error' : tone} bold>
-            {chosen.isAnimated ? icon(shownState, now) : REST_ICON}
+            {hasFailed ? FAILED_ICON : chosen.isAnimated ? icon(shownState, now) : REST_ICON}
           </Text>
           {isClickable ? (
             <Box key="work-hover">
@@ -365,11 +377,11 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
           {row.map((one, k) =>
             one.isDim ? (
               <Text key={`part-${k}`} dimColor>
-                {one.text}
+                {drawn(one.text)}
               </Text>
             ) : (
               <Text key={`part-${k}`} color={one.color ?? 'text'} bold={one.isBold}>
-                {one.text}
+                {drawn(one.text)}
               </Text>
             ),
           )}

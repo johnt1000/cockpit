@@ -2,7 +2,8 @@ import type { EngineInterface, SessionState } from 'claude-code'
 
 import type { Peer } from '../../types'
 import { freedLast } from '../band'
-import { HEARTBEAT_MS, isSamePeer, livePeers, PEER_PREFIX, readPeer, shortTarget, waitersOf } from '../peers'
+import { resetTime } from '../pace'
+import { HEARTBEAT_MS, isSamePeer, isSilent, livePeers, PEER_PREFIX, readPeer, shortTarget, waitersOf } from '../peers'
 import { agentsOf, clean } from '../work'
 import { aside, changeWaiters, mainTurn, readIsOff, readReading, readWaiters, readWork } from './state'
 import type { Timer } from './state'
@@ -17,12 +18,39 @@ export let isPresent = false
 let presence: { status: 'busy' | 'waiting' | 'idle'; since: number } = { status: 'idle', since: 0 }
 // when the last response of the conversation failed, until something new is asked of it
 let failedAt: number | null = null
+// with the quota used up it is that, and no error, that stopped it: when it comes back. The reading that says so can come after the failure, as
+// in the first turn of a session, so it is looked for as the others are told, and not long after
+let freeAt: number | undefined
+let mayBeQuota = false
+const SETTLED_MS = 10_000
 let announced: { key: string; peer: Peer } | null = null
 let announceTimer: Timer | null = null
 
 // Someone is at the keyboard of this session.
 export function arrive(): void {
   isPresent = true
+}
+
+// Loaded again in an open session, the mod finds the line the copy before it left, and nothing told that one to take it away: it is this
+// one's from here on. With it come what it alone knew: since when the session is as it is, and a response that failed.
+export async function takeUp($: EngineInterface): Promise<void> {
+  const key = `${PEER_PREFIX}${await $.session.id()}`
+  const peer = readPeer(await $.store.get(key))
+  if (peer && !isSilent(peer, await $.clock.now())) {
+    announced = { key, peer }
+    if (peer.failedAt !== undefined) [failedAt, freeAt] = [peer.failedAt, peer.freeAt]
+    else if (peer.status === presence.status) presence = { ...presence, since: peer.since }
+  }
+  announce($)
+}
+
+// Whether a terminal or an app draws this session now. A run of `claude -p` has neither, and an app can leave with the session still at work.
+export async function isDrawn($: EngineInterface): Promise<boolean> {
+  try {
+    return (await $.session.surfaces()).length > 0
+  } catch {
+    return isPresent
+  }
 }
 
 // Soon, and once for all that changes meanwhile.
@@ -41,9 +69,12 @@ export async function setPresence($: EngineInterface, status: 'busy' | 'waiting'
 }
 
 // A turn that dies on an error rests as one that ended well does, and the only word of it is in its own window: the others are told.
-export async function noteFailure($: EngineInterface, hasFailed: boolean): Promise<void> {
+// `isLimit`: with the quota used up too, that is what stopped it. On usage credits work goes on past it, and can fail for any other reason.
+export async function noteFailure($: EngineInterface, hasFailed: boolean, isLimit = false): Promise<void> {
   if (!hasFailed && failedAt === null) return
   failedAt = hasFailed ? await $.clock.now() : null
+  freeAt = undefined
+  mayBeQuota = hasFailed && isLimit
   announce($)
 }
 
@@ -56,6 +87,10 @@ export async function tellOthers($: EngineInterface): Promise<void> {
   try {
     const now = await $.clock.now()
     const key = `${PEER_PREFIX}${await $.session.id()}`
+    if (mayBeQuota && stoppedAt !== null && now - stoppedAt < SETTLED_MS) {
+      const full = freedLast((await readReading($))?.windows ?? [])
+      freeAt = full ? resetTime(full) : undefined
+    }
     const peer: Peer = {
       at: now,
       name: clean((await $.session.root()).split(/[\\/]/).filter(Boolean).pop() ?? ''),
@@ -65,9 +100,9 @@ export async function tellOthers($: EngineInterface): Promise<void> {
       doing: mainTurn.doing && { tool: mainTurn.doing.tool, target: mainTurn.doing.isPrivate ? '' : shortTarget(mainTurn.doing.target) },
       isInTurn: mainTurn.isOpen,
       agents: agentsOf(await readWork($)).length,
-      ...(stoppedAt === null ? {} : { failedAt: stoppedAt }),
+      ...(stoppedAt === null ? {} : { failedAt: stoppedAt, ...(freeAt === undefined ? {} : { freeAt }) }),
     }
-    if (announced?.key === key && isSamePeer(announced.peer, peer) && now - announced.peer.at < HEARTBEAT_MS) return
+    if (announced?.key === key && isSamePeer(announced.peer, peer) && Math.abs(now - announced.peer.at) < HEARTBEAT_MS) return
     if (announced && announced.key !== key) await $.store.delete(announced.key)
     announced = { key, peer }
     await $.store.set(key, peer)

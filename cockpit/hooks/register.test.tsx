@@ -1,14 +1,14 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { Peer } from '../types'
-import { alertLevel, bar, barParts, modelColor, cellWidth, chosenModel, coldCache, contextCount, estimateTokens, fullerModel, icon, isSameAccount, isTipOn, loadedContext, morphFrame, readShared, runsOutLabel, shortTokens, timeLabel, topLevel } from './band'
+import { alertLevel, bar, barParts, modelColor, cellWidth, coldCache, contextCount, estimateTokens, icon, isSameAccount, isTipOn, loadedContext, morphFrame, readShared, runsOutLabel, shortTokens, timeLabel, topLevel } from './band'
 import { demoLength, playlist, SCENES, sceneAt, sceneTime } from './demo'
 import type { SceneName } from './demo'
 import { MESSAGES, resolveLocale } from './i18n'
 import { paceEta, unusedShare } from './pace'
 import { readSpent, spendRows, sumSpent, toSpent, windowStart, withSpent } from './spend'
 import type { Spent } from './spend'
-import { answering, at, BAND, bandAt, CONFIG_ROWS, HOUR, limits, MIN, NOW, open, peer, ROOM, SLOW_MS, spent, storing, usageOf, WEEK_RESET, working } from './testing'
+import { answering, askEffort, at, BAND, bandAt, CONFIG_ROWS, configRows, HOUR, limits, MIN, NOW, onModel, open, peer, ROOM, SLOW_MS, spent, storing, usageOf, WEEK_RESET, working } from './testing'
 import { NONE, crewRise, doingOf } from './work'
 
 test('shows model, effort and quota windows with bars on every surface', async ($, on) => {
@@ -27,7 +27,9 @@ test('shows model, effort and quota windows with bars on every surface', async (
     },
   }))
   on('clock.now', () => ({ value: Date.parse('2026-12-17T20:00:00-03:00') }))
+  onModel(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await askEffort($)
 
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
@@ -162,6 +164,32 @@ test('locale: explicit option, then Claude Code language, then system locale, th
   expect(['Brazilian Portuguese', 'Simplified Chinese', 'Latin American Spanish', 'American English', '简体中文'].map(named)).toEqual(['pt-BR', 'zh-CN', 'es', 'en', 'zh-CN'])
   expect(named('Portuguese, with the technical terms in English')).toBe('pt-BR')
   expect(['Klingon', 'Estonian'].map(named)).toEqual(['fr', 'fr'])
+  // some codes are words as well, and people write the code of the country too
+  expect(['en español', 'En Français', 'de preferência em português', 'en US', 'de-AT', 'es'].map(named)).toEqual(['es', 'fr', 'pt-BR', 'en', 'de', 'es'])
+  expect(['jp', 'cn', 'kr', 'ptbr', 'Brazilian', 'Inglés', '한글로'].map(named)).toEqual(['ja', 'zh-CN', 'ko', 'pt-BR', 'pt-BR', 'en', 'ko'])
+  // what Claude Code writes for a language never set is no choice of English
+  expect(['pt_BR.UTF-8', 'C.UTF-8', undefined].map(system => resolveLocale('auto', 'Default (English)', system))).toEqual(['pt-BR', 'en', 'en'])
+})
+
+test('with no language set in Claude Code the band speaks that of the system, until one is set', async ($, on) => {
+  let rows = CONFIG_ROWS
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('config.list', () => ({ value: rows }))
+  on('config.set', (_, e) => ({ value: e.value }) as never)
+  on('env.get', (_, e) => ({ value: e.name === 'LANG' ? 'pt_BR.UTF-8' : undefined }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 400_000 }, rateLimits: [] } }))
+  on('clock.now', () => ({ value: 1_000 }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const promised = async () => (await ui.find({ type: 'Text', text: /^(Cota|Quota|使用量)/ }))?.text
+  expect(await promised()).toBe(MESSAGES['pt-BR'].quotaPending)
+  // chosen in the menu, the list of the settings has it only a moment after the band is told
+  await $.config.set({ key: 'language', value: 'Japanese' } as never)
+  expect(await promised()).toBe(MESSAGES.ja.quotaPending)
+  rows = configRows('Japanese')
+  await $.config.set({ key: 'language', value: '' } as never)
+  expect(await promised()).toBe(MESSAGES['pt-BR'].quotaPending)
+  await ui.unmount()
 })
 
 test('a figure short of a million is never written as a thousand thousands', () => {
@@ -206,7 +234,9 @@ test('a narrow band drops token counts, then reset times, then bars', async ($, 
   }))
   // a minute before the reset, so it reads as a time of day (not a weekday) in any time zone
   on('clock.now', () => ({ value: Date.parse('2026-12-17T23:29:00-03:00') }))
+  onModel(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await askEffort($)
 
   // full: "◆ Opus 5.5  ◕ High" 18, "  5h ▰▱▱▱▱ 10% ↺ 23:30" 22, "  Ctx ▰▰▱▱▱ 40% 159.0k/400k" 27
   const seen = async (columns: number) => {
@@ -229,6 +259,8 @@ test('morph frames keep one width, start from the old name and reach the new one
   expect(text(0)).toBe('Sonnet\u00a05.5')
   expect(morphFrame({ from: 'Sonnet 5.5', to: 'Opus 5.5', step: 5 }).every(p => p.isParticle)).toBe(true)
   expect(cellWidth('上下文 5h')).toBe(9)
+  // 21 characters, two of them written over the one before
+  expect(cellWidth('ตรวจสอบการเปลี่ยนแปลง')).toBe(19)
   // in cells, and not in letters
   for (const [from, to] of [['Sonnet 5.5', 'デフォルト'], ['默认', 'Opus 5.5'], ['기본값', '默认']] as const) {
     const widths = Array.from({ length: 10 }, (_, step) => cellWidth(morphFrame({ from, to, step }).map(p => p.text).join('')))
@@ -247,6 +279,7 @@ for (const animations of [true, false]) {
     on('turn.step', async function* () {
       return { turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: { model: 'claude-sonnet-5-5', input_tokens: 1, output_tokens: 1 } } as never
     })
+    onModel(on)
     await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
     const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
     expect(await ui.find({ type: 'Text', text: /✦/ })).toBeFalsy()
@@ -263,20 +296,124 @@ for (const animations of [true, false]) {
   })
 }
 
-test('choosing opusplan keeps the model on screen until a request names one', async ($, on) => {
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('config.list', () => ({ value: CONFIG_ROWS }))
+test('the band names the model the session is on, as it opens and whatever it is chosen by', { options: { animations: false } }, async ($, on) => {
   on('config.set', (_, e) => ({ value: e.value }) as never)
-  on('env.get', () => ({ value: undefined }))
-  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [] } }))
-  on('clock.now', () => ({ value: 1_000 }))
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const { text, session } = await open($, on, {})
+  // nobody chose it: the settings say only that it is the default
+  expect(await text(/^(Default|Opus|Sonnet|Haiku)/)).toBe('Opus 5.5')
+  for (const [value, model, name] of [
+    ['haiku', 'claude-haiku-5-5', 'Haiku 5.5'],
+    // the default again, from the menu
+    ['default', 'claude-opus-5-5', 'Opus 5.5'],
+    // Opus in plan mode, and Sonnet otherwise
+    ['opusplan', 'claude-sonnet-5-5', 'Sonnet 5.5'],
+    ['opus[1m]', 'claude-opus-5-5[1m]', 'Opus 5.5'],
+  ] as const) {
+    session.model = model
+    await $.config.set({ key: 'model', value } as never)
+    expect(await text(/^(Default|Opus|Sonnet|Haiku)/)).toBe(name)
+  }
+})
 
-  await $.config.set({ key: 'model', value: 'opusplan' } as never)
-  expect((await ui.find({ type: 'Text', text: /Opus/ }))?.text).toBe('Opus 5.5')
-  expect(await ui.find({ type: 'Text', text: /✦/ })).toBeFalsy()
-  await ui.unmount()
+test('a model picked for this session alone changes no setting, and is on the band at once with the window it has', { options: { animations: false } }, async ($, on) => {
+  let pick = () => {}
+  on('command.run', { command: 'model' }, () => {
+    pick()
+    return {}
+  })
+  on('classic.PostModelSwitch', () => ({}) as never)
+  const within = (window: number) => ({ tokens: 100_000, window: 400_000, percent: 25, breakdown: limits(window) })
+  const { text, session } = await open($, on, { context: within(400_000) } as never)
+  const seen = async () => [await text(/^(Opus|Sonnet|Haiku)/), await text(/High$/), await text(/^\d+%$/)]
+  expect(await seen()).toEqual(['Opus 5.5', '◕ High', '25%'])
+  // from the menu that the command opens
+  pick = () => {
+    session.model = 'claude-haiku-5-5'
+  }
+  session.context = within(200_000)
+  await $.command.run({ command: 'model', args: '' } as never)
+  expect(await seen()).toEqual(['Haiku 5.5', undefined, '50%'])
+  // and from that of the shortcut. A switch of Claude Code's own may name one that no request goes to
+  session.model = 'claude-sonnet-5-5'
+  session.context = within(400_000)
+  await $.classic.PostModelSwitch({ source: 'auto' } as never)
+  expect(await seen()).toEqual(['Haiku 5.5', undefined, '50%'])
+  await $.classic.PostModelSwitch({ source: 'picker' } as never)
+  expect(await seen()).toEqual(['Sonnet 5.5', undefined, '25%'])
+})
+
+test('in plan mode the model that answers stays on the band, and not the one the session rests on', { options: { animations: false } }, async ($, on) => {
+  on('turn.step', answering(() => 100_000))
+  on('command.run', { command: 'model' }, () => ({}))
+  const { text, step, session, clock } = await open($, on, { context: ROOM })
+  const seen = async () => [await text(/^(Opus|Sonnet|Haiku)/), await text(/High$/)]
+  // what Claude Code says of the session under `opusplan`, in plan mode too
+  session.model = 'claude-sonnet-5-5'
+  for (const turnId of ['t1', 't2']) {
+    await $.turn.start({ turnId, text: 'hi' } as never)
+    await step('claude-opus-5-5', 'high')
+    await $.turn.complete({ turnId, reason: 'answer', answer: '', durationMs: 1, usage: { ...usageOf(1_000, 0), model: 'claude-opus-5-5' } } as never)
+    expect(await seen()).toEqual(['Opus 5.5', '◕ High'])
+  }
+  // the menu of the models, closed with nothing chosen
+  await $.command.run({ command: 'model', args: '' } as never)
+  expect(await seen()).toEqual(['Opus 5.5', '◕ High'])
+  // the cache is that of the model that answered, and so is its countdown
+  session.promptCache = { isWarm: true, expiresAt: (await clock.now()) + 45_000, ttl: '1h', recacheTokens: 90_000 }
+  await $.session.measure({ changed: ['promptCache'], context: ROOM, rateLimits: [] })
+  expect(await text(/^◷/)).toBe('◷ cache 0:45 · 90k')
+})
+
+test('a model chosen while a response comes in stands once it is over', { options: { animations: false } }, async ($, on) => {
+  on('config.set', (_, e) => ({ value: e.value }) as never)
+  on('turn.step', answering(() => 1_000))
+  const { text, step, session } = await open($, on, { context: ROOM })
+  const seen = async () => [await text(/^(Opus|Sonnet|Haiku)/), await text(/High$/)]
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  await step('claude-opus-5-5', 'high')
+  session.model = 'claude-haiku-5-5'
+  await $.config.set({ key: 'model', value: 'haiku' } as never)
+  expect(await seen()).toEqual(['Haiku 5.5', undefined])
+  // the turn goes on with the model it began with
+  await step('claude-opus-5-5', 'high')
+  expect(await seen()).toEqual(['Opus 5.5', '◕ High'])
+  await $.turn.complete({ turnId: 't1', reason: 'answer', answer: '', durationMs: 1, usage: { ...usageOf(1_000, 0), model: 'claude-opus-5-5' } } as never)
+  expect(await seen()).toEqual(['Haiku 5.5', undefined])
+})
+
+test('the effort is that of the last request, or the one asked for since, and none where nobody knows it', { options: { animations: false } }, async ($, on) => {
+  let forced: string | undefined
+  on('env.get', { name: 'CLAUDE_CODE_EFFORT_LEVEL' }, () => ({ value: forced }))
+  on('config.set', (_, e) => ({ value: e.value }) as never)
+  on('turn.step', answering(() => 1_000))
+  const { text, step, session } = await open($, on, { effort: '' })
+  const effort = () => text(/Low$|Medium$|High$|Max$/)
+  const ask = async (args: string) => {
+    await askEffort($, args)
+    return effort()
+  }
+  // the first request tells it
+  expect(await effort()).toBe(undefined)
+  await step('claude-opus-5-5', 'medium')
+  expect(await effort()).toBe('◑ Medium')
+  expect(await ask('high')).toBe('◕ High')
+  // what came out of the menu, or of any other word, nobody says
+  for (const args of ['', 'auto', 'ultracode on']) {
+    await step('claude-opus-5-5', 'low')
+    expect([await effort(), await ask(' MAX '), await ask(args)]).toEqual(['◔ Low', '◉ Max', undefined])
+  }
+  // another model has an effort of its own, and its menu changes that of the same one
+  for (const model of ['claude-sonnet-5-5', 'claude-sonnet-5-5']) {
+    await step('claude-opus-5-5', 'high')
+    session.model = model
+    await $.config.set({ key: 'model', value: 'sonnet' } as never)
+    expect(await effort()).toBe(undefined)
+    await step(model, 'medium')
+    expect(await effort()).toBe('◑ Medium')
+  }
+  // set by the environment, it stays as it is whatever the person asks for
+  forced = 'medium'
+  expect([await ask('high'), await ask('')]).toEqual(['◑ Medium', '◑ Medium'])
 })
 
 test('a settings change re-reads the context limit', async ($, on) => {
@@ -381,7 +518,7 @@ test('a window that resets while idle goes to zero, and a used-up model window l
 for (const alerts of [true, false]) {
   test(`passing 70% ahead of time, and 90%, ${alerts ? 'is announced once per level' : 'is silent with alerts off'}`, { options: { alerts, language: 'pt-BR' } }, async ($, on) => {
     const toasts: string[] = []
-    mock.clock(on, { now: NOW })
+    const clock = mock.clock(on, { now: NOW })
     on('ui.toast', (_, e) => {
       toasts.push(e.text)
       return { value: undefined }
@@ -406,35 +543,39 @@ for (const alerts of [true, false]) {
     // 72% of the window has passed: at 71% it lasts until its reset
     await measure(71)
     expect(toasts).toEqual([])
-    await measure(75)
-    await measure(75.2)
-    await measure(91)
-    await measure(95)
+    for (const percent of [75, 75.2, 91, 95]) {
+      await measure(percent)
+      // long enough for a notice to be read, which the next one waits for
+      await clock.advance(8_000)
+    }
     // the notice gives the reset in the time zone of whoever runs the test
     const reset = timeLabel(Date.parse('2026-12-19T23:30:00-03:00'), NOW, MESSAGES['pt-BR'])
-    expect(toasts).toEqual(alerts ? [`5h em 75%, renova ${reset}`, `5h em 91%, renova ${reset}`] : [])
+    const out = timeLabel(paceEta({ kind: 'five_hour', percentUsed: 91, resetsAt: '2026-12-19T23:30:00-03:00' }, NOW) ?? 0, NOW, MESSAGES['pt-BR'])
+    expect(toasts).toEqual(alerts ? [`5h em 75%, renova ${reset}`, `5h em 91%, acaba ${out}, renova ${reset}`] : [])
   })
 }
 
-test('the last minute of the prompt cache counts down, then leaves', async ($, on) => {
-  const clock = mock.clock(on, { now: NOW })
-  const expiresAt = NOW + 300_000
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('config.list', () => ({ value: CONFIG_ROWS }))
-  on('env.get', () => ({ value: undefined }))
-  on('session.usage', () => ({
-    value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [], promptCache: { isWarm: true, expiresAt, ttl: '5m' } } as never,
-  }))
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+for (const recacheTokens of [152_000, 49_000, undefined]) {
+  test(`the last minute of a prompt cache of ${recacheTokens ?? 'no known'} tokens ${recacheTokens === 152_000 ? 'counts down, then leaves' : 'passes without a word'}`, async ($, on) => {
+    const clock = mock.clock(on, { now: NOW })
+    const expiresAt = NOW + 300_000
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    on('config.list', () => ({ value: CONFIG_ROWS }))
+    on('env.get', () => ({ value: undefined }))
+    on('session.usage', () => ({
+      value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [], promptCache: { isWarm: true, expiresAt, ttl: '5m', recacheTokens } } as never,
+    }))
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
-  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /◷/ })).toBeFalsy()
-  await clock.advance(255_000)
-  expect((await ui.find({ type: 'Text', text: /◷/ }))?.text).toBe('◷ cache 0:45')
-  await clock.advance(50_000)
-  expect(await ui.find({ type: 'Text', text: /◷/ })).toBeFalsy()
-  await ui.unmount()
-})
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /◷/ })).toBeFalsy()
+    await clock.advance(255_000)
+    expect((await ui.find({ type: 'Text', text: /◷/ }))?.text).toBe(recacheTokens === 152_000 ? '◷ cache 0:45 · 152k' : undefined)
+    await clock.advance(50_000)
+    expect(await ui.find({ type: 'Text', text: /◷/ })).toBeFalsy()
+    await ui.unmount()
+  })
+}
 
 test('a compaction that reports no size drains the context bar, then the item leaves', async ($, on) => {
   const clock = mock.clock(on)
@@ -780,8 +921,25 @@ test('the quota notice leaves once a response shows there is no quota, and the w
   expect(await text(/^5h$/)).toBe('5h')
 })
 
-test('the default of the settings names no model', () => {
-  expect([null, 'Default (recommended)', 'default', 'opus', 'claude-opus-5-5'].map(chosenModel)).toEqual([null, null, null, 'opus', 'claude-opus-5-5'])
+for (const animations of [true, false]) {
+  test(`a response that failed has a sign as well as a color, with the animations ${animations ? 'on' : 'off'}`, { options: { animations }, timeoutMs: SLOW_MS }, async ($, on) => {
+    const { clock, complete, text } = await open($, on, { context: ROOM })
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+    await complete('error')
+    expect((await ui.find({ type: 'Text', text: /^✗$/ }))?.props.color).toBe('error')
+    await clock.advance(3_500)
+    expect([await text(/^✗$/), await text(/^✻$/)]).toEqual([undefined, '✻'])
+    await ui.unmount()
+  })
+}
+
+test('a moment within twelve hours goes by its time alone, since that comes once', () => {
+  const label = (hours: number) => timeLabel(NOW + hours * HOUR, NOW, MESSAGES.en)
+  // the test may run in any time zone: what counts is whether a day is named
+  expect([-13, -11.9, 0, 2.5, 11.9].map(hours => /^\d\d:\d\d$/.test(label(hours)))).toEqual([/^\d\d:\d\d$/.test(label(-13)), true, true, true, true])
+  expect(label(24)).toMatch(/^[A-Z][a-z][a-z] \d\d:\d\d$/)
+  expect(label(90)).toMatch(/^[A-Z][a-z][a-z] \d\d:\d\d$/)
 })
 
 test('token estimate: four characters to a token, one for a CJK character', () => {
@@ -803,14 +961,16 @@ const EXPECTED = [
 for (const [language, effort, context, used] of EXPECTED) {
   test(`draws the band in ${language}`, { options: { language } }, async ($, on) => {
     on('session.start', (_, e) => ({ cwd: e.cwd }))
-    // with no model chosen, the settings say so in words of their own
-    on('config.list', () => ({ value: [{ key: 'effortLevel', value: 'medium' }, { key: 'model', value: 'Default (recommended)' }] as never }))
+    // before anything names the model
+    onModel(on, () => '')
+    on('config.list', () => ({ value: CONFIG_ROWS }))
     on('env.get', () => ({ value: undefined }))
     on('session.usage', () => ({
       value: { startedAt: 0, context: { tokens: 1_500_000, window: 2_000_000, percent: 75 }, rateLimits: [{ kind: 'seven_day', percentUsed: 10 }] },
     }))
     on('clock.now', () => ({ value: 1_000 }))
     await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    await askEffort($, 'medium')
 
     const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
     const { defaultModel } = MESSAGES[language]
@@ -942,7 +1102,7 @@ test('a 200k session is told before it is compacted, and what a turn adds is mea
     await step()
     await $.session.measure({ changed: ['context'], context: { tokens, window: 200_000, percent: tokens / 2_000 }, rateLimits: [] } as never)
     await complete('answer')
-    await clock.advance(3_000)
+    await clock.advance(8_000)
   }
   await turn(100_000)
   expect(await text(/200k$/)).toBe('100.0k/200k')
@@ -1010,7 +1170,7 @@ test('an idle session follows the quota another one read, with no second notice'
   const { text, clock, toasts } = await open($, on, { context: ROOM, rateLimits: [five(50), week] })
   // its own reading goes to the others
   await $.session.measure({ changed: ['rateLimits'], context: ROOM, rateLimits: [five(51), week] } as never)
-  expect(held.quota).toEqual({ at: NOW, windows: [five(51), week] })
+  expect(held.quota).toEqual({ at: NOW, isDated: true, windows: [five(51), week] })
 
   await clock.advance(5_000)
   held.quota = { at: NOW + 5_000, windows: [five(72), week] }
@@ -1083,8 +1243,10 @@ test('requests add up by model and ten minutes, and leave after the longest wind
   expect(toSpent({ input_tokens: 0, output_tokens: 0 }, 'opus', 0)).toBe(null)
 
   const held = [spent('a', 0, 1), spent('b', 0, 2)]
-  expect(withSpent(held, [spent('a', 0, 4), spent('a', 10 * MIN, 8)], MIN)).toEqual([spent('a', 0, 5), spent('b', 0, 2), spent('a', 10 * MIN, 8)])
+  expect(withSpent(held, [spent('a', 0, 4), spent('a', 10 * MIN, 8)], 10 * MIN)).toEqual([spent('a', 0, 5), spent('b', 0, 2), spent('a', 10 * MIN, 8)])
   expect(withSpent(held, [], 8 * 24 * HOUR)).toEqual([])
+  // written by a clock that was set back since: it would count in every window until its hour came again
+  expect(withSpent(held, [spent('a', 20 * MIN, 8)], 10 * MIN)).toEqual(held)
   expect(readSpent([{ ...spent('a', 0, 1), cached: 4 }, null, 3, { model: 'a' }, { ...spent('a', 0, 1), fresh: '1' }])).toEqual([spent('a', 0, 1)])
   expect(readSpent({ a: 1 })).toEqual([])
 })
@@ -1166,14 +1328,6 @@ test('what could not be written goes with the next one, and old sessions are dro
   isFree = true
   await step()
   expect((held['spend:mine'] as Spent[]).reduce((n, one) => n + one.fresh, 0)).toBe(14)
-})
-
-test('an alias in the settings does not hide the version a request named', () => {
-  expect(fullerModel('opus', 'claude-opus-5-5')).toBe('claude-opus-5-5')
-  expect(fullerModel('claude-opus-5-5', 'opus')).toBe('claude-opus-5-5')
-  expect(fullerModel('haiku', 'claude-opus-5-5')).toBe('haiku')
-  expect(fullerModel(null, 'claude-opus-5-5')).toBe('claude-opus-5-5')
-  expect(fullerModel('opus', null)).toBe('opus')
 })
 
 // ---------- what the sessions tell each other ----------
@@ -1345,6 +1499,35 @@ test('a session that could not be gathered keeps its key, and an older reading o
   expect(held.quota).toEqual(newer)
 })
 
+// A script that runs one session after another, each over in a moment.
+for (const isTaken of [false, true])
+  test(`a session with nobody at the keyboard adds to the entry of the silent ones${isTaken ? ', or to its own when that one is taken' : ', and leaves none behind'}`, async ($, on) => {
+    const slot = NOW - (NOW % 600_000)
+    const reads: string[] = []
+    const others = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`spend:${i}`, [spent('claude-opus-5-5', slot, 5)]]))
+    const held = storing(on, new Proxy<Record<string, unknown>>({ ...others, 'spend:past': [spent('claude-opus-5-5', slot, 7)] }, { get: (all, name) => (reads.push(String(name)), Reflect.get(all, name)) }), name => isTaken && name === 'spend:past')
+    on('session.id', () => ({ value: 'mine' }))
+    on('turn.step', answering(() => 1_000))
+    const { step } = await open($, on, { context: ROOM }, false)
+    // it goes over none of the others as it starts, and its first request does not wait for them
+    expect(reads.filter(name => name.startsWith('spend:'))).toEqual([])
+    await step()
+    await $.session.end({ reason: 'other', sessionId: 's1' } as never)
+    // the first of them says since when they are counted
+    expect(held.spendSince).toBe(NOW)
+    expect([held['spend:past'], held['spend:mine']]).toEqual(isTaken ? [[spent('claude-opus-5-5', slot, 7)], [spent('claude-opus-5-5', slot, 1_000)]] : [[spent('claude-opus-5-5', slot, 1_007)], undefined])
+  })
+
+test('a session starts without waiting for the entries of the others to be put in order', async ($, on) => {
+  const slot = NOW - (NOW % 600_000)
+  // a store that never answers of one of them
+  on('store.get', { key: 'spend:other' }, () => new Promise(() => {}))
+  storing(on, { 'spend:other': [spent('claude-opus-5-5', slot - 8 * HOUR, 5)] })
+  on('session.id', () => ({ value: 'mine' }))
+  const { text } = await open($, on, { context: ROOM })
+  expect(await text(/^Ctx$/)).toBe('Ctx')
+})
+
 test('what no window reaches any more leaves the entry of the silent sessions as well', async ($, on) => {
   const [old, recent] = [NOW - 9 * 24 * HOUR, NOW - 30 * HOUR].map(at => at - (at % (10 * MIN)))
   const held = storing(on, { 'spend:past': [spent('claude-opus-5-5', old ?? 0, 5), spent('claude-opus-5-5', recent ?? 0, 7)] })
@@ -1419,6 +1602,17 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
   expect(await text(/^~34%$/)).toBe(undefined)
 })
 
+test('a command leaves the demo playing, and a message of the person ends it', async ($, on) => {
+  storing(on)
+  const { text } = await working($, on, { context: ROOM })
+  await $.command.run({ command: 'cockpit', args: 'demo' } as never)
+  const say = async (words: string) => {
+    await $.prompt.submit({ text: words, wait: false, origin: { kind: 'composer' } } as never)
+    return (await text(/^▶/)) !== undefined
+  }
+  expect([await say('/cost'), await say('hi')]).toEqual([true, false])
+})
+
 test('off the terminal the demo leaves out the scenes about the rows, and counts the others', { timeoutMs: SLOW_MS }, async ($, on) => {
   storing(on)
   on('session.surfaces', () => ({ value: ['desktop'] }) as never)
@@ -1434,6 +1628,8 @@ test('off the terminal the demo leaves out the scenes about the rows, and counts
     await clock.advance(sceneTime(name, false) - at)
     at = sceneTime(name, false)
     expect(await text(/^ {2}\d+\/\d+ · /)).toBe(`  ${names.indexOf(name) + 1}/${SCENES.length - 3} · ${MESSAGES.en.demo[name]}`)
+    // and none of the others opens any
+    expect(await text(/nothing running/)).toBe(undefined)
   }
   // it is over sooner, and asked for again it starts again
   await clock.advance(demoLength(false) - at + 500)
@@ -1515,6 +1711,10 @@ test('a failure of the band never stops, repeats or changes what it listens to',
     ran.push('config.set')
     return { value: e.value } as never
   })
+  on('command.run', { command: 'effort' }, () => {
+    ran.push('command.run')
+    return { text: 'as it was' }
+  })
   on('session.compact', () => {
     ran.push('session.compact')
     return { messages: kept } as never
@@ -1559,6 +1759,7 @@ test('a failure of the band never stops, repeats or changes what it listens to',
 
   expect((await $.prompt.submit({ text: 'hello', origin: { kind: 'composer' } } as never) as { text?: string }).text).toBe('hello')
   expect(await $.config.set({ key: 'model', value: 'claude-haiku-5-5' } as never)).toEqual({ value: 'claude-haiku-5-5' })
+  expect((await askEffort($)).text).toBe('as it was')
   expect(await $.session.compact({ trigger: 'manual', messages: kept } as never)).toEqual({ messages: kept })
   expect((await $.agent.spawn({ description: 'x', prompt: 'x', subagentType: 'Explore' } as never) as { agentId?: string }).agentId).toBe('a1')
   const { result } = (await $.tool.run({ tool: 'Bash', tool_use_id: 'u1', command: 'sleep 1', description: 'x' } as never)) as { result?: { backgroundTaskId?: string } }
@@ -1578,6 +1779,6 @@ test('a failure of the band never stops, repeats or changes what it listens to',
     }
     expect(text).toBe('one two')
   }
-  const once = ['prompt.submit', 'config.set', 'session.compact', 'agent.spawn', 'tool.run', 'classic.Stop', 'classic.SessionStart', 'turn.start', 'session.measure', 'turn.complete']
+  const once = ['prompt.submit', 'config.set', 'command.run', 'session.compact', 'agent.spawn', 'tool.run', 'classic.Stop', 'classic.SessionStart', 'turn.start', 'session.measure', 'turn.complete']
   expect(ran).toEqual([...once, 'turn.step', 'turn.step', 'turn.step', 'turn.step'])
 })

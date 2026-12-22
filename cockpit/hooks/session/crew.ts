@@ -29,6 +29,14 @@ export async function agentStarted($: EngineInterface, id: string): Promise<void
   attend($)
 }
 
+// What an agent runs on is what its requests ask for: Claude Code goes on with another model when one is flagged, or finds no room.
+export async function agentRunsOn($: EngineInterface, id: string, model: string): Promise<void> {
+  const known = spawned.get(id)
+  if (!known || known.model === model) return
+  spawned.set(id, { ...known, model })
+  await changeWork($, one => ({ ...one, jobs: one.jobs.map(job => (job.id === id ? { ...job, model } : job)) }))
+}
+
 export async function taskStarted($: EngineInterface, id: string, kind: 'shell' | 'monitor', label: string, parentId?: string): Promise<void> {
   const now = await $.clock.now()
   await changeWork($, one => started(one, { id, kind, label: clean(label), startedAt: now, parentId }, now, []))

@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { MESSAGES } from './i18n'
-import { agent, BAND, doing, MIN, NOW, plain, SLOW_MS, working } from './testing'
+import { agent, BAND, doing, five, MIN, NOW, plain, reading, ROOM, SLOW_MS, week, working } from './testing'
 import { doingOf, isQuiet, limitOf, NONE, settled, stuckFor, workRows } from './work'
 
 // ---------- what is at work, and what only seems to be stuck ----------
@@ -39,9 +39,17 @@ test('of an address only the site is shown, whatever a password before it holds'
   for (const url of ['https://admin:p/w@docs.example.com', 'https://admin:p?w@docs.example.com/x', 'https://admin:p#w@docs.example.com', 'admin:pw@docs.example.com', 'https://', '']) expect(`${url} ${site(url)}`).toBe(`${url} `)
 })
 
-test('an agent that goes on writing for minutes is not drawn as stuck, and one that falls silent is', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
+test('an address given where a file is asked for is told by its site too, and a file by its name', () => {
+  const told = (path: string, key = 'file_path') => doingOf([{ name: 'mcp__images__view', input: { [key]: path } }])
+  for (const path of ['https://cdn.example.com/a/b.png?key=abc123', 'https://name:abc123@cdn.example.com', ' https://cdn.example.com/abc123']) expect(told(path)?.target).toBe(path.startsWith(' ') ? '' : 'cdn.example.com')
+  expect(told('s3://pictures/a.png?signature=abc123', 'notebook_path')?.target).toBe('pictures')
+  expect(['/Users/me/plan.md', 'C:\\Users\\me\\plan.md', 'C:/Users/me/plan.md', 'file:///Users/me/plan.md', 'plan.md'].map(path => told(path)?.target)).toEqual(Array.from({ length: 5 }, () => 'plan.md'))
+})
+
+const WRITTEN = 'x'.repeat(4_000)
+for (const piece of [{ kind: 'text', text: WRITTEN }, { kind: 'thinking', text: WRITTEN }, { kind: 'input', json: WRITTEN }]) test(`an agent that goes on writing for minutes (${piece.kind}) is not drawn as stuck, and one that falls silent is`, { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
   on('turn.step', async function* () {
-    for (let i = 0; i < 6; i++) yield { kind: 'text', index: 0, text: 'x'.repeat(4_000) } as never
+    for (let i = 0; i < 6; i++) yield { index: 0, ...piece } as never
     return { turnId: 'a1', index: 0, answer: '', toolUses: [{ name: 'Bash', input: { command: 'npm test', description: 'Run unit tests', timeout: 6 * MIN } }], stopReason: 'tool_use', usage: null } as never
   })
   const { start, clock } = await working($, on)
@@ -163,6 +171,22 @@ test('the animations coming back with agents at work leave the band breathing wh
   // past the minute at which the band would have been drawn for the agent
   await clock.advance(61_000)
   expect((await icons()) > 1).toBe(true)
+})
+
+test('while agents work the bars of the quota blink, and not that of the context, which they do not fill', async ($, on) => {
+  const { start, clock } = await working($, on, { context: ROOM })
+  await reading($, [five(20), week(40)])
+  await clock.advance(2_000)
+  await start('a1')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const seen = new Set<number>()
+  for (let i = 0; i < 12; i++) {
+    // the cell that blinks is filled, and dim
+    seen.add((await ui.findAll({ type: 'Text', text: /^▰$/ })).filter(one => one.props.dimColor).length)
+    await clock.advance(120)
+  }
+  expect([...seen].sort()).toEqual([0, 2])
+  await ui.unmount()
 })
 
 test('a workflow has a row of its own, so that nothing is never said to run while one goes on', () => {

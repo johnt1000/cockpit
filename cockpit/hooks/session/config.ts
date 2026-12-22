@@ -4,14 +4,35 @@ import { resolveLocale } from '../i18n'
 import type { Locale } from '../i18n'
 import { save } from './state'
 
-// What the band reads of the settings: the model, the effort, the language and the limits of the context.
+// What the band asks of the session as it stands: its model, the language and the limits of the context.
 
-export async function fromConfig($: EngineInterface, keys: string[]): Promise<string | null> {
+// In full, whatever the person chose it by: an alias, the default, or a rule such as `opusplan`.
+export async function modelNow($: EngineInterface): Promise<string | null> {
   try {
-    const row = (await $.config.list()).find(r => keys.includes(r.key))
+    return (await $.session.model()) || null
+  } catch {
+    return null
+  }
+}
+
+async function claudeLanguage($: EngineInterface): Promise<string | null> {
+  try {
+    const row = (await $.config.list()).find(r => r.key === 'language')
     return typeof row?.value === 'string' && row.value !== '' ? row.value : null
   } catch {
     return null
+  }
+}
+
+// What stills the band besides its own setting: a screen reader, less motion asked of Claude Code itself, or no terminal to draw it on, where each
+// frame is a message to an app, or for no one.
+export async function isStilled($: EngineInterface): Promise<boolean> {
+  if (await isReadAloud($)) return true
+  try {
+    if ((await $.config.list()).some(row => row.key === 'reduceMotion' && row.value === true)) return true
+    return !(await $.session.surfaces()).includes('terminal')
+  } catch {
+    return false
   }
 }
 
@@ -24,15 +45,16 @@ export async function isReadAloud($: EngineInterface): Promise<boolean> {
   }
 }
 
-export async function detectLocale($: EngineInterface, option: unknown): Promise<Locale> {
-  const claudeLanguage = await fromConfig($, ['language'])
+// `given`: what was just chosen in the menu of the settings, whose list has it only a moment later. Empty, the language was taken back.
+export async function detectLocale($: EngineInterface, option: unknown, given?: string): Promise<Locale> {
+  const language = given ?? (await claudeLanguage($))
   let system: string | undefined
   try {
     system = (await $.env.get('LC_ALL')) || (await $.env.get('LC_MESSAGES')) || (await $.env.get('LANG'))
   } catch {
     system = undefined
   }
-  return resolveLocale(option, claudeLanguage, system)
+  return resolveLocale(option, language, system)
 }
 
 // A 'summary' breakdown is estimated locally and sends no request.

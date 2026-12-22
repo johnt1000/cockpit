@@ -1,12 +1,12 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Reading, UsageWindow } from '../../types'
-import { alertLevel, isCarriedOn, isTold, levels, PACED, quotaLevel, readTold, runsOutLabel, timeLabel, topLevel, windowName, withTold } from '../band'
+import { alertLevel, isCarriedOn, isExpired, isTold, levels, PACED, quotaLevel, readTold, runsOutLabel, timeLabel, topLevel, windowName, withTold } from '../band'
 import type { Messages } from '../i18n'
-import { forecast } from '../pace'
+import { canBurst, forecast } from '../pace'
 import { play } from './clock'
-import { isPresent } from './others'
-import { chosen, gauge, messagesFor, readIsOff, readReading, readRhythm, save } from './state'
+import { isDrawn, isPresent } from './others'
+import { aside, chosen, gauge, messagesFor, readIsOff, readReading, readRhythm, save } from './state'
 
 // Notices. That of the context is this session's own. A level of the quota belongs to a window of the account, whichever session reads it:
 // it is told once, by the session the person is at or, where no terminal says, by the one that read it.
@@ -21,6 +21,29 @@ let waitingSince: number | null = null
 // `opening`: what stands as the session starts is no news. `reader`: this session read the figures; a `follower` took them from another one.
 export type Role = 'opening' | 'reader' | 'follower'
 type Risen = { id: string; percent: number; window?: UsageWindow }
+
+// One at a time. Outside the full-screen mode a notice takes the place of the one on show, and of two given together only the last is read.
+const queue: string[] = []
+let isOnShow = false
+function tell($: EngineInterface, text: string): void {
+  if (isOnShow) {
+    queue.push(text)
+    return
+  }
+  isOnShow = true
+  $.ui.toast(text, { timeoutMs: NOTICE_MS })
+  $.clock.after(NOTICE_MS, () => {
+    isOnShow = false
+    aside(tellNext($))
+  })
+}
+
+// Those that waited their turn are not shown once the person has turned them off.
+async function tellNext($: EngineInterface): Promise<void> {
+  if (!(await mayTell($))) queue.length = 0
+  const next = queue.shift()
+  if (next !== undefined) tell($, next)
+}
 
 async function mayTell($: EngineInterface): Promise<boolean> {
   return chosen.hasAlerts && !(await readIsOff($))
@@ -48,7 +71,7 @@ async function recordLevels($: EngineInterface, before: Reading | null, after: R
 async function announceRisen($: EngineInterface, risen: readonly Risen[], now: number, t: Messages): Promise<void> {
   if (!(await mayTell($))) return
   for (const { id, percent, window } of risen) {
-    if (!window) $.ui.toast(wordsOf(t.alert, { label: t.contextName, percent: String(Math.round(percent)) }), { timeoutMs: NOTICE_MS })
+    if (!window) tell($, wordsOf(t.alert, { label: t.contextName, percent: String(Math.round(percent)) }))
     if (chosen.isAnimated) await play($, { kind: 'blink', id, startedAt: now })
   }
 }
@@ -96,19 +119,19 @@ async function tellQuota($: EngineInterface, now: number, isReader: boolean, ris
     if (!isLoud) return
     const words = { label: windowName(w.kind, t), percent: String(Math.round(w.percentUsed)), time: w.resetsAt ? timeLabel(Date.parse(w.resetsAt), now, t) : '' }
     const { out } = forecast(w, now, rhythm)
-    // on course to run out: when, and the reset it does not reach
-    const text =
-      levelOf(w) === PACED && out !== null
-        ? wordsOf(words.time ? t.alertPaceReset : t.alertPace, { ...words, out: runsOutLabel(out, now, t) })
-        : wordsOf(words.time ? t.alertReset : t.alert, words)
-    $.ui.toast(text, { timeoutMs: NOTICE_MS })
+    // on course to run out: when, and the reset it does not reach. For a week that hour is a guess, and the band alone has it
+    const isRunningOut = out !== null && canBurst(w.kind)
+    const text = !isRunningOut
+      ? wordsOf(words.time ? t.alertReset : t.alert, words)
+      : wordsOf(!words.time ? t.alertPace : levelOf(w) === PACED ? t.alertPaceReset : t.alertOut, { ...words, out: runsOutLabel(out, now, t) })
+    tell($, text)
     if (chosen.isAnimated) await play($, { kind: 'blink', id: w.kind, startedAt: now })
   }
   const sayAlone = async (list: readonly UsageWindow[]): Promise<void> => {
     if (isReader) for (const w of list) await say(w)
   }
-  // with no one at the keyboard it speaks for itself, and leaves the word to those that have someone
-  if (!isPresent) return sayAlone(risen)
+  // with no one at the keyboard, or once the app it was drawn in has left, it speaks for itself and leaves the word to those that have someone
+  if (!isPresent || !(await isDrawn($))) return sayAlone(risen)
   // with no reset there is nothing to know the window by in another session
   await sayAlone(risen.filter(w => !w.resetsAt))
   try {
@@ -117,7 +140,8 @@ async function tellQuota($: EngineInterface, now: number, isReader: boolean, ris
       const told = readTold(held.value, now)
       // the first time there is no word of what was told before: it is written down in silence
       const isFirst = held.value === undefined
-      const news = data.windows.filter(w => levelOf(w) > 0 && w.resetsAt && !isTold(told, w, levelOf(w)))
+      // a window that is over may stand for a moment, until its timer: what was told of it has been forgotten
+      const news = data.windows.filter(w => levelOf(w) > 0 && w.resetsAt && !isExpired(w, now) && !isTold(told, w, levelOf(w)))
       if (!isFirst && news.length === 0) {
         waitingSince = null
         return

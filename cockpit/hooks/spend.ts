@@ -1,5 +1,5 @@
 import type { ModelSpend, Spend, UsageWindow } from '../types'
-import { CELLS, RISE_VISIBLE_MS, cellWidth, cellsOf, modelColor, shortTokens, timeLabel, windowName } from './band'
+import { CELLS, RISE_VISIBLE_MS, cellWidth, cellsOf, isAhead, modelColor, shortTokens, timeLabel, windowName } from './band'
 import type { Messages } from './i18n'
 import { fit, spanWidth } from './lens'
 import type { Span } from './lens'
@@ -28,7 +28,7 @@ export function toSpent(usage: Usage | null | undefined, model: string, now: num
 export function withSpent(held: readonly Spent[], more: readonly Spent[], now: number): Spent[] {
   const all = new Map<string, Spent>()
   for (const one of [...held, ...more]) {
-    if (now - one.at > KEEP_MS) continue
+    if (now - one.at > KEEP_MS || isAhead(one.at, now)) continue
     const id = `${one.at} ${one.model}`
     const past = all.get(id)
     all.set(id, past ? { ...past, fresh: past.fresh + one.fresh } : one)
@@ -107,7 +107,8 @@ export function spendRows(
     const filled = shown.map(one => cellsOf(total > 0 ? ((one.fresh[i] ?? 0) / total) * 100 : 0))
     return { label, figures, filled, width: widest([label, ...figures]) }
   })
-  const hasBars = 4 + nameCells + parts.reduce((n, part) => n + 4 + BAR + 2 + part.width, 0) <= columns
+  // one model alone has the whole of them: its bars would say nothing, and read as two windows used up
+  const hasBars = models.length > 1 && 4 + nameCells + parts.reduce((n, part) => n + 4 + BAR + 2 + part.width, 0) <= columns
   const header: Span[] = [{ text: `    ${' '.repeat(nameCells)}` }]
   for (const part of parts) header.push({ text: `    ${hasBars ? pad(part.label, BAR + 2 + part.width) : part.label.padStart(part.width)}`, isDim: true })
   const body = shown.map((one, k): Span[] => {

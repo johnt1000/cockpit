@@ -20,7 +20,8 @@ export type Rhythm = { since: number; slots: number[] }
 export type ContextUsage = { tokens: number; window: number; percent: number; isEstimate?: boolean }
 
 // the last quota reading of any open session, kept in $.store
-export type SharedQuota = { at: number; windows: Pick<UsageWindow, 'kind' | 'percentUsed' | 'resetsAt' | 'isAssumed' | 'resetWas'>[] }
+// `isDated`: `at` is when the figures were read. Up to 0.15.0 nothing says so, and before that version it could be any later moment.
+export type SharedQuota = { at: number; isDated?: true; windows: Pick<UsageWindow, 'kind' | 'percentUsed' | 'resetsAt' | 'isAssumed' | 'resetWas'>[] }
 
 // a level of a quota window that some session already told the person about, kept in $.store until the window resets
 export type Told = { kind: string; resetsAt: string; level: number }
@@ -50,6 +51,8 @@ export type Reading = {
   // what a request would cache again once it expires, and the same figure after it did
   recacheTokens?: number | null
   coldTokens?: number | null
+  // the model that wrote that cache: the one the last request of the conversation went to
+  cachedBy?: string | null
   // when the quota on show was read, by this session or by another one
   readAt?: number
   // a response came with no quota window: this account has none to show
@@ -134,6 +137,8 @@ export type Peer = {
   agents: number
   // its last response failed, and it rests since then. Told as `waiting`, which older versions of the mod know.
   failedAt?: number
+  // it was the quota, used up, that stopped it, and this is when that comes back
+  freeAt?: number
 }
 
 // the rows open under the band, one kind at a time

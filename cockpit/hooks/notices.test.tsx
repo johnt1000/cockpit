@@ -1,16 +1,24 @@
 import { expect, test } from 'claude-code/testing'
 
-import { isTold, PACED, readTold, timeLabel, withTold } from './band'
+import { cellWidth, isTold, PACED, readTold, timeLabel, withTold } from './band'
 import { MESSAGES } from './i18n'
+import { paceEta } from './pace'
 import * as kit from './testing'
-import { answering, at, BAND, focusing, HOUR, MIN, NOW, open, reading, ROOM, SLOW_MS, storing, week } from './testing'
+import { answering, at, attach, BAND, focusing, HOUR, inApp, MIN, NOW, open, reading, ROOM, SLOW_MS, storing, week } from './testing'
 
 // ---------- a level of the quota is told once, where the person is ----------
 
 // with an hour and a half left, 68% lasts until the reset, 72% is ahead of time, and neither is on course to run out before it
 const LEFT = 1.5
 const five = (percentUsed: number, hours = LEFT) => kit.five(percentUsed, hours)
-const notice = (percent: number, hours = LEFT) => `5h at ${percent}%, resets ${timeLabel(NOW + hours * HOUR, NOW, MESSAGES.en)}`
+const label = (ms: number) => timeLabel(ms, NOW, MESSAGES.en)
+// `later`: how long after the reading it is told; past 90% it says when the window runs out, which moves with the clock
+const notice = (percent: number, hours = LEFT, later = 0) => {
+  const out = paceEta(five(percent, hours), NOW + later)
+  return `5h at ${percent}%, ${percent >= 90 && out !== null ? `runs out ${label(out)}, ` : ''}resets ${label(NOW + hours * HOUR)}`
+}
+// how long a notice stands, and the next one waits
+const SHOWN_MS = 8_000
 const mark = (level: number, hours = LEFT) => ({ kind: 'five_hour', resetsAt: at(hours * HOUR), level })
 
 test('a session opened for one task tells a level nobody has told yet, on its first reading', async ($, on) => {
@@ -47,20 +55,57 @@ test('with no word of what was told before, as after an update, the levels are w
 
 test('a window on course to run out is told as soon as it is, once, and not again at 70%', async ($, on) => {
   const held = storing(on, { told: [] })
-  const { toasts } = await open($, on, { context: ROOM })
+  const { toasts, clock } = await open($, on, { context: ROOM })
   // an hour into the window
   await reading($, [five(15, 4), week(40)])
   expect(toasts).toEqual([])
   await reading($, [five(30, 4), week(40)])
   // 30% in an hour: the other 70 in two and a third more
-  const label = (ms: number) => timeLabel(NOW + ms, NOW, MESSAGES.en)
-  const paced = `5h runs out ${label(HOUR * (1 / 0.3 - 1))} at this pace, before it resets ${label(4 * HOUR)}`
+  const paced = `5h runs out ${label(NOW + HOUR * (1 / 0.3 - 1))} at this pace, before it resets ${label(NOW + 4 * HOUR)}`
   expect(toasts).toEqual([paced])
   expect(held.told).toEqual([mark(PACED, 4)])
   await reading($, [five(72, 4), week(40)])
+  await clock.advance(SHOWN_MS)
   expect(toasts.length).toBe(1)
   await reading($, [five(91, 4), week(40)])
-  expect(toasts).toEqual([paced, notice(91, 4)])
+  expect(toasts).toEqual([paced, notice(91, 4, SHOWN_MS)])
+})
+
+test('the longest notice fits a terminal of 80 columns in every language, with a weekday in both of its times', () => {
+  // in one line, as the classic mode writes it: with the name of the mod before it, and cut past 76 cells
+  for (const [locale, t] of Object.entries(MESSAGES))
+    for (const day of t.days) {
+      const said = `cockpit: ${t.alertPaceReset.replace('{label}', '5h').replace('{out}', `${day} 00:52`).replace('{time}', `${day} 02:46`)}`
+      expect(`${locale} ${said} ${cellWidth(said) <= 76}`).toBe(`${locale} ${said} true`)
+    }
+})
+
+test('the last notice before the quota is gone says when that is, but for the week, and fits one line in every language', async ($, on) => {
+  storing(on, { told: [] })
+  const { toasts, clock } = await open($, on, { context: ROOM })
+  await reading($, [five(92), week(91, 60)])
+  await clock.advance(SHOWN_MS)
+  expect(notice(92)).toMatch(/^5h at 92%, runs out \d\d:\d\d, resets \d\d:\d\d$/)
+  // that of a week is a guess, and the band alone has it
+  expect(toasts).toEqual([notice(92), `7d at 91%, resets ${label(NOW + 60 * HOUR)}`])
+  // where a notice is one line, 80 columns have room for 76 cells of it, with the name of the mod before it
+  for (const [locale, t] of Object.entries(MESSAGES)) {
+    const said = t.alertOut.replace('{label}', t.spendLimit).replace('{percent}', '100').replace('{out}', `${t.days[3]} 00:52`).replace('{time}', `${t.days[3]} 02:35`)
+    expect(`${locale} ${cellWidth(`cockpit: ${said}`) <= 76}`).toBe(`${locale} true`)
+  }
+})
+
+test('a notice that waits its turn is not shown once the band is turned off', async ($, on) => {
+  storing(on, { told: [] })
+  const { toasts, clock } = await open($, on, { context: ROOM })
+  await reading($, [five(92), week(91, 60)])
+  expect(toasts).toEqual([notice(92)])
+  await $.command.run({ command: 'cockpit', args: 'off' } as never)
+  await clock.advance(3 * SHOWN_MS)
+  // nor when it is back on, with another one to tell
+  await $.command.run({ command: 'cockpit', args: 'on' } as never)
+  await clock.advance(3 * SHOWN_MS)
+  expect(toasts).toEqual([notice(92)])
 })
 
 test('a warning that cooled down while it waited to be told is left for when it is one again', { timeoutMs: SLOW_MS }, async ($, on) => {
@@ -148,10 +193,24 @@ test('the end of a request leaves the level of the quota to the readings, one th
 
 test('a quota that goes down in the middle of a window, with another plan, is warned of again as it climbs', async ($, on) => {
   const held = storing(on, { told: [] })
-  const { toasts } = await open($, on, { context: ROOM })
-  for (const percent of [60, 72, 91, 9, 40, 72, 91]) await reading($, [five(percent), week(40)])
-  expect(toasts).toEqual([notice(72), notice(91), notice(72), notice(91)])
+  const { toasts, clock } = await open($, on, { context: ROOM })
+  for (const percent of [60, 72, 91, 9, 40, 72, 91]) {
+    await reading($, [five(percent), week(40)])
+    await clock.advance(SHOWN_MS)
+  }
+  expect(toasts).toEqual([notice(72), notice(91, LEFT, 2 * SHOWN_MS), notice(72), notice(91, LEFT, 6 * SHOWN_MS)])
   expect(held.told).toEqual([mark(90)])
+})
+
+test('a window that is over is not told of again before its timer takes it away', async ($, on) => {
+  storing(on, { told: [] })
+  const { toasts, clock } = await open($, on, { context: ROOM })
+  await reading($, [five(92, 0.1), week(40)])
+  expect(toasts.length).toBe(1)
+  // half a second past the reset a turn fails, and Claude Code tells the figures it holds
+  await clock.advance(0.1 * HOUR + 500)
+  await $.session.measure({ changed: ['cost'], context: ROOM, rateLimits: [five(92, 0.1), week(40)] } as never)
+  expect(toasts.length).toBe(1)
 })
 
 test('the week on course to run out is not told: Claude Code itself does', async ($, on) => {
@@ -171,7 +230,7 @@ test('whoever uses most of a window on time is not warned at 70%, in words or in
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   const colorAt = async (percent: number) => {
     await reading($, [five(10), week(percent, 25)])
-    await clock.advance(3_000)
+    await clock.advance(SHOWN_MS)
     return (await ui.find({ type: 'Text', text: /^7d$/ }))?.props.color
   }
   // 85% of the week has passed
@@ -192,7 +251,7 @@ test('the session the person is at tells what another one read, and that one kee
   await reading($, [five(68), week(40)])
   held.quota = { at: NOW + 1_000, windows: [five(92), week(40)] }
   await clock.advance(30_100)
-  expect(toasts).toEqual([notice(92)])
+  expect(toasts).toEqual([notice(92, LEFT, 30_000)])
   expect((await ui.find({ type: 'Text', text: /^5h$/ }))?.props.inverse).toBe(true)
   expect(held.told).toEqual([mark(90)])
   await ui.unmount()
@@ -210,7 +269,7 @@ for (const other of ['tells it', 'does not'] as const) {
     if (other === 'tells it') held.told = [mark(90)]
     // the level is never lost: after a while it says so itself
     await clock.advance(2 * MIN)
-    expect(toasts).toEqual(other === 'tells it' ? [] : [notice(92)])
+    expect(toasts).toEqual(other === 'tells it' ? [] : [notice(92, LEFT, MIN)])
     expect(held.told).toEqual([mark(90)])
   })
 }
@@ -225,7 +284,7 @@ test('a terminal that does not say who is there tells what it read at once, and 
   await clock.advance(35_000)
   expect(toasts.length).toBe(1)
   await clock.advance(MIN)
-  expect(toasts).toEqual([notice(72), notice(92)])
+  expect(toasts).toEqual([notice(72), notice(92, LEFT, 1.5 * MIN)])
 })
 
 for (const quiet of ['the band off', 'the alerts off'] as const) {
@@ -248,6 +307,30 @@ test('with no one at the keyboard a session speaks for itself and leaves the wor
   expect(held.told).toEqual([])
 })
 
+test('a session drawn by an app tells a level for all, and once the app has left it leaves the word to the others', async ($, on) => {
+  const held = storing(on, { told: [] })
+  const now: string[] = []
+  inApp(on, now)
+  const { toasts, clock } = await open($, on, { context: ROOM }, false)
+  await attach($, now)
+  await reading($, [five(68), week(40)])
+  await reading($, [five(72), week(40)])
+  expect(held.told).toEqual([mark(70)])
+  await clock.advance(SHOWN_MS)
+  // the page now shows another chat
+  now.pop()
+  await reading($, [five(91), week(40)])
+  expect(held.told).toEqual([mark(70)])
+  await clock.advance(SHOWN_MS)
+  // back at this one, where nobody else has told it
+  await attach($, now)
+  await reading($, [five(92), week(40)])
+  expect(held.told).toEqual([mark(90)])
+  await clock.advance(SHOWN_MS)
+  await reading($, [five(93), week(40)])
+  expect(toasts).toEqual([notice(72), notice(91), notice(92)])
+})
+
 test('a store that another session holds is asked again, and one that never answers does not silence the notice', async ($, on) => {
   let isBusy = true
   const held = storing(on, { told: [] }, name => name === 'told' && isBusy)
@@ -259,6 +342,23 @@ test('a store that another session holds is asked again, and one that never answ
   await reading($, [five(93)])
   expect(toasts).toEqual([notice(93)])
   expect(held.told).toEqual([mark(90)])
+})
+
+test('notices given together come one after the other: outside the full-screen mode the last one would be all there is to read', async ($, on) => {
+  storing(on, { told: [] })
+  const { toasts, clock } = await open($, on, { context: ROOM })
+  await reading($, [five(60), week(40)])
+  await reading($, [five(92), week(91)], { tokens: 300_000, window: 400_000, percent: 75 })
+  const all = ['Context at 75%', notice(92), `7d at 91%, resets ${timeLabel(NOW + 90 * HOUR, NOW, MESSAGES.en)}`]
+  for (const n of [1, 2, 3, 3]) {
+    expect(toasts).toEqual(all.slice(0, n))
+    await clock.advance(SHOWN_MS - 100)
+    expect(toasts.length).toBe(n)
+    await clock.advance(100)
+  }
+  // and once they are over the next one does not wait
+  await reading($, [five(92), week(91)], { tokens: 372_000, window: 400_000, percent: 93 })
+  expect(toasts.at(-1)).toBe('Context at 93%')
 })
 
 test('what was told belongs to a window of one account', () => {

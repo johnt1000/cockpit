@@ -3,6 +3,7 @@ import { cellWidth, isActive, isSameWindow, modelName, shortTokens, timeLabel, m
 import type { Messages } from './i18n'
 import { fit, toolName } from './lens'
 import type { Span, View } from './lens'
+import { isHeld } from './peers'
 
 // Pure logic of what goes on beside the conversation: agents, workflows, background shells and monitors.
 
@@ -138,10 +139,14 @@ export function clean(text: string): string {
 
 // What a shell is called: its description or, with none, the program it runs. Never more of the command, which can hold a
 // secret, in the values set before the program too. Claude Code may give the command itself as the description.
+// Only what is written plainly is taken apart: a value in any other form is not told from the program, and the shell goes with no name.
+const VALUES_SET = /^(?:\w+=(?:"[^"\\]*"|'[^']*'|[^\s"'\\`();&|<>]*)\s+)+/
+const PROGRAM = /^[\p{L}\p{N}_.~/\\@:+$-]+$/u
 export function shellLabel(description: string | undefined, command: string | undefined): string {
   const [said, run] = [clean(description ?? ''), clean(command ?? '')]
   if (said && said !== run) return said
-  return run.replace(/^(?:\w+=(?:"[^"]*"|'[^']*'|\S*)(?:\s+|$))+/, '').split(' ')[0] ?? ''
+  const first = run.replace(VALUES_SET, '').split(' ')[0] ?? ''
+  return PROGRAM.test(first) ? first : ''
 }
 
 // At most 5 cells.
@@ -158,6 +163,9 @@ const TARGETS = ['description', 'file_path', 'notebook_path', 'pattern', 'query'
 // The site of an address, and nothing of the name and password that may stand before it: these can hold any character, an @ as well.
 // One written in any other way has no site to show.
 const SITE = /^[a-z][a-z\d+.-]*:\/\/(?:[^/?#\\]*@)?([\p{L}\p{N}.-]+)(?::\d*)?(?:[/?#\\]|$)/iu
+// A tool of a server may take an address where a file's path is asked for, and what follows its last / can hold a key: it is told as any other
+// address is. One letter before the colon is a disk of Windows.
+const ADDRESS = /^\s*(?!file:)[a-z][a-z\d+.-]+:\/\//i
 
 // What a call is about, in the words of its input. Never the command or the prompt: they are long, and can hold a secret.
 // Words the model wrote (a description, a search) can hold a secret: they are shown to the person, and told to no
@@ -168,8 +176,8 @@ function targetOf(input: unknown): { text: string; isPrivate: boolean } {
   const key = TARGETS.find(one => typeof fields[one] === 'string' && fields[one] !== '')
   if (!key) return { text: '', isPrivate: false }
   const value = String(fields[key])
-  if (key === 'url') return { text: SITE.exec(value)?.[1] ?? '', isPrivate: false }
   const isFile = key === 'file_path' || key === 'notebook_path'
+  if (key === 'url' || (isFile && ADDRESS.test(value))) return { text: SITE.exec(value)?.[1] ?? '', isPrivate: false }
   return { text: clean(isFile ? (value.split(/[\\/]/).pop() ?? '') : value), isPrivate: !isFile }
 }
 
@@ -207,8 +215,8 @@ const HEAVY = 1.5
 const TASK: Span = { text: '▪', color: 'inactive' }
 
 // `tool` has a column of its own, with `words` beside it; with no tool, the words take both
-// `isName`: a folder's name, written as it is
-type Row = { mark: Span; isName?: boolean; label: string; model: string; modelTone?: Span['color']; tool: string; words: string; suffix: string; color?: Span['color']; time: string; tokens: number }
+// `isName`: a folder's name, written as it is; `brief`: what the suffix says with no room for its words
+type Row = { mark: Span; isName?: boolean; label: string; model: string; modelTone?: Span['color']; tool: string; words: string; suffix: string; brief?: string; color?: Span['color']; time: string; tokens: number }
 const BLANK: Omit<Row, 'mark' | 'label'> = { model: '', tool: '', words: '', suffix: '', time: '', tokens: 0 }
 
 function endedRow(one: Ended, hasFailed: boolean, t: Messages, now: number): Row {
@@ -253,12 +261,15 @@ function wakeRow(one: Wake, t: Messages, now: number): Row {
 function peerRow(one: Peer, t: Messages, now: number): Row {
   const isWaiting = one.status === 'waiting'
   const row = { ...BLANK, isName: true, label: one.name, model: one.model ? modelName(one.model, t) : '', modelTone: modelColor(one.model), time: age(now - one.since) }
-  if (one.failedAt !== undefined) return { ...row, mark: { text: '✗', color: 'error' }, words: `${t.work.failed} ${timeLabel(one.failedAt, now, t)}`, color: 'error' }
+  // held by the quota: with the sign the band has for when it comes back
+  if (one.freeAt !== undefined && isHeld(one, now)) return { ...row, mark: { text: '✗', color: 'error' }, words: `↺ ${timeLabel(one.freeAt, now, t)}` }
+  if (one.failedAt !== undefined && one.freeAt === undefined) return { ...row, mark: { text: '✗', color: 'error' }, words: `${t.work.failed} ${timeLabel(one.failedAt, now, t)}`, color: 'error' }
   if (isWaiting) return { ...row, mark: { text: '◆', color: 'warning' }, words: t.work.waiting, color: 'warning' }
   const mark: Span = { text: '▸', color: 'suggestion' }
   // its agents go on by themselves
   if (!one.isInTurn) return { ...row, mark, words: one.agents ? countOf('agent', one.agents, t) : '' }
-  return { ...row, mark, tool: one.doing?.tool ?? '', words: one.doing ? one.doing.target : t.work.thinking, suffix: one.agents ? ` · ${countOf('agent', one.agents, t)}` : '' }
+  const crew = one.agents ? { suffix: ` · ${countOf('agent', one.agents, t)}`, brief: ` · ×${one.agents}` } : {}
+  return { ...row, mark, tool: one.doing?.tool ?? '', words: one.doing ? one.doing.target : t.work.thinking, ...crew }
 }
 
 // Each row starts with a capital, as a line of text does.
@@ -286,8 +297,12 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
     tokens: all.some(one => one.tokens > 0) ? 2 + FIGURE : 0,
   }
   const left = columns - 4 - label - 2
+  // how long an agent has been at its step, and how many another session has, are told before the figures: cut, they would say others
+  const whole = Math.max(DOING.min, ...all.map(one => (one.suffix ? besideTool(one) + cellWidth(one.suffix) : 0)))
+  // the model gives way to them as well, but not to words that have a shorter form
+  const least = Math.max(DOING.besideModel, ...all.map(one => (one.suffix ? besideTool(one) + cellWidth(one.brief ?? one.suffix) : 0)))
   const size = [full, { ...full, model: 0 }, { ...full, model: 0, tokens: 0 }, { model: 0, time: 0, tokens: 0 }].find(
-    one => left - one.model - one.time - one.tokens >= Math.min(one.model ? DOING.besideModel : DOING.min, words),
+    one => left - one.model - one.time - one.tokens >= Math.min(one.model ? least : one.time ? whole : DOING.min, words),
   )
   const [first = 0, second = 0] = all.map(one => one.tokens).sort((a, b) => b - a)
 
@@ -303,7 +318,10 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
     const inTool = Math.min(room, besideTool(one))
     if (inTool) spans.push({ text: padded(one.tool, inTool), ...(one.color ? { color: one.color } : {}) })
     const beside = room - inTool
-    spans.push({ text: padded(cut(one.words, beside - cellWidth(one.suffix)) + one.suffix, beside), ...tone })
+    // the count of another session's agents gives up its words before the file is cut, and what does not fit whole is left out
+    const short = one.brief && cellWidth(one.words + one.suffix) > beside ? one.brief : one.suffix
+    const suffix = cellWidth(short) <= beside ? short : ''
+    spans.push({ text: padded(cut(one.words, beside - cellWidth(suffix)) + suffix, beside), ...tone })
     if (size.time) spans.push({ text: one.time.padStart(size.time), isDim: true })
     if (size.tokens) {
       const isHeavy = one.tokens === first && second > 0 && first >= second * HEAVY

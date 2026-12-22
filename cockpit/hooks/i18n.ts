@@ -13,6 +13,8 @@ export type Messages = {
   // a window on course to run out, and before which reset when that is known
   alertPace: string
   alertPaceReset: string
+  // one nearly used up: when it runs out, and when it comes back
+  alertOut: string
   // the limit a Claude gateway sets on an account. It is an estimate of its own, and no amount of money is told.
   spendLimit: string
   // before the moment a window runs out at the current pace
@@ -53,6 +55,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     alertReset: '{label} at {percent}%, resets {time}',
     alertPace: '{label} runs out {out} at this pace',
     alertPaceReset: '{label} runs out {out} at this pace, before it resets {time}',
+    alertOut: '{label} at {percent}%, runs out {out}, resets {time}',
     spendLimit: 'Limit',
     runsOut: 'out',
     unused: '~{n}% will go unused',
@@ -71,7 +74,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       opening: 'A new session: ~ marks the last quota read, until it responds',
       rest: 'At rest: model, effort, the 5-hour and weekly quota, the context',
       response: 'A response comes in: the icon breathes and the context climbs',
-      rise: 'The response is over: the quota went up, and ↑ says by how much',
+      rise: 'The response is over: quota use went up, and ↑ says by how much',
       pace: '⚠ at this pace the quota runs out before it resets',
       seventy: 'Past 70%, ahead of time, an item turns yellow and blinks',
       ninety: 'Past 90% it turns red',
@@ -101,6 +104,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     alertReset: '{label} em {percent}%, renova {time}',
     alertPace: '{label} acaba {out} neste ritmo',
     alertPaceReset: '{label} acaba {out} neste ritmo, antes de renovar {time}',
+    alertOut: '{label} em {percent}%, acaba {out}, renova {time}',
     spendLimit: 'Limite',
     runsOut: 'acaba',
     unused: 'vão sobrar ~{n}%',
@@ -114,12 +118,12 @@ export const MESSAGES: Record<Locale, Messages> = {
     work: { empty: 'nada rodando', failed: 'falhou', thinking: 'pensando', shell: 'shell', monitor: 'monitor', workflow: 'workflow', done: 'terminou', waiting: 'esperando você', others: 'outras sessões', wake: 'acorda sozinha', repeats: 'se repete' },
     counts: { agent: ['{n} agente', '{n} agentes'], shell: ['{n} shell', '{n} shells'], monitor: ['{n} monitor', '{n} monitores'], workflow: ['{n} workflow', '{n} workflows'] },
     spend: { since: 'tokens por modelo desde {time}, nesta máquina', empty: 'nada registrado ainda' },
-    command: { description: 'Liga ou desliga a faixa do cockpit, ou mostra o demo', on: 'Faixa ligada.', off: 'Faixa desligada. Para voltar: /cockpit on', usage: 'Uso: /cockpit [on|off|demo]', demo: 'Números de exemplo por um minuto e meio, para mostrar o que a faixa diz. Esc encerra.', demoOver: 'Demo encerrado: a faixa voltou a mostrar esta sessão.' },
+    command: { description: 'Liga ou desliga a faixa do cockpit, ou mostra a demo', on: 'Faixa ligada.', off: 'Faixa desligada. Para voltar: /cockpit on', usage: 'Uso: /cockpit [on|off|demo]', demo: 'Números de exemplo por um minuto e meio, para mostrar o que a faixa diz. Esc encerra.', demoOver: 'Demo encerrada: a faixa voltou a mostrar esta sessão.' },
     demo: {
       opening: 'Sessão nova: ~ marca a última cota lida, até a primeira resposta',
       rest: 'Em repouso: modelo, esforço, cotas de 5 horas e semanal, contexto',
       response: 'Uma resposta chega: o ícone respira e o contexto vai subindo',
-      rise: 'A resposta terminou: a cota subiu, e o ↑ diz quanto',
+      rise: 'A resposta terminou: o uso da cota subiu, e o ↑ diz quanto',
       pace: '⚠ neste ritmo a cota acaba antes de renovar',
       seventy: 'Acima de 70% antes da hora, o item fica amarelo e pisca',
       ninety: 'Acima de 90% fica vermelho',
@@ -149,6 +153,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     alertReset: '{label} al {percent}%, se renueva {time}',
     alertPace: '{label} se agota {out} a este ritmo',
     alertPaceReset: '{label} se agota {out} a este ritmo, antes de renovarse {time}',
+    alertOut: '{label} al {percent}%, se agota {out}, se renueva {time}',
     spendLimit: 'Límite',
     runsOut: 'se agota',
     unused: 'sobrarán ~{n}%',
@@ -161,13 +166,13 @@ export const MESSAGES: Record<Locale, Messages> = {
     lens: { tools: 'herramientas', messages: 'mensajes', attachments: 'adjuntos', fixed: 'fijo' },
     work: { empty: 'nada en curso', failed: 'falló', thinking: 'pensando', shell: 'shell', monitor: 'monitor', workflow: 'workflow', done: 'terminó', waiting: 'te espera', others: 'otras sesiones', wake: 'despierta sola', repeats: 'se repite' },
     counts: { agent: ['{n} agente', '{n} agentes'], shell: ['{n} shell', '{n} shells'], monitor: ['{n} monitor', '{n} monitores'], workflow: ['{n} workflow', '{n} workflows'] },
-    spend: { since: 'tokens por modelo desde {time}, en este equipo', empty: 'nada registrado aún' },
+    spend: { since: 'tokens por modelo desde {time}, en esta máquina', empty: 'nada registrado aún' },
     command: { description: 'Activa o desactiva la banda de cockpit, o muestra la demo', on: 'Banda activada.', off: 'Banda desactivada. Para volver a mostrarla: /cockpit on', usage: 'Uso: /cockpit [on|off|demo]', demo: 'Cifras de ejemplo durante un minuto y medio, para mostrar lo que dice la banda. Esc la termina.', demoOver: 'Demo terminada: la banda vuelve a mostrar esta sesión.' },
     demo: {
       opening: 'Sesión nueva: ~ marca la última cuota leída, hasta la respuesta',
       rest: 'En reposo: modelo, esfuerzo, cuota de 5 horas y semanal, contexto',
       response: 'Llega una respuesta: el icono respira y el contexto va subiendo',
-      rise: 'La respuesta terminó: la cuota subió, y ↑ dice cuánto',
+      rise: 'La respuesta terminó: el uso de la cuota subió, y ↑ dice cuánto',
       pace: '⚠ a este ritmo la cuota se agota antes de renovarse',
       seventy: 'Más del 70 % antes de tiempo: se pone amarillo y parpadea',
       ninety: 'Por encima del 90 % se pone rojo',
@@ -196,7 +201,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     alert: '{label} à {percent} %',
     alertReset: '{label} à {percent} %, réinitialisation {time}',
     alertPace: '{label} épuisé {out} à ce rythme',
-    alertPaceReset: '{label} épuisé {out} à ce rythme, avant la réinitialisation {time}',
+    alertOut: '{label} à {percent} %, épuisé {out}, réinitialisation {time}',
+    alertPaceReset: '{label} épuisé {out} à ce rythme, réinitialisation {time}',
     spendLimit: 'Plafond',
     runsOut: 'épuisé',
     unused: 'restera ~{n}%',
@@ -215,7 +221,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       opening: 'Nouvelle session : ~ est le dernier quota lu, jusqu’à la réponse',
       rest: 'Au repos : modèle, effort, quotas 5 heures et semaine, contexte',
       response: 'Une réponse arrive : l’icône respire et le contexte monte',
-      rise: 'La réponse est terminée : le quota a monté, ↑ dit de combien',
+      rise: 'Réponse terminée : le quota utilisé a augmenté, ↑ dit de combien',
       pace: '⚠ à ce rythme, le quota sera épuisé avant sa réinitialisation',
       seventy: 'Au-delà de 70 % en avance sur le temps : jaune et clignotant',
       ninety: 'Au-delà de 90 %, l’élément passe au rouge',
@@ -245,10 +251,11 @@ export const MESSAGES: Record<Locale, Messages> = {
     alertReset: '{label} bei {percent} %, Zurücksetzung {time}',
     alertPace: '{label} bei diesem Tempo leer {out}',
     alertPaceReset: '{label} bei diesem Tempo leer {out}, vor der Zurücksetzung {time}',
+    alertOut: '{label} bei {percent} %, leer {out}, Zurücksetzung {time}',
     spendLimit: 'Limit',
     runsOut: 'leer',
     unused: 'bleiben ~{n}%',
-    compacting: 'komprimiert',
+    compacting: 'wird komprimiert',
     cache: 'Cache',
     quotaPending: 'Kontingent: erscheint nach der ersten Antwort',
     decimal: ',',
@@ -260,10 +267,10 @@ export const MESSAGES: Record<Locale, Messages> = {
     spend: { since: 'Tokens je Modell seit {time}, auf diesem Gerät', empty: 'noch nichts erfasst' },
     command: { description: 'Schaltet die cockpit-Leiste ein oder aus oder startet die Demo', on: 'Leiste eingeschaltet.', off: 'Leiste ausgeschaltet. Wieder einschalten: /cockpit on', usage: 'Verwendung: /cockpit [on|off|demo]', demo: 'Anderthalb Minuten lang Beispielwerte, die zeigen, was die Leiste anzeigt. Esc beendet die Demo.', demoOver: 'Demo beendet: Die Leiste zeigt wieder diese Sitzung.' },
     demo: {
-      opening: 'Neue Sitzung: ~ zeigt bis zur Antwort das letzte Kontingent',
-      rest: 'In Ruhe: Modell, Aufwand, 5-Stunden-/Wochenkontingent, Kontext',
+      opening: 'Neue Sitzung: ~ zeigt bis zur Antwort den letzten Kontingentstand',
+      rest: 'Im Leerlauf: Modell, Effort, 5-Stunden-/Wochenkontingent, Kontext',
       response: 'Eine Antwort trifft ein: Das Symbol atmet, der Kontext wächst',
-      rise: 'Die Antwort ist fertig: ↑ zeigt, um wie viel das Kontingent stieg',
+      rise: 'Die Antwort ist fertig: ↑ zeigt, um wie viel der Verbrauch stieg',
       pace: '⚠ dieses Tempo leert das Kontingent vor der Zurücksetzung',
       seventy: 'Über 70 % und der Zeit voraus: Der Eintrag wird gelb und blinkt',
       ninety: 'Über 90 % wird er rot',
@@ -289,10 +296,11 @@ export const MESSAGES: Record<Locale, Messages> = {
     defaultModel: 'デフォルト',
     context: 'コンテキスト',
     contextName: 'コンテキスト',
-    alert: '{label} が {percent}% に到達',
-    alertReset: '{label} が {percent}% に到達、リセット {time}',
+    alert: '{label} {percent}% に到達',
+    alertReset: '{label} {percent}% に到達、リセット {time}',
     alertPace: '{label} はこのペースで {out} に枯渇',
     alertPaceReset: '{label} はこのペースで {out} に枯渇、リセットは {time}',
+    alertOut: '{label} {percent}% に到達、{out} に枯渇、リセット {time}',
     spendLimit: '支出枠',
     runsOut: '枯渇',
     unused: '余る見込み ~{n}%',
@@ -300,8 +308,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     cache: 'キャッシュ',
     quotaPending: '使用量：最初の応答後に表示されます',
     decimal: '.',
-    days: ['日', '月', '火', '水', '木', '金', '土'],
-    effort: { low: '低', medium: '中', high: '高', xhigh: '非常に高', max: '最大' },
+    days: ['日曜', '月曜', '火曜', '水曜', '木曜', '金曜', '土曜'],
+    effort: { low: '低', medium: '中', high: '高', xhigh: '非常に高い', max: '最大' },
     lens: { tools: 'ツール', messages: 'メッセージ', attachments: '添付', fixed: '固定' },
     work: { empty: '実行中なし', failed: '失敗', thinking: '思考中', shell: 'シェル', monitor: 'モニター', workflow: 'ワークフロー', done: '完了', waiting: '入力待ち', others: '他のセッション', wake: '自動で再開', repeats: '繰り返し' },
     counts: { agent: ['エージェント {n}', 'エージェント {n}'], shell: ['シェル {n}', 'シェル {n}'], monitor: ['モニター {n}', 'モニター {n}'], workflow: ['ワークフロー {n}', 'ワークフロー {n}'] },
@@ -311,7 +319,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       opening: '新しいセッション：最初の応答まで ~ は最後に読んだ使用枠です',
       rest: '待機中：モデル、effort、5時間と週間の使用枠、コンテキスト',
       response: '応答を受信中：アイコンが動き、コンテキストが増えていきます',
-      rise: '応答が完了：使用枠が増え、↑ が増えた分を示します',
+      rise: '応答が完了：使用量が増え、↑ が増えた分を示します',
       pace: '⚠ このペースではリセット前に使用枠がなくなります',
       seventy: '時間の経過より早く 70% を超えると、黄色になり点滅します',
       ninety: '90% を超えると赤になります',
@@ -337,10 +345,11 @@ export const MESSAGES: Record<Locale, Messages> = {
     defaultModel: '默认',
     context: '上下文',
     contextName: '上下文',
-    alert: '{label} 已达 {percent}%',
-    alertReset: '{label} 已达 {percent}%，{time} 重置',
+    alert: '{label}：已达 {percent}%',
+    alertReset: '{label}：已达 {percent}%，{time} 重置',
     alertPace: '{label} 按当前速度 {out} 耗尽',
     alertPaceReset: '{label} 按当前速度 {out} 耗尽，{time} 才重置',
+    alertOut: '{label}：已达 {percent}%，{out} 耗尽，{time} 重置',
     spendLimit: '限额',
     runsOut: '耗尽',
     unused: '预计剩余 ~{n}%',
@@ -353,13 +362,13 @@ export const MESSAGES: Record<Locale, Messages> = {
     lens: { tools: '工具', messages: '消息', attachments: '附件', fixed: '固定' },
     work: { empty: '没有运行中的任务', failed: '失败', thinking: '思考中', shell: 'shell', monitor: '监视器', workflow: '工作流', done: '已完成', waiting: '等待你', others: '其他会话', wake: '自动唤醒', repeats: '重复' },
     counts: { agent: ['{n} 个代理', '{n} 个代理'], shell: ['{n} 个 shell', '{n} 个 shell'], monitor: ['{n} 个监视器', '{n} 个监视器'], workflow: ['{n} 个工作流', '{n} 个工作流'] },
-    spend: { since: '各模型 token，自 {time} 起，仅本机', empty: '暂无记录' },
-    command: { description: '开启或关闭 cockpit 状态栏，或播放演示', on: '状态栏已开启。', off: '状态栏已关闭。恢复显示：/cockpit on', usage: '用法：/cockpit [on|off|demo]', demo: '用示例数字演示一分半钟，展示状态栏显示的内容。按 Esc 结束。', demoOver: '演示结束：状态栏已恢复显示本会话。' },
+    spend: { since: '各模型 token，{time} 起，仅本机', empty: '暂无记录' },
+    command: { description: '开启或关闭 cockpit 条带，或播放演示', on: '条带已开启。', off: '条带已关闭。恢复显示：/cockpit on', usage: '用法：/cockpit [on|off|demo]', demo: '用示例数字演示一分半钟，展示条带显示的内容。按 Esc 结束。', demoOver: '演示结束：条带已恢复显示本会话。' },
     demo: {
       opening: '新会话：首次回复前，~ 表示上次读到的额度',
-      rest: '静止时：模型、effort、5 小时和每周额度、上下文',
+      rest: '空闲时：模型、effort、5 小时和每周额度、上下文',
       response: '正在接收回复：图标呼吸闪动，上下文计数上升',
-      rise: '回复结束：额度上升，↑ 显示上升了多少',
+      rise: '回复结束：已用额度上升，↑ 显示上升了多少',
       pace: '⚠ 按当前速度，额度会在重置前用完',
       seventy: '用量超过 70% 且快于时间进度时，变黄并闪烁',
       ninety: '超过 90% 时变红',
@@ -389,17 +398,18 @@ export const MESSAGES: Record<Locale, Messages> = {
     alertReset: '{label} {percent}% 도달, 초기화 {time}',
     alertPace: '{label} 이 속도라면 {out} 소진',
     alertPaceReset: '{label} 이 속도라면 {out} 소진, 초기화 {time}',
+    alertOut: '{label} {percent}% 도달, {out} 소진, 초기화 {time}',
     spendLimit: '지출 한도',
     runsOut: '소진',
-    unused: '남을 예상 ~{n}%',
+    unused: '미사용 예상 ~{n}%',
     compacting: '압축 중',
     cache: '캐시',
     quotaPending: '사용량: 첫 응답 후 표시됩니다',
     decimal: '.',
-    days: ['일', '월', '화', '수', '목', '금', '토'],
+    days: ['(일)', '(월)', '(화)', '(수)', '(목)', '(금)', '(토)'],
     effort: { low: '낮음', medium: '보통', high: '높음', xhigh: '매우 높음', max: '최대' },
     lens: { tools: '도구', messages: '메시지', attachments: '첨부', fixed: '고정' },
-    work: { empty: '실행 중 없음', failed: '실패', thinking: '생각 중', shell: '셸', monitor: '모니터', workflow: '워크플로', done: '완료', waiting: '입력 대기', others: '다른 세션', wake: '스스로 깨어남', repeats: '반복' },
+    work: { empty: '실행 중인 작업 없음', failed: '실패', thinking: '생각 중', shell: '셸', monitor: '모니터', workflow: '워크플로', done: '완료', waiting: '입력 대기', others: '다른 세션', wake: '스스로 깨어남', repeats: '반복' },
     counts: { agent: ['에이전트 {n}', '에이전트 {n}'], shell: ['셸 {n}', '셸 {n}'], monitor: ['모니터 {n}', '모니터 {n}'], workflow: ['워크플로 {n}', '워크플로 {n}'] },
     spend: { since: '모델별 토큰, {time}부터, 이 기기만', empty: '아직 기록 없음' },
     command: { description: 'cockpit 밴드를 켜거나 끄거나 데모를 보여 줍니다', on: '밴드를 켰습니다.', off: '밴드를 껐습니다. 다시 켜기: /cockpit on', usage: '사용법: /cockpit [on|off|demo]', demo: '밴드가 무엇을 알려 주는지 예시 수치로 1분 30초간 보여 줍니다. Esc로 끝냅니다.', demoOver: '데모가 끝났습니다. 밴드가 다시 이 세션을 보여 줍니다.' },
@@ -434,24 +444,28 @@ export const MESSAGES: Record<Locale, Messages> = {
 // The Claude Code "language" setting is free text ("portuguese", "Brazilian Portuguese", "Português (Brasil)", "ja"...),
 // and a system locale looks like "pt_BR.UTF-8". A code counts at the start alone, a name wherever it stands.
 const NAMES: readonly (readonly [code: RegExp, name: RegExp, locale: Locale])[] = [
-  [/^en(?![a-z])/i, /english|ingl[eê]s/i, 'en'],
-  [/^pt(?![a-z])/i, /portugu/i, 'pt-BR'],
+  [/^en(?![a-z])/i, /english|ingl[eéê]s/i, 'en'],
+  [/^pt(?:br)?(?![a-z])/i, /portugu|bra[sz]il/i, 'pt-BR'],
   [/^es(?![a-z])/i, /spanish|espa[nñ]ol|castellano/i, 'es'],
   [/^fr(?![a-z])/i, /french|fran[cç]ais/i, 'fr'],
   [/^de(?![a-z])/i, /german|deutsch/i, 'de'],
-  [/^ja(?![a-z])/i, /japanese|日本語/i, 'ja'],
-  [/^zh(?![a-z])/i, /chinese|mandarin|中文/i, 'zh-CN'],
-  [/^ko(?![a-z])/i, /korean|한국어/i, 'ko'],
+  // the code of the country, as Claude Code takes it too
+  [/^(?:ja|jp)(?![a-z])/i, /japanese|日本語/i, 'ja'],
+  [/^(?:zh|cn)(?![a-z])/i, /chinese|mandarin|中文|汉语/i, 'zh-CN'],
+  [/^(?:ko|kr)(?![a-z])/i, /korean|한국|한글/i, 'ko'],
 ]
+// these codes are words as well: "en español", "de préférence en français"
+const MAY_BE_A_WORD = /^(?:en|es|de)\s/i
 
 export function matchLocale(text: string | null | undefined): Locale | null {
-  if (!text) return null
-  const clean = text.trim()
-  const byCode = NAMES.find(([code]) => code.test(clean))?.[2]
-  if (byCode) return byCode
+  const clean = (text ?? '').trim()
+  // a language never set is listed as "Default (English)". It is no choice: Claude then answers in the language it is written to.
+  if (/^default\b/i.test(clean)) return null
+  const byCode = NAMES.find(([code]) => code.test(clean))?.[2] ?? null
   // of two names, the first one: "Portuguese, with the technical terms in English"
   const named = NAMES.map(([, name, locale]) => ({ locale, at: clean.search(name) })).filter(one => one.at >= 0)
-  return named.sort((a, b) => a.at - b.at)[0]?.locale ?? null
+  const byName = named.sort((a, b) => a.at - b.at)[0]?.locale ?? null
+  return MAY_BE_A_WORD.test(clean) ? (byName ?? byCode) : (byCode ?? byName)
 }
 
 // An explicit choice wins, then the Claude Code language, then the system locale, then English.

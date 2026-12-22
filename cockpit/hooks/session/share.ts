@@ -1,16 +1,16 @@
 import type { EngineInterface, HookStream, TurnStepChunk, TurnStepResult } from 'claude-code'
 
 import type { SharedQuota } from '../../types'
-import { hasLater, isOutdated, isSameAccount, isSameQuota, laterOf, readShared, stillKnown, toShared, toWindows } from '../band'
+import { hasLater, isOutdated, isSameAccount, isSameQuota, isTrusted, laterOf, readShared, stillKnown, toShared, toWindows } from '../band'
 import { playLevels } from './changes'
 import { wake } from './clock'
-import { followRhythm } from './ledger'
+import { followRhythm, tidySpent } from './ledger'
 import { syncAlerts, tellLate } from './notices'
-import { arrive, tellOthers, WATCH_MS, watchPeers } from './others'
+import { arrive, isPresent, takeUp, tellOthers, WATCH_MS, watchPeers } from './others'
 import { closeDetail } from './rows'
 import { aside, changeIsOff, chosen, gauge, readIsOff, readReading, save } from './state'
 import type { Timer } from './state'
-import { armExpiry, armPace, armRise } from './waits'
+import { armExpiry, armPace, armRise, catchUp } from './waits'
 
 // What the sessions of this machine share: the last quota reading, whether the band is off, and whether the account has no plan quota.
 // Three values in the mod's own store.
@@ -51,7 +51,7 @@ export async function shareQuota($: EngineInterface, now: number): Promise<void>
     const held = await $.store.get('quota', { isVersioned: true })
     const stored = readShared(held.value, now)
     // an older reading never takes the place of a newer one, and neither does one that came while this was read
-    if (stored && (stored.at >= mine.at || (isSameQuota(stored, mine) && mine.at - stored.at < RENEWED_MS))) return
+    if (stored && ((stored.at >= mine.at && isTrusted(stored, mine.windows, now)) || (isSameQuota(stored, mine) && mine.at - stored.at < RENEWED_MS))) return
     await $.store.set('quota', mine, { ifVersion: held.version })
   } catch {
     // the others keep what they have
@@ -72,7 +72,7 @@ async function adoptQuota($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
   // what this one holds may have no date, as the mod is loaded into an open session
   const isDated = before.readAt !== undefined
-  const isNewer = isDated ? shared.at !== before.readAt && !isOutdated(shared.at, before.readAt, now) : hasLater(shared.windows, before.windows, now)
+  const isNewer = isDated ? shared.at !== before.readAt && !isOutdated(shared.at, before.readAt, now) && isTrusted(shared, before.windows, now) : hasLater(shared.windows, before.windows, now)
   if (!isNewer || !isSameAccount(before.windows, shared.windows)) return
   await save($, previous => {
     const windows = toWindows(shared.windows, previous.windows, now, shared.at)
@@ -135,8 +135,20 @@ export function startFollowing($: EngineInterface): void {
   })
   watchTimer?.cancel()
   watchTimer = $.clock.every(WATCH_MS, () => {
+    aside(catchUp($))
     aside(watchPeers($))
   })
+}
+
+// An app draws the session from outside, and says so once it is there: as the session starts nobody is.
+export async function welcome($: EngineInterface): Promise<void> {
+  if (isPresent) return
+  startFollowing($)
+  await followOthers($)
+  await watchPeers($)
+  aside(tidySpent($))
+  // what it was at until then was told to no one
+  await takeUp($)
 }
 
 export function stopFollowing(): void {

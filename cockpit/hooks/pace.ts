@@ -82,6 +82,8 @@ const HOURS = {
   minWindow: 12,
   // up to here, by the hours, the week lasts with plenty to spare
   plenty: 90,
+  // days away: under an hour of use in three days, which are more than a weekend, and none of it in the first half hour
+  away: { span: 3 * 24 * 6, least: 6, soon: 3 },
 }
 
 type Week = { slots: { soFar: number; toCome: number[] }; endAt: (at: number, toCome: number) => { clock: number; hours: number; mean: number }; isLit: (at: number, toCome: number) => boolean }
@@ -92,6 +94,12 @@ function weekOf(w: UsageWindow, now: number, rhythm: Rhythm | null): Week | null
   if (!rhythm || w.kind !== 'seven_day' || !(reset > now) || w.percentUsed <= 0 || rhythm.since > now - WEEK_MS + SLOT_MS) return null
   const current = Math.floor(now / SLOT_MS)
   const opened = Math.floor((reset - WEEK_MS) / SLOT_MS)
+  // with next to nothing in the three days after this moment of last week, the person was away, or out of quota: it says nothing of this one.
+  // Unless it was at work right then: that is the end of a day, before the days off of every week. Whoever has three of them in a row is told by
+  // the clock that night: longer than three days, the rule would miss half of the absences it is for.
+  const before = current - WEEK_SLOTS
+  const after = rhythm.slots.filter(slot => slot > before && slot <= before + HOURS.away.span)
+  if (after.length < HOURS.away.least && !after.some(slot => slot <= before + HOURS.away.soon)) return null
   const soFar = rhythm.slots.filter(slot => slot >= opened && slot <= current).length
   // a week later: the slots still to come
   const toCome = rhythm.slots.filter(slot => slot < opened && slot > current - WEEK_SLOTS).map(slot => slot + WEEK_SLOTS)

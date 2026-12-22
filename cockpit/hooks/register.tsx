@@ -1,22 +1,22 @@
 import type { Register } from 'claude-code'
 
 import type { ContextUsage, UsageWindow } from '../types'
-import { answeredAt, chosenModel, COLD_MIN_TOKENS, compactedContext, estimateTokens, fullerModel, isOutdated, isPlanRule, lastRead, loadedContext, toContextUsage, toWindows } from './band'
+import { answeredAt, COLD_MIN_TOKENS, compactedContext, estimateTokens, isOutdated, lastRead, loadedContext, toContextUsage, toWindows } from './band'
 import { MESSAGES } from './i18n'
 import type { Locale } from './i18n'
 import { leftAfter, wakesOf } from './wake'
 import { agentsOf, clean, doingOf, forgiven, limitOf, NONE, noticeEnd, settled, shellLabel } from './work'
 import { changeModel, playLevels } from './session/changes'
 import { attend, enter, sleep } from './session/clock'
-import { detectLocale, fromConfig, isReadAloud, refreshContextLimit } from './session/config'
+import { detectLocale, isStilled, modelNow, refreshContextLimit } from './session/config'
 import { dropContext, measureFixed, measureRequest, saveGrowth, settleLive } from './session/context'
-import { agentStarted, begun, carryOver, jobEnded, pulse, restoreCarried, restWork, resumeWork, spawned, SPAWNED_MAX, taskStarted } from './session/crew'
+import { agentRunsOn, agentStarted, begun, carryOver, jobEnded, pulse, restoreCarried, restWork, resumeWork, spawned, SPAWNED_MAX, taskStarted } from './session/crew'
 import { drawBand } from './session/draw'
 import { followRhythm, recordSpent, saveSpent, tidySpent } from './session/ledger'
 import { alertContext, syncAlerts } from './session/notices'
-import { announce, isPresent, leaveOthers, noteFailure, setPresence, toStatus, watchPeers } from './session/others'
+import { announce, isDrawn, isPresent, leaveOthers, noteFailure, setPresence, takeUp, toStatus, watchPeers } from './session/others'
 import { closeDetail, followCompaction, followSpend, lensOnShow, refreshDetail, toggleDetail } from './session/rows'
-import { applyOff, followOthers, recallNoQuota, rememberNoQuota, shareQuota, startFollowing, stopFollowing, timed } from './session/share'
+import { applyOff, followOthers, recallNoQuota, rememberNoQuota, shareQuota, startFollowing, stopFollowing, timed, welcome } from './session/share'
 import {
   aside,
   back,
@@ -39,7 +39,7 @@ import {
   save,
 } from './session/state'
 import { isDemoOn, startDemo, stopDemo } from './session/tour'
-import { armCache, armExpiry, armRise, armWakes, dropCountdown, noteWakes, stopWaits } from './session/waits'
+import { armCache, armExpiry, armRise, armWakes, followModel, noteWakes, stopWaits } from './session/waits'
 
 // how much an agent writes between two looks at the clock: a few lines
 const HEARD_TOKENS = 200
@@ -50,18 +50,21 @@ export const register: Register = (on, options) => {
   let isBranching = false
   // the quota as Claude Code reported it last. It does so again with the same figures, when something else has moved
   let reported: readonly { kind: string; percentUsed: number; resetsAt?: string }[] = []
+  // why the turn that is ending failed, where Claude Code tells a mod
+  let failure: string | null = null
+  // the model the session was on as the turn started
+  let startedOn: string | null = null
   chosen.isAnimated = canMove
   chosen.hasAlerts = options.alerts !== false
 
   on('session.start', async ($, e, next) => {
     const r = await next(e)
-    chosen.isAnimated = canMove && !(await isReadAloud($))
+    chosen.isAnimated = canMove && !(await isStilled($))
     // a reload can cut an animation short
     await changeEffects($, () => [])
     await changeActivity($, () => IDLE)
     await closeDetail($)
-    const model = chosenModel(await fromConfig($, ['model']))
-    const effort = await fromConfig($, ['effortLevel', 'effort'])
+    const model = await modelNow($)
     const locale = await detectLocale($, options.language)
     try {
       await changeIsOff($, () => false)
@@ -72,8 +75,10 @@ export const register: Register = (on, options) => {
     const now = await $.clock.now()
     let held: { windows: UsageWindow[]; readAt?: number } = { windows: [] }
     let context: ContextUsage | null = null
+    let isCached = false
     try {
       const u = await $.session.usage()
+      isCached = u.promptCache !== undefined
       reported = u.rateLimits
       // one reading tells nothing of the last minutes
       held = { windows: toWindows(u.rateLimits, [], now).map(w => ({ ...w, recent: undefined })), readAt: answeredAt(u.promptCache, now) }
@@ -84,13 +89,15 @@ export const register: Register = (on, options) => {
     const isWithout = await recallNoQuota($)
     await save($, previous => ({
       ...lastRead(held, previous),
-      model: isPlanRule(model) ? (previous.model ?? model) : fullerModel(model, previous.model),
-      effort: effort ?? previous.effort ?? null,
+      model: model ?? previous.model ?? null,
+      // that of a session just opened comes with its first request: no one tells it before
+      effort: previous.effort ?? null,
       context: context ?? (previous.context?.isEstimate ? previous.context : null),
       contextLimit: previous.contextLimit ?? null,
       endedAt: previous.endedAt,
       growth: previous.growth,
       hasNoQuota: previous.hasNoQuota ?? (isWithout && held.windows.length === 0),
+      cachedBy: previous.cachedBy ?? (isCached ? model : null),
       resumedTokens: previous.resumedTokens ?? back.tokens,
       wakes: previous.wakes ?? [],
       locale,
@@ -98,6 +105,10 @@ export const register: Register = (on, options) => {
     if (!context) await changeLive($, () => null)
     await refreshContextLimit($)
     const loaded = await readReading($)
+    // the mod is loaded again between two turns: what the count stands at was measured, by the copy before this one, when it is the total the
+    // last turn ended at. One that was stopped left an estimate
+    gauge.anchor = await readLive($)
+    gauge.isMeasured = gauge.anchor !== null && gauge.anchor === loaded?.endedAt
     await followRhythm($, null, loaded)
     if (loaded) await syncAlerts($, null, loaded, now, 'opening')
     await armExpiry($)
@@ -105,9 +116,9 @@ export const register: Register = (on, options) => {
     await armWakes($)
     await resumeWork($)
     await followOthers($)
-    await tidySpent($)
     try {
-      if (e.isInteractive) startFollowing($)
+      // an app that was there before the mod was loaded again does not say so a second time
+      if (e.isInteractive || (await isDrawn($))) startFollowing($)
       const { description } = MESSAGES[locale].command
       await $.command.register({ name: 'cockpit', description, argumentHint: '[on|off|demo]', immediate: true })
     } catch {
@@ -117,8 +128,22 @@ export const register: Register = (on, options) => {
       // a reload can come in the middle of a turn
       if (isPresent) await watchPeers($)
       if (isPresent) await setPresence($, toStatus((await $.session.info()).state))
+      if (isPresent) await takeUp($)
     } catch {
       // the next change of state tells
+    }
+    // after many sessions it takes a while: nothing waits for it, and one with nobody at the keyboard, which may be one of hundreds, leaves it
+    if (isPresent) aside(tidySpent($))
+    return r
+  })
+
+  // An app draws the session from outside: it is there from here on, and not as the session starts.
+  on('session.attach', async ($, e, next) => {
+    const r = await next(e)
+    try {
+      await welcome($)
+    } catch {
+      // it goes by itself, as a run of `claude -p` does
     }
     return r
   })
@@ -166,6 +191,33 @@ export const register: Register = (on, options) => {
     return { text: next ? t.command.off : t.command.on, isTextDisplayOnly: true }
   })
 
+  // Each request tells its effort. Until the next one, a level asked for by its name is the one to show; what came out of the menu, or of any
+  // other word, nobody says, and the band leaves it out. With this variable set the command changes nothing.
+  on('command.run', { command: 'effort' }, async ($, e, next) => {
+    const r = await next(e)
+    const asked = e.args.trim().toLowerCase()
+    const effort = Object.hasOwn(MESSAGES.en.effort, asked) ? asked : null
+    if (!(await $.env.get('CLAUDE_CODE_EFFORT_LEVEL'))) await save($, previous => ({ ...previous, effort }))
+    return r
+  })
+
+  // A model picked for this session alone changes no setting. The command that opens the picker is told, and its shortcut only as a switch.
+  on('command.run', { command: 'model' }, async ($, e, next) => {
+    const was = await modelNow($)
+    const r = await next(e)
+    // a menu closed with nothing chosen changes nothing
+    if ((await modelNow($)) !== was) await followModel($)
+    return r
+  })
+  on('classic.PostModelSwitch', async ($, e, next) => {
+    try {
+      if (e.source === 'picker') await followModel($)
+    } catch {
+      // the next request tells
+    }
+    return next(e)
+  })
+
   // An agent starts, from the Agent tool or a workflow. Its id comes with the answer.
   on('agent.spawn', async ($, e, next) => {
     const r = await next(e)
@@ -188,13 +240,15 @@ export const register: Register = (on, options) => {
   })
 
   // A shell or a monitor goes to the background, or Claude stops one. Only these tools: a hook on every tool changes how some behave.
-  on('tool.run', { tool: ['Bash', 'Monitor', 'TaskStop'] }, async ($, e, next) => {
+  // PowerShell is what Claude runs commands with on Windows, and the types Claude Code writes elsewhere do not name it: hence the pattern.
+  on('tool.run', { tool: /^(?:Bash|PowerShell|Monitor|TaskStop)$/ }, async ($, e, next) => {
     const r = await next(e)
     try {
       const result = (r as { result?: unknown }).result as { backgroundTaskId?: string; taskId?: string; task_id?: string } | undefined
-      const label = e.tool === 'TaskStop' ? '' : shellLabel(e.description, e.command)
-      if (e.tool === 'Bash' && result?.backgroundTaskId) await taskStarted($, result.backgroundTaskId, 'shell', label, e.agentId)
-      if (e.tool === 'Monitor' && result?.taskId) await taskStarted($, result.taskId, 'monitor', label, e.agentId)
+      const { description, command } = e as { description?: string; command?: string }
+      // of what runs in the background a shell gives one id, a monitor another, and what stops one a third
+      if (result?.backgroundTaskId) await taskStarted($, result.backgroundTaskId, 'shell', shellLabel(description, command), e.agentId)
+      if (e.tool === 'Monitor' && result?.taskId) await taskStarted($, result.taskId, 'monitor', shellLabel(description, command), e.agentId)
       if (e.tool === 'TaskStop' && result?.task_id) await jobEnded($, result.task_id, 'stopped')
     } catch {
       // the list of background tasks puts it right
@@ -240,11 +294,17 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  on('classic.StopFailure', (_$, e, next) => {
+    if (!e.agent_id) failure = e.error
+    return next(e)
+  })
+
   // A turn of the main conversation starts: the icon comes alive, and the count knows where it climbs from.
   on('turn.start', async ($, e, next) => {
     if (!e.agentId) {
       await stopDemo($)
       mainTurn.isOpen = true
+      startedOn = await modelNow($)
       mainTurn.doing = null
       announce($)
       gauge.isMeasured = false
@@ -255,7 +315,7 @@ export const register: Register = (on, options) => {
         const tokens = Math.max((await readLive($)) ?? 0, (await readReading($))?.context?.tokens ?? 0)
         if (tokens > 0) gauge.anchor = tokens
       }
-      chosen.isAnimated = canMove && !(await isReadAloud($))
+      chosen.isAnimated = canMove && !(await isStilled($))
       if (chosen.isAnimated) await enter($, 'working')
       else {
         sleep()
@@ -275,6 +335,7 @@ export const register: Register = (on, options) => {
   on('turn.step', async function* ($, e, next) {
     if (e.agentId) {
       const { agentId } = e
+      aside(agentRunsOn($, agentId, e.model))
       const past = pulse.get(agentId) ?? { tokens: 0, out: 0 }
       const since = await $.clock.now()
       const open = { doing: null, since, tokens: past.tokens, out: past.out }
@@ -314,7 +375,8 @@ export const register: Register = (on, options) => {
     const effort = typeof e.effort === 'string' ? e.effort : typeof e.effort === 'number' ? String(e.effort) : null
     if (e.model) await changeModel($, e.model)
     // a model without effort levels sends none
-    if ((await readReading($))?.effort !== effort) await save($, previous => ({ ...previous, effort }))
+    const held = await readReading($)
+    if (held?.effort !== effort || held.cachedBy !== e.model) await save($, previous => ({ ...previous, effort, cachedBy: e.model || previous.cachedBy }))
 
     mainTurn.doing = null
     announce($)
@@ -389,8 +451,17 @@ export const register: Register = (on, options) => {
   })
 
   on('session.compact', async ($, e, next) => {
+    // the summary is a request of its own, and no turn tells of it. One made ahead says what it took then, and not again as it is put in place
+    const count = async (usage: Parameters<typeof recordSpent>[1]) => {
+      const model = e.agentId ? spawned.get(e.agentId)?.model : (await readReading($))?.model
+      if (usage && model) await recordSpent($, usage, model)
+    }
     // a precompute installs nothing, and a subagent's transcript is not on the band
-    if (e.agentId || e.trigger === 'precompute') return next(e)
+    if (e.agentId || e.trigger === 'precompute') {
+      const r = await next(e)
+      aside(count(r.skip === undefined ? r.usage : null))
+      return r
+    }
     const onShow = await lensOnShow($)
     const resumed = await readActivity($)
     const before = (await readReading($))?.context ?? null
@@ -399,6 +470,7 @@ export const register: Register = (on, options) => {
     try {
       await enter($, 'compacting')
       const r = await next(e)
+      aside(count(r.skip === undefined ? r.usage : null))
       try {
         if (r.skip === undefined) {
           await dropContext($, before, before && compactedContext(before, fixed, r.tokensAfter))
@@ -431,11 +503,14 @@ export const register: Register = (on, options) => {
       await saveGrowth($)
       aside(refreshDetail($))
       const hasFailed = e.reason === 'error' || e.reason === 'refusal'
-      await noteFailure($, hasFailed)
+      await noteFailure($, hasFailed, e.reason === 'error' && (failure ?? 'rate_limit') === 'rate_limit')
+      failure = null
       if (hasFailed) await enter($, 'failed')
       else if (chosen.isAnimated) await enter($, e.reason === 'aborted' ? 'idle' : 'done')
-      const model = e.usage?.model
-      if (model) await changeModel($, model)
+      // one chosen while the response came in is the session's from here on, whichever model answered. With nothing chosen meanwhile the one that
+      // answered stands: in plan mode `opusplan` and `haiku` send their requests to another model than the one the session says it is on
+      if ((await modelNow($)) !== startedOn) await followModel($, e.usage?.model ?? null)
+      else await changeModel($, e.usage?.model ?? null)
       await refreshContextLimit($)
     }
     return r
@@ -493,7 +568,7 @@ export const register: Register = (on, options) => {
         for (const one of [spawned, begun, pulse]) one.clear()
         await changeWork($, () => NONE)
       }
-      await save($, previous => ({ ...previous, growth: null, endedAt: null, context: null, cacheExpiresAt: null, recacheTokens: null, coldTokens: null, resumedTokens: null, wakes: e.reason === 'clear' || isBranching ? previous.wakes : [] }))
+      await save($, previous => ({ ...previous, growth: null, endedAt: null, context: null, cacheExpiresAt: null, recacheTokens: null, coldTokens: null, cachedBy: null, resumedTokens: null, wakes: e.reason === 'clear' || isBranching ? previous.wakes : [] }))
       if (isSwapped) {
         await armWakes($)
         await armExpiry($)
@@ -504,15 +579,22 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // A change through /model, /effort or the settings, before the next response.
+  // A change through /model, its menu or the settings, before the next response.
   on('config.set', async ($, e, next) => {
     const r = await next(e)
-    const value = typeof e.value === 'string' && e.value !== '' ? e.value : null
-    if (e.key === 'model' && (await changeModel($, chosenModel(value)))) await dropCountdown($)
-    if (e.key === 'effortLevel' || e.key === 'effort') await save($, previous => ({ ...previous, effort: value }))
+    if (e.key === 'model') {
+      await followModel($)
+      // the menu of the models changes the effort as well, of the same model too: the next request tells it
+      await save($, previous => ({ ...previous, effort: null }))
+    }
     if (e.key === 'language') {
-      const locale = await detectLocale($, options.language)
+      const locale = await detectLocale($, options.language, typeof e.value === 'string' ? e.value : '')
       await save($, previous => ({ ...previous, locale }))
+    }
+    // whoever asks for less motion in the middle of a response gets it there and then. The list of settings has the old answer at this moment
+    if (e.key === 'reduceMotion' && r.value === true) {
+      chosen.isAnimated = false
+      await changeActivity($, one => (one.phase === 'working' ? IDLE : one))
     }
     // the model and the compaction settings both move the context limit
     await refreshContextLimit($)

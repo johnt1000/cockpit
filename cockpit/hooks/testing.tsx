@@ -12,10 +12,21 @@ export const SLOW_MS = 20_000
 
 export const BAND = { plugin: 'cockpit', component: 'AbovePrompt', props: { hasSurvey: false } as never } as const
 
-export const CONFIG_ROWS: never = [
-  { key: 'model', label: 'Model', kind: 'enum', value: 'claude-opus-5-5', provider: { kind: 'settings' }, isLocked: false },
-  { key: 'effortLevel', label: 'Effort', kind: 'enum', value: 'high', provider: { kind: 'settings' }, isLocked: false },
-] as never
+// The rows of /config as Claude Code lists them: the default model goes by no name there, a language never set has words of its own, and the
+// effort has no row.
+export const configRows = (language = 'Default (English)'): never =>
+  [
+    { key: 'model', label: 'Model', kind: 'choice', value: 'Default (recommended)', provider: { plugin: 'engine', tier: 'core' }, isLocked: false },
+    { key: 'language', label: 'Language', kind: 'text', value: language, provider: { plugin: 'engine', tier: 'core' }, isLocked: false },
+  ] as never
+export const CONFIG_ROWS: never = configRows()
+
+// The model a session is on, and the command that changes its effort, which prints nothing a mod could read.
+export function onModel(on: any, model: () => string = () => 'claude-opus-5-5') {
+  on('session.model', () => ({ value: model() }))
+  on('command.run', { command: 'effort' }, () => ({}))
+}
+export const askEffort = ($: any, args = 'high') => $.command.run({ command: 'effort', args })
 
 export const bandAt = (columns: number) => ({ ...BAND, props: { hasSurvey: false, bodyColumns: columns } as never, surface: 'terminal' as const })
 
@@ -30,12 +41,15 @@ export const HOUR = 3_600_000
 
 export const at = (ms: number) => new Date(NOW + ms).toISOString()
 
-// A session whose usage the test can change, with every event the band follows answered.
-export async function open($: any, on: any, usage: { context?: object; rateLimits?: object[]; promptCache?: object }, isInteractive = true) {
+// A session whose usage the test can change, with every event the band follows answered. The person has asked for an effort, unless the test
+// says for none.
+export async function open($: any, on: any, { effort = 'high', ...usage }: { context?: object; rateLimits?: object[]; promptCache?: object; effort?: string }, isInteractive = true) {
   const clock = mock.clock(on, { now: NOW })
   const toasts: string[] = []
-  // `hold`: what the figures wait for, for a test that needs them late; `leave`: what happens while another conversation is loaded
-  const session: { context: object; rateLimits: object[]; promptCache?: object; hold?: Promise<void>; leave?: () => Promise<unknown> } = { context: { window: 400_000 }, rateLimits: [], ...usage }
+  // `hold`: what the figures wait for, for a test that needs them late; `leave`: what happens while another conversation is loaded; `rows`: more
+  // rows of the settings
+  const session: { model: string; context: object; rateLimits: object[]; promptCache?: object; hold?: Promise<void>; leave?: () => Promise<unknown>; rows?: object[] } = { model: 'claude-opus-5-5', context: { window: 400_000 }, rateLimits: [], ...usage }
+  onModel(on, () => session.model)
   on('ui.toast', (_: unknown, e: { text: string }) => {
     toasts.push(e.text)
     return { value: undefined }
@@ -52,11 +66,12 @@ export async function open($: any, on: any, usage: { context?: object; rateLimit
     const { context, rateLimits, promptCache } = session
     return { value: { startedAt: 0, context, rateLimits, promptCache } }
   })
-  on('config.list', () => ({ value: CONFIG_ROWS }))
+  on('config.list', () => ({ value: [...(CONFIG_ROWS as object[]), ...(session.rows ?? [])] }))
   on('env.get', () => ({ value: undefined }))
   on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive })
+  if (effort) await askEffort($, effort)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   const text = async (pattern: RegExp): Promise<string | undefined> => (await ui.find({ type: 'Text', text: pattern }))?.text
   const step = async (model = 'claude-opus-5-5', effort?: string) => {
@@ -65,11 +80,18 @@ export async function open($: any, on: any, usage: { context?: object; rateLimit
     }
   }
   const complete = (reason: string) => $.turn.complete({ turnId: 't1', reason, answer: '', durationMs: 1 })
-  return { clock, toasts, session, text, step, complete }
+  return { ui, clock, toasts, session, text, step, complete }
+}
+
+// The clock on the wall moved by `wall.ahead`, and not the timers: a machine that sleeps on Linux, or a clock put right. Hand its `on` to `open`.
+export function wallOf(on: any) {
+  const wall = { ahead: 0 }
+  const beneath = (name: string, ...rest: any[]) => on(name, ...rest.slice(0, -1), name === 'clock.now' ? async (...args: unknown[]) => ({ value: (await rest.at(-1)(...args)).value + wall.ahead }) : rest.at(-1))
+  return { wall, on: beneath as any }
 }
 
 // What a drawing puts on the terminal, line by line: its boxes in a row or a column, with their gaps and margins.
-type Drawn = { type?: string; props?: { flexDirection?: string; gap?: string; marginTop?: number }; children?: unknown }
+type Drawn = { type?: string; props?: { flexDirection?: string; gap?: string; columnGap?: string; marginTop?: number; marginLeft?: number }; children?: unknown }
 const GAPS: Record<string, string> = { xs: ' ', md: '  ' }
 function linesDrawn(one: unknown): string[] {
   if (typeof one === 'string' || typeof one === 'number') return [String(one)]
@@ -77,8 +99,8 @@ function linesDrawn(one: unknown): string[] {
   if (typeof one !== 'object' || one === null) return []
   const { props = {}, children } = one as Drawn
   const kids = (Array.isArray(children) ? children.flat(3) : [children]).map(linesDrawn).filter(lines => lines.length > 0)
-  const lines = props.flexDirection === 'column' ? kids.flat() : kids.length ? [kids.map(kid => kid.join('')).join(GAPS[props.gap ?? ''] ?? '')] : []
-  return [...Array.from({ length: props.marginTop ?? 0 }, () => ''), ...lines]
+  const lines = props.flexDirection === 'column' ? kids.flat() : kids.length ? [kids.map(kid => kid.join('')).join(GAPS[props.gap ?? props.columnGap ?? ''] ?? '')] : []
+  return [...Array.from({ length: props.marginTop ?? 0 }, () => ''), ...lines.map(line => ' '.repeat(props.marginLeft ?? 0) + line)]
 }
 export const screenOf = async (ui: any): Promise<string[]> => linesDrawn(await ui.drawn())
 
@@ -137,7 +159,8 @@ export const breakdown = (inside?: { tools: number; messages: number; attachment
         { name: 'mcp__claude_ai_Gmail__search_threads', callTokens: 0, resultTokens: inside.tools * 0.6 },
         { name: 'Bash', callTokens: 0, resultTokens: inside.tools * 0.4 },
       ],
-      attachmentsByType: [{ name: 'invoked_skills', tokens: inside.attachments }, { name: 'prompt_snapshot', tokens: 70_000 }],
+      // as Claude Code lists them: what it adds as the session starts is among them, and in the other categories as well
+      attachmentsByType: [{ name: 'invoked_skills', tokens: inside.attachments }, { name: 'prompt_snapshot', tokens: 60_000 }, { name: 'skill_listing', tokens: 7_000 }, { name: 'agent_listing_delta', tokens: 3_000 }],
     },
   }) as never
 
@@ -161,7 +184,7 @@ export const HAIKU = 'claude-haiku-5-5'
 // A session whose agents, shells and lists of tasks the test drives.
 export async function working($: any, on: any, options: { context?: object } = {}) {
   on('session.state', (_: unknown, e: { status: string }) => ({ status: e.status }))
-  on('agent.spawn', (_: unknown, e: { prompt: string }) => ({ model: 'claude-haiku-5-5', agentId: e.prompt }))
+  on('agent.spawn', (_: unknown, e: { prompt: string; model?: string }) => ({ model: e.model ?? 'claude-haiku-5-5', agentId: e.prompt }))
   on('classic.Stop', () => ({}))
   on('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
   on('tool.run', { tool: 'Bash' }, () => ({ result: { stdout: '', stderr: '', backgroundTaskId: 'sh1' } }))
@@ -172,6 +195,16 @@ export async function working($: any, on: any, options: { context?: object } = {
   }
   const end = (id: string, reason = 'answer') => $.turn.complete({ turnId: id, agentId: id, reason, answer: '', durationMs: 1 })
   return { ...base, start, end }
+}
+
+// A session drawn by an app: none of its pages is there as it starts, and each says so as it comes. `now`: where the session is drawn.
+export function inApp(on: any, now: string[]) {
+  on('session.surfaces', () => ({ value: now }))
+  on('session.attach', (_: unknown, e: { clientId: string }) => ({ clientId: e.clientId }))
+}
+export const attach = ($: any, now: string[], clientId = 'page') => {
+  now.push('desktop')
+  return $.session.attach({ surface: 'desktop', clientId })
 }
 
 // The store of the mod, shared with any other session.

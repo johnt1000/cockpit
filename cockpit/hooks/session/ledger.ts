@@ -6,6 +6,7 @@ import { SLOT_MS, WEEK_MS } from '../pace'
 import { isSilent, PEER_PREFIX, readPeer } from '../peers'
 import { isSpendWindow, readSpent, SPEND_PREFIX, sumSpent, toSpent, windowStart, withSpent } from '../spend'
 import type { Spent } from '../spend'
+import { isPresent } from './others'
 import { aside, changeRhythm, messagesFor, readReading, readRhythm } from './state'
 import type { Timer } from './state'
 
@@ -35,6 +36,13 @@ export async function saveSpent($: EngineInterface): Promise<void> {
   unsaved = []
   const now = await $.clock.now()
   try {
+    // a script can run hundreds of sessions in a day, each over in a moment: one with nobody at the keyboard adds to the entry of the silent
+    // ones, and has one of its own only when that one is taken
+    if (!isPresent) {
+      // where nothing is put in order, nothing else says since when they are counted
+      await $.store.set('spendSince', now, { ifVersion: 0 })
+      if (await keepPast($, more, now)) return
+    }
     const key = `${SPEND_PREFIX}${await $.session.id()}`
     for (let i = 0; i < SPEND_TRIES; i += 1) {
       const held = await $.store.get(key, { isVersioned: true })
@@ -78,9 +86,9 @@ export function forgetRise(): void {
 }
 
 // What every session of this machine wrote down.
-async function readAll($: EngineInterface): Promise<Spent[]> {
+async function readAll($: EngineInterface, now: number): Promise<Spent[]> {
   const names = (await $.store.keys()).filter(one => one.startsWith(SPEND_PREFIX))
-  return (await Promise.all(names.map(async one => readSpent(await $.store.get(one))))).flat()
+  return withSpent((await Promise.all(names.map(async one => readSpent(await $.store.get(one))))).flat(), [], now)
 }
 
 // The hours of work of the last week, by which the pace of the weekly window is told. Read again as that window moves, and from the
@@ -92,7 +100,7 @@ export async function followRhythm($: EngineInterface, before: Reading | null, a
     const now = await $.clock.now()
     const since = await $.store.get('spendSince')
     if (typeof since !== 'number' || since > now - WEEK_MS) return
-    const slots = [...new Set((await readAll($)).map(one => one.at / SLOT_MS))].sort((a, b) => a - b)
+    const slots = [...new Set((await readAll($, now)).map(one => one.at / SLOT_MS))].sort((a, b) => a - b)
     await changeRhythm($, () => ({ since, slots }))
   } catch {
     // the plain average stands in for them
@@ -107,7 +115,7 @@ export async function measureSpend($: EngineInterface): Promise<Spend | null> {
   try {
     const now = await $.clock.now()
     const starts = windows.map(w => windowStart(w, now))
-    const all = await readAll($)
+    const all = await readAll($, now)
     const since = await $.store.get('spendSince')
     const t = messagesFor(data)
     return {

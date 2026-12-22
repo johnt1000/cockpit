@@ -22,6 +22,7 @@ export async function closeDetail($: EngineInterface, kind?: Detail['kind']): Pr
   const open = await readDetail($)
   if (kind && open && open.kind !== kind) return
   detailTurn += 1
+  opening = null
   detailTimer?.cancel()
   detailTimer = null
   forgetRise()

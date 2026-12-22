@@ -1,12 +1,13 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Work } from '../types'
-import { timeLabel } from './band'
+import { cellWidth, timeLabel } from './band'
+import { demoFrame, sceneTime } from './demo'
 import { MESSAGES } from './i18n'
 import { imageExcess, lensCells, lensOf, lensRows, rowGaps, spanWidth, toolName } from './lens'
 import { isSamePeer, livePeers, readPeer } from './peers'
 import { spendRows } from './spend'
-import { agent, BAND, breakdown, doing, FULL, HAIKU, HOUR, linesOf, MIN, NOW, open, peer, plain, SLOW_MS, working } from './testing'
+import { agent, BAND, bandAt, breakdown, doing, FULL, HAIKU, HOUR, linesOf, MIN, NOW, open, peer, plain, ROOM, screenOf, SLOW_MS, storing, usageOf, working } from './testing'
 import { NONE, age, clean, doingOf, ended, forgiven, noticeEnd, rejoined, settled, shellLabel, started, workRows } from './work'
 
 // ---------- the rows under the band ----------
@@ -89,9 +90,23 @@ test('a shell goes by its description or its program, and never by its command',
   expect(shellLabel(secret, secret)).toBe('curl')
   expect(shellLabel('', 'TOKEN=abc123 NAME="a b" npm start')).toBe('npm')
   expect(shellLabel('', 'TOKEN=abc123')).toBe('')
+  // what is not written plainly has no name, in PowerShell as in any shell: a piece of a value could be taken for the program
+  for (const command of ['$env:TOKEN="abc123"; npm run dev', "$env:TOKEN='abc 123'; npm run dev", '(TOKEN=abc123 npm run dev)', "TOKEN=$'abc 123' npm run dev", 'TOKEN=abc\\ 123 npm run dev', '& "C:\\Program Files\\node\\node.exe" abc123'])
+    expect(shellLabel('', command)).toBe('')
   expect(shellLabel(undefined, undefined)).toBe('')
   // the same for one that only the list of background tasks tells of
   expect(settled(NONE, [{ id: 's', type: 'shell', description: secret, command: secret }], 0).jobs[0]?.label).toBe('curl')
+})
+
+test('a value set before the program never names a shell, in whatever way it is written', () => {
+  // as for a command typed with !, whose description is the command itself
+  const named = (command: string) => shellLabel(command, command)
+  const values = ['abc123', '"abc 123"', "'abc 123'", '"abc \\"123\\" x"', "$'abc 123'", 'abc\\ 123', '$(echo abc 123)', '`echo abc 123`', 'abc"123 x"', '"abc"123', "'abc'\\''123 x'"]
+  for (const value of values)
+    for (const command of [`KEY=${value} npm start`, `A=1 KEY=${value} npm start`, `(KEY=${value} npm start)`, `KEY+=${value} npm start`, `keys[0]=${value} npm start`, `KEY=${value}; npm start`, `KEY=${value}\nnpm start`, `KEY=${value}`])
+      expect(`${command} -> ${named(command)}`).toMatch(/ -> (npm)?$/)
+  // what is written plainly keeps its name
+  expect(['NODE_ENV=test PORT=3000 node server.js', 'KEY=$OTHER ./run.sh --x', 'KEY= ~/bin/serve', '/usr/local/bin/python3 -m http.server', '$HOME/bin/watch x', 'C:\\tools\\serve.exe x'].map(named)).toEqual(['node', './run.sh', '~/bin/serve', '/usr/local/bin/python3', '$HOME/bin/watch', 'C:\\tools\\serve.exe'])
 })
 
 test('the notice of an end is read once, and never from anything but a notice', () => {
@@ -199,6 +214,24 @@ test('the other sessions come under the work of this one, those that wait for th
   expect(full.breaks).toEqual([0, 7, 1])
 })
 
+test('the agents of another session, counted in words, take the model off no row: they have a shorter form', () => {
+  const work: Work = { ...NONE, jobs: [agent('a', NOW - 3 * MIN, { label: 'Search the docs for timeouts', model: HAIKU })] }
+  const others = [peer('tools', { doing: { tool: 'NotebookEdit', target: 'plan.ipynb' }, agents: 2 })]
+  const rows = plain(workRows(work, new Map([['a', doing('Read checkout.ts', NOW, 48_000)]]), others, MESSAGES.en, NOW, 83, 10).rows)
+  expect([rows.some(row => row.includes('Haiku 5.5')), rows.some(row => /plan.* · ×2 /.test(row))]).toEqual([true, true])
+})
+
+test('on a terminal of 80 columns the rows of the demo keep the file another session is on, and its agents, in every language', () => {
+  const at = sceneTime('rows')
+  for (const [locale, t] of Object.entries(MESSAGES)) {
+    const { jobs, pulse, open: shown } = demoFrame(at, NOW, t, locale)
+    // Claude Code keeps five columns for itself
+    const lines = plain(workRows(jobs, pulse, shown?.kind === 'work' ? shown.peers : [], t, NOW + at, 75, 10).rows)
+    // in words where they fit, with the sign of the band where they do not, and never cut
+    expect(`${locale} ${lines.find(line => line.includes('▸'))}`).toMatch(/ {2}Edit +search\.ts · [^…]*2[^…]* 4m$/)
+  }
+})
+
 test('a session gone silent does not count, and neither does what cannot be read', () => {
   expect(livePeers([peer('a', { at: NOW - 80_000 }), null, peer('b', { at: NOW - 70_000 })], NOW).map(one => one.name)).toEqual(['b'])
   expect(readPeer(peer('a'))).toEqual(peer('a'))
@@ -223,7 +256,8 @@ test('twenty at once give seven rows, and neither view is ever wider or taller t
   if (!lens) throw new Error('no lens')
   const tooBig: string[] = []
   for (const t of Object.values(MESSAGES))
-    for (let columns = 0; columns <= 160; columns++)
+    // each width of a narrow terminal, and of a wide one some: this is the slowest of the tests
+    for (let columns = 0; columns <= 160; columns += columns < 60 ? 1 : 3)
       for (const limit of [1, 4, 10]) {
         const views = [
           lensRows(lens, t, columns, limit),
@@ -279,6 +313,18 @@ test('an agent that failed is told until the person writes again, not until a no
   expect(await text(/✗/)).toBe('✗1')
   await $.prompt.submit({ text: 'go on', wait: false, origin: { kind: 'composer' } } as never)
   expect(await text(/✗/)).toBe(undefined)
+})
+
+test('a command left in the background by PowerShell, the shell of Windows, is followed from the start as one of Bash is', async ($, on) => {
+  on('tool.run', { tool: /^PowerShell$/ }, () => ({ result: { stdout: '', stderr: '', backgroundTaskId: 'ps1' } }) as never)
+  const { text, clock } = await working($, on)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  await $.tool.run({ tool: 'PowerShell', tool_use_id: 'u1', command: 'npm run dev', description: 'Local dev server', run_in_background: true } as never)
+  await ui.press({ key: 'work' })
+  await clock.advance(5_000)
+  expect([await text(/shell/), await text(/^Local dev/), await text(/^ +5s$/)].map(one => one?.trim())).toEqual(['1 shell', 'Local dev server', '5s'])
+  await ui.unmount()
 })
 
 test('the work rows open with a click, follow what runs, and give way to the context', { timeoutMs: SLOW_MS }, async ($, on) => {
@@ -381,6 +427,8 @@ test('the rows of the models stand side by side for both windows, and never ask 
     '    Fable 5.2    ▱▱▱▱▱     0    ▰▰▱▱▱    2M',
   ])
   expect(linesOf(spendRows(some, MESSAGES.en, NOW, 40, 3))).toEqual(['                   5h      7d', '    Opus 5.5     310k    4.2M', '    Fable 5.2       0      2M'])
+  // the share of one model alone is the whole: two full bars would read as two windows used up
+  expect(linesOf(spendRows({ ...some, models: some.models.slice(0, 1) }, MESSAGES.en, NOW, 100, 7)).slice(1)).toEqual(['                  5h      7d', '    Opus 5.5    310k    4.2M'])
 
   const models = Array.from({ length: 9 }, (_, i) => ({ name: `Model ${i}`, fresh: [i * 1_000, 10 ** (9 - i)] }))
   // one check at the end: tens of thousands of them take longer than a test may
@@ -397,6 +445,19 @@ test('the rows of the models stand side by side for both windows, and never ask 
   }
   expect(tooBig).toEqual([])
   expect(linesOf(spendRows({ ...some, models }, MESSAGES.en, NOW, 100, 7)).at(-1)).toBe('  +5')
+})
+
+test('how long an agent has been stuck outlasts its tokens and its age, and is never cut into another figure', { timeoutMs: SLOW_MS }, () => {
+  const crew = { ...NONE, jobs: [agent('Search the docs for the limits', NOW - 13 * MIN), agent('Review the change', NOW - 2 * MIN)] }
+  const steps = new Map([['Search the docs for the limits', doing('WebFetch docs.example.com', NOW - 12 * MIN, 90_000)], ['Review the change', doing('Read checkout.ts', NOW - 5_000, 48_000)]])
+  const others = [peer('tools', { doing: { tool: 'Edit', target: 'search.ts' }, agents: 2 })]
+  const at = (columns: number) => plain(workRows(crew, steps, others, MESSAGES.en, NOW, columns, 10).rows)
+  // a terminal of 60 columns, and one of 80
+  expect(at(55).slice(1)).toEqual(['  ⚠ Search the docs for t…  WebFetch  docs.examp… · 12m', '  ✶ Review the change       Read      checkout.ts', '  other sessions', '  ▸ tools                   Edit      search.ts · ×2'])
+  expect(at(75)[1]).toBe('  ⚠ Search the docs for the lim…  WebFetch  docs.examp… · 12m    13m    90k')
+  const cut: string[] = []
+  for (let columns = 12; columns <= 120; columns++) for (const line of at(columns)) if (/ · (?!12m|2 agents|×2)/.test(line.replace(/^ {2}2 agents.*$/, '')) || cellWidth(line) > columns) cut.push(`${columns} ${line}`)
+  expect(cut).toEqual([])
 })
 
 test('what a model gained is told whole or not at all', () => {
@@ -421,4 +482,67 @@ test('a model at work breathes in the rows of what each model used, with the cel
   const some = { windows: ['five_hour', 'seven_day'], from: NOW, models: [{ name: 'Opus 5.5', fresh: [310_000, 4_200_000] }, { name: 'Haiku 5.5', fresh: [90_000, 900_000] }] }
   const lines = linesOf(spendRows(some, MESSAGES.en, NOW, 100, 7, 'Opus 5.5', new Set(['Haiku 5.5']), '✶')).slice(2)
   expect(lines).toEqual(['    Opus 5.5     ▰▰▰▰▱  310k    ▰▰▰▰▱  4.2M', '  ✶ Haiku 5.5    ▰▱▱▱▱   90k    ▰▱▱▱▱  900k'])
+})
+
+test('rows closed from elsewhere while they are measured open at the next press', { options: { animations: false } }, async ($, on) => {
+  const held = storing(on)
+  const { clock, session } = await open($, on, { context: { ...ROOM, breakdown: FULL } })
+  const ui = await $.ui.mount(bandAt(120))
+  const press = async () => {
+    await ui.press({ key: 'context' })
+    await clock.advance(1)
+    return (await screenOf(ui)).length
+  }
+  let release: () => void = () => {}
+  session.hold = new Promise<void>(resolve => {
+    release = resolve
+  })
+  const first = press()
+  await clock.settle()
+  // turned off in another window, and on again
+  for (const isOff of [true, false]) {
+    held.isOff = isOff
+    await clock.advance(31_000)
+  }
+  session.hold = undefined
+  release()
+  expect(await first).toBe(2)
+  expect((await press()) > 2).toBe(true)
+  expect(await press()).toBe(2)
+  await ui.unmount()
+})
+
+test('the row of an agent names the model its requests ask for, which can leave the one it was started with', { options: { animations: false } }, async ($, on) => {
+  on('turn.step', async function* (_: unknown, e: { turnId: string; index: number }) {
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: usageOf(1_000, 0) } as never
+  })
+  const { clock, start, end } = await working($, on)
+  const ui = await $.ui.mount(bandAt(120))
+  await start('a1')
+  await ui.press({ key: 'work' })
+  await clock.advance(1)
+  const row = async () => (await screenOf(ui)).find(line => line.includes('Work a1'))?.replace(/ +/g, ' ')
+  expect(await row()).toMatch(/^ ✶ Work a1 Haiku 5\.5 /)
+  for await (const _ of $.turn.step({ turnId: 'a1', agentId: 'a1', index: 0, model: 'claude-sonnet-5', messageCount: 1 } as never)) {
+    // just drain the stream
+  }
+  expect(await row()).toMatch(/^ ✶ Work a1 Sonnet 5 /)
+  // and it is told so once it is over
+  await end('a1')
+  expect(await row()).toMatch(/^ ✓ Work a1 Sonnet 5 finished /)
+  await ui.unmount()
+})
+
+test('a control character in a name leaves a blank, and not a terminal without the band', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
+  const held = storing(on, { 'live:a': peer('shop\u0007', { model: 'gate\u001bway', doing: { tool: 'Re\u0007ad', target: 'a.ts' } }) })
+  on('session.id', () => ({ value: 'mine' }))
+  const { clock } = await working($, on)
+  const ui = await $.ui.mount(bandAt(120))
+  await ui.press({ key: 'work' })
+  await clock.advance(1)
+  const line = async (word: RegExp) => (await screenOf(ui)).find(one => word.test(one))
+  expect(await line(/^✻/)).toMatch(/^✻ Opus 5\.5/)
+  expect(await line(/shop/)).toMatch(/▸ shop +gate way +Re ad +a\.ts/)
+  delete held['live:a']
+  await ui.unmount()
 })

@@ -14,7 +14,9 @@ const MORPH_STEPS = 10
 const PARTICLES = ['·', '✦', '⋆', '✧', ' ']
 // ---------- names and labels ----------
 
-// "claude-opus-5-5" becomes "Opus 5.5"; an alias ("opus") becomes "Opus"; anything else stays as is.
+// "claude-opus-5-5" becomes "Opus 5.5", with what a cloud or a gateway writes around it as well ("us.anthropic.claude-opus-5-5-v1:0"), and
+// "claude-3-5-sonnet", as models were named once, "Sonnet 3.5"; an alias ("opus") becomes "Opus"; of any other id its last part stands, as far
+// as the band has room for it.
 export const modelName = (id: string | null, t: Messages): string => (id ? modelTitle(id) : t.defaultModel)
 
 // One color for each family of models, the same in every version and wherever a model is named: on the band, in what is at work,
@@ -33,33 +35,18 @@ export function modelColor(model: string | null | undefined): ModelColor {
   return FAMILIES.find(([family]) => family.test(model))?.[1] ?? 'inactive'
 }
 
+const TITLE_MAX = 24
 function modelTitle(id: string): string {
   const clean = id.replace(/\[.*\]$/, '')
-  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2})(?!\d))?/.exec(clean)
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
-  if (m) return `${cap(m[1] ?? '')} ${m[2]}${m[3] ? `.${m[3]}` : ''}`
+  const now = /(?:^|[./:_-])claude-([a-z]+)-(\d+)(?:[-.](\d{1,2})(?!\d))?/.exec(clean)
+  const once = /(?:^|[./:_-])claude-(\d+)(?:[-.](\d{1,2})(?!\d))?-([a-z]+)/.exec(clean)
+  const [family, major, minor] = now ? now.slice(1) : once ? [once[3], once[1], once[2]] : []
+  if (family) return `${cap(family)} ${major}${minor ? `.${minor}` : ''}`
   if (/^[a-z]+$/.test(clean)) return cap(clean)
-  return clean
-}
-
-// The settings write the default out in words, "Default (recommended)", which names no model.
-export const chosenModel = (value: string | null): string | null => (value !== null && /^default\b/i.test(value) ? null : value)
-
-// "Opus" (an alias) and "Opus 5.5" (what it resolves to) are the same model: no animation between them.
-export function isSameModel(a: string, b: string): boolean {
-  return a.startsWith(b) || b.startsWith(a)
-}
-
-// The settings may hold an alias ("opus") of the model a request already named in full: the fuller of the two stays.
-export function fullerModel(configured: string | null, known: string | null): string | null {
-  if (!configured || !known) return configured ?? known
-  const [a, b] = [modelTitle(configured), modelTitle(known)]
-  return b.startsWith(a) ? known : configured
-}
-
-// "opusplan" is a rule (Opus in plan mode, Sonnet otherwise), not a model: the next request says which one it is.
-export function isPlanRule(id: string | null): boolean {
-  return id === 'opusplan'
+  const last = [...(clean.split('/').findLast(Boolean) ?? clean)]
+  // cut in the middle: the version stands at the end, and two models of one kind are two
+  return last.length > TITLE_MAX ? `${last.slice(0, TITLE_MAX / 2).join('')}…${last.slice(1 - TITLE_MAX / 2).join('')}` : last.join('')
 }
 
 // five_hour is "5h"; seven_day is "7d"; seven_day_<model> is "<Model>"; a gateway's spend_limit has a name in each language.
@@ -83,7 +70,7 @@ export function effortLabel(effort: string | null, t: Messages): string {
   return t.effort[effort as keyof Messages['effort']] ?? effort
 }
 
-// A moment as the band writes it: the time (HH:MM) if today, otherwise weekday and time.
+// A moment as the band writes it: the time (HH:MM) if today or within twelve hours of now, where it comes once, otherwise weekday and time.
 export function timeLabel(at: number, now: number, t: Messages): string {
   if (Number.isNaN(at)) return ''
   const d = new Date(at)
@@ -91,7 +78,7 @@ export function timeLabel(at: number, now: number, t: Messages): string {
   const mm = String(d.getMinutes()).padStart(2, '0')
   const today = new Date(now)
   const sameDay = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate()
-  return sameDay ? `${hh}:${mm}` : `${t.days[d.getDay()]} ${hh}:${mm}`
+  return sameDay || Math.abs(at - now) < 12 * HOUR_MS ? `${hh}:${mm}` : `${t.days[d.getDay()]} ${hh}:${mm}`
 }
 
 // When the session wakes. A weekday alone would be taken for one of this week.
@@ -125,10 +112,11 @@ export function liveTokens(n: number, t: Messages): string {
   return String(Math.round(n))
 }
 
-// Terminal cells a text takes: CJK characters take two.
+// Terminal cells a text takes: CJK characters take two, and a sign written over another letter, as in Thai or Hindi, takes none.
 const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff00-\uff60]/
+const OVER = /[\p{Mn}\p{Me}]/u
 export function cellWidth(text: string): number {
-  return [...text].reduce((n, c) => n + (WIDE.test(c) ? 2 : 1), 0)
+  return [...text].reduce((n, c) => n + (OVER.test(c) ? 0 : WIDE.test(c) ? 2 : 1), 0)
 }
 
 // ---------- quota windows ----------
@@ -186,7 +174,8 @@ export function toWindows(limits: SharedQuota['windows'], previous: UsageWindow[
       const base = isExpired(read, now) ? emptied(read) : read
       const found = previous.find(w => w.kind === kind)
       const old = found && isSameWindow(found, base) ? found : undefined
-      if (canBurst(kind) && !base.isAssumed) base.recent = withReading(old?.recent, { at, percent: base.percentUsed })
+      // what was read before it fell, by a limit reset or another plan, is of a quota that is gone
+      if (canBurst(kind) && !base.isAssumed) base.recent = withReading(isCarriedOn(old, base) ? old?.recent : undefined, { at, percent: base.percentUsed })
       if (!old) return base
       const delta = Math.round((base.percentUsed - old.percentUsed) * 10) / 10
       return delta > 0 ? { ...base, rise: delta, roseAt: now } : { ...base, rise: old.rise, roseAt: old.roseAt }
@@ -224,7 +213,7 @@ export const laterOf = (held: readonly UsageWindow[], known: readonly UsageWindo
   })
 
 // Whether some window still open was read later than it is known here.
-export const hasLater = (read: SharedQuota['windows'], known: readonly UsageWindow[], now: number): boolean =>
+export const hasLater = (read: readonly UsageWindow[], known: readonly UsageWindow[], now: number): boolean =>
   read.some(w => !isExpired(w, now) && known.some(one => one.kind === w.kind && isLater(w, one)))
 
 // ---------- quota shared between sessions ----------
@@ -246,19 +235,25 @@ export function isSameAccount(a: SharedQuota['windows'], b: SharedQuota['windows
 }
 
 export function toShared(windows: readonly UsageWindow[], at: number): SharedQuota {
-  return { at, windows: windows.map(({ kind, percentUsed, resetsAt, isAssumed, resetWas }) => ({ kind, percentUsed, resetsAt, ...(isAssumed ? { isAssumed, resetWas } : {}) })) }
+  return { at, isDated: true, windows: windows.map(({ kind, percentUsed, resetsAt, isAssumed, resetWas }) => ({ kind, percentUsed, resetsAt, ...(isAssumed ? { isAssumed, resetWas } : {}) })) }
 }
+
+// Whether the date of a value can be gone by. A session still on 0.14 writes the figures of an older response with the date of now, and nothing
+// in them says so: one with no word of its date is not taken for later where it would take a figure back.
+export const isTrusted = (shared: SharedQuota, known: readonly UsageWindow[], now: number): boolean => shared.isDated === true || !hasLater(known, shared.windows, now)
 
 export function isSameQuota(a: SharedQuota | null, b: SharedQuota): boolean {
   return a !== null && JSON.stringify(a.windows) === JSON.stringify(b.windows)
 }
 
-// What the store holds was written by some version of this mod, not necessarily this one. A date still to come is that of a clock set back
-// since: until it came, no other reading would pass for a later one.
+// Dated by a clock that was set back since: until its hour came again, it would pass for the news of the moment.
+export const isAhead = (at: number, now: number): boolean => at > now + 60_000
+
+// What the store holds was written by some version of this mod, not necessarily this one.
 export function readShared(value: unknown, now: number): SharedQuota | null {
   const one = value as Partial<SharedQuota> | null | undefined
   if (typeof one !== 'object' || one === null || typeof one.at !== 'number' || !Array.isArray(one.windows)) return null
-  if (one.at > now + 60_000) return null
+  if (isAhead(one.at, now)) return null
   return one.windows.every(w => typeof w?.kind === 'string' && typeof w.percentUsed === 'number') ? (one as SharedQuota) : null
 }
 
@@ -316,9 +311,12 @@ export function liveContext(data: Reading, live: number | null, isExact = false)
   return withLimit(ahead, data.contextLimit)
 }
 
+// Which row of the breakdown is the conversation. Claude Code 2.1.333 gives a mod no id, only the name.
+export const isConversation = (one: { id?: string; name?: string }): boolean => (one.id === undefined ? one.name === 'Messages' : one.id === 'messages')
+
 // What the window holds besides the conversation: system prompt, tools, memory files. A compaction leaves it as it is.
-export function fixedTokens(breakdown: { totalTokens: number; categories: readonly { id?: string; tokens: number }[] } | undefined): number | null {
-  const messages = breakdown?.categories.find(one => one.id === 'messages')
+export function fixedTokens(breakdown: { totalTokens: number; categories: readonly { id?: string; name?: string; tokens: number }[] } | undefined): number | null {
+  const messages = breakdown?.categories.find(isConversation)
   return breakdown && messages ? Math.max(0, breakdown.totalTokens - messages.tokens) : null
 }
 
@@ -452,6 +450,8 @@ export function squeezedBar(percent: number, activity: Activity, now: number): {
 // The icon breathes while the model responds or compacts, blooms once when it is done, and rests.
 const BREATH = ['·', '✢', '✶', '✻', '✽', '✽', '✻', '✶', '✢', '·']
 export const REST_ICON = '✻'
+// of a response that failed: the red alone would not tell it in every theme
+export const FAILED_ICON = '✗'
 // The same breath, for one agent at work.
 export const breath = (now: number): string => BREATH[Math.floor(now / TICK_MS) % BREATH.length] ?? REST_ICON
 export function icon(activity: Activity, now: number): string {

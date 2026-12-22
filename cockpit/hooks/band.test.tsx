@@ -1,8 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
-import { cellWidth, freedLast, timeLabel } from './band'
+import { cellWidth, freedLast, modelName, timeLabel } from './band'
 import { LOCALES, MESSAGES } from './i18n'
-import { bandAt, five, HOUR, NOW, open, reading, ROOM, screenOf, week } from './testing'
+import { answering, bandAt, five, HOUR, limits, NOW, open, reading, ROOM, screenOf, week } from './testing'
 
 // ---------- what a narrow band keeps ----------
 
@@ -87,6 +87,65 @@ test('the narrowest band gives up what each window rose by, and no warning', { o
   }
   expect(await lineAt(62)).toMatch(/5h 48% ↑18 ⚠ \d\d:\d\d {2}7d 41% ↑1 {2}Ctx 25%$/)
   expect(await lineAt(50)).toMatch(/5h 48% ⚠ \d\d:\d\d {2}7d 41% {2}Ctx 25%$/)
+})
+
+test('little room before a compaction is told on the narrowest band, in the color of a warning', { options: { animations: false } }, async ($, on) => {
+  let total = 0
+  on('turn.step', answering(() => total))
+  const { step, complete } = await open($, on, { context: { tokens: 250_000, window: 400_000, percent: 63, breakdown: limits(400_000, 340_000) } })
+  // the second turn adds more than the ten thousand it leaves
+  for (total of [280_000, 330_000]) {
+    await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+    await step()
+    await complete('answer')
+  }
+  for (const columns of [120, 30]) {
+    const ui = await $.ui.mount(bandAt(columns))
+    expect((await ui.findAll({ type: 'Text', text: /↓/ })).map(one => [one.text, one.props.color])).toEqual([['⚠ ↓10k', 'warning']])
+    await ui.unmount()
+  }
+})
+
+// ---------- the model by the id a cloud or a gateway gives it ----------
+
+const PROFILE = 'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abcdef123456'
+
+test('a model goes by its name, whatever a cloud writes around it, and no id takes more than its share of the band', () => {
+  const named = (id: string) => modelName(id, MESSAGES.en)
+  for (const id of ['claude-opus-4-8', 'us.anthropic.claude-opus-4-8', 'us.anthropic.claude-opus-4-8-20260929-v1:0', 'claude-opus-4-8@20260929', 'anthropic/claude-opus-4-8[1m]', 'anthropic/claude-opus-4.8', 'databricks-claude-opus-4-8', `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-opus-4-8`]) expect(`${id} ${named(id)}`).toBe(`${id} Opus 4.8`)
+  expect(named('claude-opus-4-20250514')).toBe('Opus 4')
+  expect(['opus', 'gpt-x', 'team-prod', PROFILE].map(named)).toEqual(['Opus', 'gpt-x', 'team-prod', 'abcdef123456'])
+  // as models were named once
+  expect(['claude-3-5-sonnet-20241022', 'us.anthropic.claude-3-5-haiku-20241022-v1:0', 'claude-3-opus-20240229'].map(named)).toEqual(['Sonnet 3.5', 'Haiku 3.5', 'Opus 3'])
+  // two that differ at the end alone are two names, and two rows in the tokens by model
+  expect(['a-name-of-its-own-longer-than-any-v1', 'a-name-of-its-own-longer-than-any-v2'].map(named)).toEqual(['a-name-of-it…than-any-v1', 'a-name-of-it…than-any-v2'])
+})
+
+test('the address of an inference profile leaves the band in one line', { options: { animations: false } }, async ($, on) => {
+  on('turn.step', answering(() => 100_000))
+  const { step } = await open($, on, { context: ROOM })
+  await step(PROFILE, 'high')
+  const ui = await $.ui.mount(bandAt(80))
+  expect((await screenOf(ui)).at(-1)).toBe('✻ abcdef123456  ◕ High  Ctx ▰▱▱▱▱ 25%')
+})
+
+test('what a window rose by takes the color of a warning only beside one', { options: { animations: false } }, async ($, on) => {
+  await open($, on, { context: ROOM })
+  await reading($, [five(20, 4), week(40)])
+  await reading($, [five(60, 4), week(41)])
+  const ui = await $.ui.mount(bandAt(200))
+  const rises = (await ui.findAll({ type: 'Text', text: /^↑/ })).map(one => [one.text, one.props.color, one.props.dimColor === true])
+  expect(rises).toEqual([['↑40', 'warning', false], ['↑1', undefined, true]])
+  await ui.unmount()
+})
+
+test('where not even the least fits, no item is broken: whole ones go to a second row', { options: { animations: false } }, async ($, on) => {
+  await open($, on, { context: ROOM, rateLimits: [five(100, 1.5), week(100)] })
+  // the test kit draws no terminal: what Claude Code does with it was looked at in one
+  const ui = await $.ui.mount(bandAt(40))
+  const [band] = ((await ui.drawn()) as { children: { props: object }[] }).children
+  expect(band?.props).toMatchObject({ flexWrap: 'wrap', columnGap: 'md' })
+  await ui.unmount()
 })
 
 test('a terminal with room for one row gets one', async ($, on) => {

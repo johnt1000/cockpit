@@ -1,7 +1,7 @@
 import type { SessionContextBreakdown } from 'claude-code'
 
 import type { Lens, LensPart, Named } from '../types'
-import { cellWidth, fixedTokens, shortTokens } from './band'
+import { cellWidth, fixedTokens, isConversation, shortTokens } from './band'
 import type { ModelColor } from './band'
 import type { Messages } from './i18n'
 
@@ -93,7 +93,7 @@ export function lensOf(b: SessionContextBreakdown | undefined, excess: ReadonlyM
   // the types of older versions leave the id out
   const categories: readonly { id?: string; kind: string; name: string; tokens: number }[] = b.categories
   const heaviest: Named[] = categories
-    .filter(one => one.kind === 'used' && one.id !== 'messages' && one.tokens > 0)
+    .filter(one => one.kind === 'used' && !isConversation(one) && one.tokens > 0)
     .sort((x, y) => y.tokens - x.tokens)
     .slice(0, TOPS.fixed)
     .map(({ name, tokens }) => ({ name, tokens }))

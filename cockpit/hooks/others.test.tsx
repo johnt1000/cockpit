@@ -4,7 +4,7 @@ import type { Peer } from '../types'
 import { timeLabel } from './band'
 import { MESSAGES } from './i18n'
 import { livePeers, readPeer, waitersOf } from './peers'
-import { SLOW_MS, bandAt, five, HOUR, MIN, NOW, peer, plain, reading, ROOM, screenOf, storing, week, working } from './testing'
+import { SLOW_MS, attach, bandAt, five, HOUR, inApp, MIN, NOW, open, peer, plain, reading, ROOM, screenOf, storing, wallOf, week, working } from './testing'
 import { NONE, workRows } from './work'
 
 // ---------- the sessions that wait, by name ----------
@@ -140,4 +140,182 @@ test('a session that failed stands after those that wait and before those at wor
   expect(readPeer(peer('a', { status: 'waiting' }))).toEqual(peer('a', { status: 'waiting' }))
   expect(readPeer(failed('a', 1))).toEqual(failed('a', 1))
   expect(readPeer({ ...failed('a', 1), failedAt: 'now' })).toBe(null)
+})
+
+// ---------- the mod loaded again in an open session ----------
+
+// Claude Code tells what the session is doing before the start of the new copy, which counts as present only from then on.
+const reloaded = (on: any, state: { status: string }) => {
+  on('session.id', () => ({ value: 'mine' }))
+  on('session.root', () => ({ value: '/home/me/cockpit' }))
+  on('session.state', (_: unknown, e: { status: string }) => ({ status: e.status }))
+  let isTold = false
+  on('session.info', async ($: any) => {
+    if (!isTold) {
+      isTold = true
+      await $.session.state(state)
+    }
+    return { value: { transcriptPath: '', state } }
+  })
+}
+
+for (const what of ['goes on', 'ends at once'] as const)
+  test(`the line of before a reload is taken up by the new copy: the work ${what}`, async ($, on) => {
+    const since = NOW - 10 * MIN
+    const held = storing(on, { 'live:mine': peer('cockpit', { at: NOW - 20_000, since, isInTurn: false, agents: 1 }) })
+    const state = { status: 'busy' }
+    reloaded(on, state)
+    const { clock } = await open($, on, { context: ROOM })
+    if (what === 'ends at once') await $.session.state({ status: 'idle' } as never)
+    await clock.advance(2_100)
+    // renewed, with the time it has been at work, or gone: nobody is told of work that is over
+    expect(held['live:mine']).toEqual(what === 'goes on' ? expect.objectContaining({ at: NOW + 2_000, status: 'busy', since }) : undefined)
+  })
+
+test('a session that failed goes on saying so after a reload, and one brought back after a crash does not', { timeoutMs: SLOW_MS }, async ($, on) => {
+  const held = storing(on, { 'live:mine': failed('cockpit', 12, { at: NOW - 20_000 }) })
+  reloaded(on, { status: 'idle' })
+  const { clock } = await open($, on, { context: ROOM })
+  await clock.advance(3 * MIN)
+  expect(held['live:mine']).toMatchObject({ status: 'waiting', failedAt: NOW - 12 * MIN })
+  expect((await clock.now()) - ((held['live:mine'] as Peer).at ?? 0) < 40_000).toBe(true)
+})
+
+test('a line gone silent says nothing of the session brought back under its id', async ($, on) => {
+  const held = storing(on, { 'live:mine': failed('cockpit', 200, { at: NOW - HOUR }) })
+  reloaded(on, { status: 'idle' })
+  const { clock } = await open($, on, { context: ROOM })
+  await clock.advance(MIN)
+  expect(held['live:mine']).toBe(undefined)
+})
+
+// ---------- a session the quota stopped ----------
+
+test('a session the quota stopped says until when, and calls only when it is still stopped after that', { timeoutMs: SLOW_MS }, async ($, on) => {
+  const held = storing(on)
+  session(on)
+  const { clock, complete } = await working($, on, { context: ROOM })
+  await $.session.state({ status: 'busy' } as never)
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  await reading($, [five(100, 2), week(61)])
+  await complete('error')
+  await $.session.state({ status: 'idle' } as never)
+  await clock.advance(2_500)
+  const line = held['live:mine'] as Peer
+  const back = timeLabel(NOW + 2 * HOUR, NOW, MESSAGES.en)
+  const seen = (ms: number, isSpent: boolean) => {
+    const now = NOW + ms
+    const peers = livePeers([{ ...line, at: now }], now)
+    return [waitersOf(peers, now, isSpent).length, plain(workRows(NONE, new Map(), peers, MESSAGES.en, now, 60, 10).rows).at(-1)?.replace(/^ *(.) [^ ]+ */, '$1 ').replace(/ +/g, ' ')]
+  }
+  expect(seen(5_000, false)).toEqual([0, `✗ Opus 5.5 ↺ ${back} 5s`])
+  expect(seen(HOUR, true)).toEqual([0, `✗ Opus 5.5 ↺ ${back} 1h00`])
+  // Claude Code goes on by itself a minute or two after that
+  expect(seen(2 * HOUR + MIN, false)).toEqual([0, `✗ Opus 5.5 ↺ ${back} 2h01`])
+  expect(seen(2 * HOUR + 6 * MIN, false)).toEqual([1, '◆ Opus 5.5 waiting for you 2h06'])
+  expect(seen(2 * HOUR + 40 * MIN, false)).toEqual([0, '◆ Opus 5.5 waiting for you 2h40'])
+})
+
+test('a session the quota stops in its first turn is told of it a moment after it failed', { timeoutMs: SLOW_MS }, async ($, on) => {
+  const held = storing(on)
+  session(on)
+  const { clock, complete } = await working($, on, { context: ROOM })
+  await $.session.state({ status: 'busy' } as never)
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  await complete('error')
+  await $.session.state({ status: 'idle' } as never)
+  await reading($, [five(100, 2), week(61)])
+  await clock.advance(2_500)
+  expect((held['live:mine'] as Peer).freeAt).toBe(NOW + 2 * HOUR)
+  // and it stands as the line is renewed
+  await clock.advance(MIN)
+  expect((held['live:mine'] as Peer).freeAt).toBe(NOW + 2 * HOUR)
+})
+
+test('one that fails for another reason with the quota used up, as on usage credits, says that it failed', { timeoutMs: SLOW_MS }, async ($, on) => {
+  const held = storing(on)
+  session(on)
+  on('classic.StopFailure', () => ({}) as never)
+  const { clock, complete } = await working($, on, { context: ROOM })
+  const isHeldAfter = async (error: string) => {
+    await $.session.state({ status: 'busy' } as never)
+    await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+    await reading($, [five(100, 2), week(61)])
+    await $.classic.StopFailure({ error } as never)
+    await complete('error')
+    await $.session.state({ status: 'idle' } as never)
+    await clock.advance(2_500)
+    return (held['live:mine'] as Peer).freeAt !== undefined
+  }
+  expect([await isHeldAfter('rate_limit'), await isHeldAfter('server_error')]).toEqual([true, false])
+})
+
+// ---------- a clock that is set back ----------
+
+test('a line dated ahead of the clock is of no session, and one at work writes its own again', { timeoutMs: SLOW_MS }, async ($, on) => {
+  const { wall, on: beneath } = wallOf(on)
+  const held = storing(on, { 'live:ghost': peer('ghost', { at: NOW + 2 * HOUR, status: 'waiting' }) })
+  session(on)
+  const { text, clock } = await working($, beneath, { context: ROOM })
+  expect(held['live:ghost']).toBe(undefined)
+  held['live:ghost'] = peer('ghost', { at: NOW + 2 * HOUR, status: 'waiting' })
+  await clock.advance(5_100)
+  expect(await text(/◆/)).toBe(undefined)
+
+  await $.session.state({ status: 'busy' } as never)
+  await clock.advance(2_100)
+  expect((held['live:mine'] as Peer).status).toBe('busy')
+  wall.ahead = -HOUR
+  await clock.advance(31_000)
+  // by the new time, and not only once the clock is back where it was
+  expect((held['live:mine'] as Peer).at < NOW).toBe(true)
+})
+
+// ---------- a session drawn by an app ----------
+
+const APP_STATE = { status: 'waiting', waitingFor: 'permission prompt' } as never
+
+test('a session drawn by an app follows the others and is told to them from when the app is there, and one with nobody there is not', { timeoutMs: SLOW_MS }, async ($, on) => {
+  let looks = 0
+  const held = { 'live:a': peer('storefront', { status: 'waiting' }) } as Record<string, unknown>
+  storing(on, new Proxy(held, { ownKeys: it => ((looks += 1), Reflect.ownKeys(it)) }))
+  session(on)
+  on('session.state', (_, e) => ({ status: e.status }))
+  const now: string[] = []
+  inApp(on, now)
+  const { text, clock } = await open($, on, { context: ROOM }, false)
+  await $.session.state(APP_STATE)
+  await reading($, [five(37), week(40)])
+  looks = 0
+  await clock.advance(MIN)
+  expect([looks, await text(/◆/), held['live:mine']]).toEqual([0, undefined, undefined])
+
+  await attach($, now)
+  await clock.advance(2_100)
+  // what it was at before anyone came is told as well
+  expect((held['live:mine'] as Peer | undefined)?.status).toBe('waiting')
+  held['live:a'] = peer('storefront', { status: 'waiting', at: NOW + 80_000 })
+  held.quota = { at: NOW + 70_000, windows: [five(55), week(40)] }
+  await clock.advance(30_000)
+  expect([await text(/◆/), await text(/^5\d%$/)]).toEqual(['◆ storefront', '55%'])
+  // a second page changes nothing
+  looks = 0
+  await clock.advance(MIN)
+  const alone = looks
+  await attach($, now, 'phone')
+  looks = 0
+  await clock.advance(MIN)
+  expect(looks).toBe(alone)
+  held.isOff = true
+  await clock.advance(30_000)
+  expect(await text(/^5h$/)).toBe(undefined)
+})
+
+test('the mod loaded again in a session an app is already drawing goes on following the others', async ($, on) => {
+  storing(on, { 'live:a': peer('storefront', { status: 'waiting' }) })
+  session(on)
+  inApp(on, ['desktop'])
+  const { text, clock } = await open($, on, { context: ROOM }, false)
+  await clock.advance(5_100)
+  expect(await text(/◆/)).toBe('◆ storefront')
 })

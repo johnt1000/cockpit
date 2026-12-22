@@ -1,4 +1,5 @@
 import type { Peer } from '../types'
+import { isAhead } from './band'
 
 // Pure logic of what the open sessions of this machine tell each other. Claude Code gives a mod no list of them,
 // so each one writes a line about itself while it works, waits or stands stopped by a response that failed, and takes it away when it
@@ -27,18 +28,29 @@ export function readPeer(value: unknown): Peer | null {
     (one.model === null || typeof one.model === 'string') &&
     (one.status === 'busy' || one.status === 'waiting') &&
     (one.failedAt === undefined || typeof one.failedAt === 'number') &&
+    (one.freeAt === undefined || typeof one.freeAt === 'number') &&
     (one.doing === null || (typeof one.doing?.tool === 'string' && typeof one.doing.target === 'string'))
   return isWhole ? (one as Peer) : null
 }
 
-export const isSilent = (peer: Peer | null, now: number): boolean => peer === null || now - peer.at > SILENT_MS
+export const isSilent = (peer: Peer | null, now: number): boolean => peer === null || now - peer.at > SILENT_MS || isAhead(peer.at, now)
 
 // The same news, whenever it was written.
 export const isSamePeer = (a: Peer, b: Peer): boolean => JSON.stringify({ ...a, at: 0 }) === JSON.stringify({ ...b, at: 0 })
 
+// One the quota stopped waits for nobody until that is back, and then Claude Code goes on by itself, within a minute or two. Still stopped some
+// time after that, it waits for the person as any other: that was turned off or cancelled, or the machine slept over it.
+const GOES_ON_MS = 5 * 60_000
+export const isHeld = (one: Peer, now: number): boolean => one.freeAt !== undefined && now < one.freeAt + GOES_ON_MS
+
 // The sessions stopped until the person acts, for the band. With the quota used up a failure is no news: the band says until when.
 export const waitersOf = (peers: readonly Peer[], now: number, isSpent: boolean): string[] =>
-  peers.filter(one => one.status === 'waiting' && (one.failedAt === undefined || (!isSpent && now - one.failedAt < FAILED_MS))).map(one => one.name)
+  peers
+    .filter(one => {
+      const since = one.freeAt === undefined ? one.failedAt : one.freeAt + GOES_ON_MS
+      return one.status === 'waiting' && (since === undefined || (!isSpent && !isHeld(one, now) && now - since < FAILED_MS))
+    })
+    .map(one => one.name)
 
 // Those that wait for the person first, then the ones that failed; the rest by how long they have been at it.
 export function livePeers(all: readonly (Peer | null)[], now: number): Peer[] {
