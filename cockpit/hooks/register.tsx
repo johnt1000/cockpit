@@ -85,6 +85,11 @@ const tick = atom({ plugin: 'cockpit', key: 'tick' } as const, 0)
 
 type Timer = { cancel: () => void }
 
+// Work nothing waits for: when it fails the band stays as it was, and no error is left loose in the session.
+function aside(work: Promise<unknown>): void {
+  work.catch(() => undefined)
+}
+
 // Under the pointer a Button swaps its colors, which garbles a colored item: it keeps them, and its name is underlined.
 const CALM = { inverse: false } as const
 const DETAIL_ROWS = 7
@@ -151,7 +156,7 @@ function wake($: EngineInterface): void {
   wakes += 1
   if (ticker !== null) return
   ticker = $.clock.every(TICK_MS, () => {
-    void advance($)
+    aside(advance($))
   })
 }
 
@@ -411,11 +416,11 @@ async function toggleDetail($: EngineInterface, kind: Detail['kind']): Promise<v
     let seconds = 0
     detailTimer = $.clock.every(1_000, () => {
       seconds += 1
-      void followWork($, seconds % PEERS_EVERY === 0)
+      aside(followWork($, seconds % PEERS_EVERY === 0))
     })
   } else if (kind === 'spend') {
     detailTimer = $.clock.every(SPEND_MS, () => {
-      void refreshDetail($)
+      aside(refreshDetail($))
     })
   }
 }
@@ -455,10 +460,10 @@ async function startDemo($: EngineInterface, isAnimated: boolean): Promise<void>
   demoTimer?.cancel()
   // with animations off the scenes still follow one another, a second at a time
   demoTimer = $.clock.every(isAnimated ? TICK_MS : 1_000, () => {
-    void (async () => {
+    aside((async () => {
       if (demoSince !== null && (await $.clock.now()) - demoSince >= DEMO_MS) await stopDemo($)
       else await update($, tick, n => n + 1)
-    })()
+    })())
   })
   await update($, tick, n => n + 1)
 }
@@ -497,7 +502,7 @@ function announce($: EngineInterface): void {
   if (!isPresent) return
   announceTimer ??= $.clock.after(ANNOUNCE_MS, () => {
     announceTimer = null
-    void tellOthers($)
+    aside(tellOthers($))
   })
 }
 
@@ -585,7 +590,7 @@ async function recordSpent($: EngineInterface, usage: Parameters<typeof toSpent>
   if (!one) return
   unsaved = withSpent(unsaved, [one], now)
   spendTimer ??= $.clock.after(SPEND_MS, () => {
-    void saveSpent($)
+    aside(saveSpent($))
   })
 }
 
@@ -609,7 +614,7 @@ async function saveSpent($: EngineInterface): Promise<void> {
   }
   unsaved = withSpent(more, unsaved, now)
   spendTimer ??= $.clock.after(SPEND_MS, () => {
-    void saveSpent($)
+    aside(saveSpent($))
   })
 }
 
@@ -644,9 +649,9 @@ function workingModels(state: Activity, jobs: Work, data: Reading, t: Messages):
 
 // The rows of what each model used follow each request as it ends, of the conversation or of an agent.
 function followSpend($: EngineInterface): void {
-  void (async () => {
+  aside((async () => {
     if ((await read($, detail))?.kind === 'spend') await refreshDetail($)
-  })()
+  })())
 }
 
 async function measureSpend($: EngineInterface): Promise<Spend | null> {
@@ -883,10 +888,10 @@ async function armPace($: EngineInterface): Promise<void> {
   paceTimer = null
   if (moments.length === 0) return
   paceTimer = $.clock.after(Math.max(0, Math.min(...moments) - now) + 1_000, () => {
-    void (async () => {
+    aside((async () => {
       await update($, tick, n => (n + 1) % 1_000_000)
       await armPace($)
-    })()
+    })())
   })
 }
 
@@ -908,7 +913,7 @@ async function armExpiry($: EngineInterface, isAnimated: boolean): Promise<void>
   expiryTimer = null
   if (resets.length === 0) return
   expiryTimer = $.clock.after(Math.min(...resets) - now + 1_000, () => {
-    void armExpiry($, isAnimated)
+    aside(armExpiry($, isAnimated))
   })
 }
 
@@ -935,15 +940,15 @@ async function armCache($: EngineInterface): Promise<void> {
   const left = until - now
   if (left > CACHE_COUNTDOWN_MS) {
     cacheTimer = $.clock.after(left - CACHE_COUNTDOWN_MS, () => {
-      void armCache($)
+      aside(armCache($))
     })
     return
   }
   cacheTimer = $.clock.every(1_000, () => {
-    void (async () => {
+    aside((async () => {
       if ((await $.clock.now()) >= until) return armCache($)
       await update($, tick, n => (n + 1) % 1_000_000)
-    })()
+    })())
   })
 }
 
@@ -951,7 +956,7 @@ async function armCache($: EngineInterface): Promise<void> {
 function armRise($: EngineInterface): void {
   riseTimer?.cancel()
   riseTimer = $.clock.after(RISE_VISIBLE_MS, () => {
-    void (async () => {
+    aside((async () => {
       const now = await $.clock.now()
       await save($, previous => ({
         ...previous,
@@ -959,7 +964,7 @@ function armRise($: EngineInterface): void {
           w.roseAt !== undefined && now - w.roseAt >= RISE_VISIBLE_MS ? { ...w, rise: undefined, roseAt: undefined } : w,
         ),
       }))
-    })()
+    })())
   })
 }
 
@@ -1021,12 +1026,12 @@ export const register: Register = (on, options) => {
         isPresent = true
         shareTimer?.cancel()
         shareTimer = $.clock.every(SHARE_MS, () => {
-          void followOthers($, isAnimated)
-          void tellOthers($)
+          aside(followOthers($, isAnimated))
+          aside(tellOthers($))
         })
         watchTimer?.cancel()
         watchTimer = $.clock.every(WATCH_MS, () => {
-          void watchPeers($)
+          aside(watchPeers($))
         })
       }
       const { description } = MESSAGES[locale].command
@@ -1285,7 +1290,7 @@ export const register: Register = (on, options) => {
       announce($)
       await settleLive($, isAnimated)
       await saveGrowth($)
-      void refreshDetail($)
+      aside(refreshDetail($))
       if (e.reason === 'answer') await save($, previous => ({ ...previous, hasNoQuota: previous.windows.length === 0 }))
       const hasFailed = e.reason === 'error' || e.reason === 'refusal'
       if (hasFailed) await enter($, 'failed')
@@ -1375,17 +1380,17 @@ export const register: Register = (on, options) => {
   // Open and close the rows under the band, with a draft in the box or not. The key does not wait for the measurement.
   on('ui.key', { component: 'Prompt', key: 'ctrl+x l' }, async ($, e, next) => {
     if (await read($, isOff)) return next(e)
-    void toggleDetail($, 'context')
+    aside(toggleDetail($, 'context'))
     return {}
   })
   on('ui.key', { component: 'Prompt', key: 'ctrl+x j' }, async ($, e, next) => {
     if (await read($, isOff)) return next(e)
-    void toggleDetail($, 'work')
+    aside(toggleDetail($, 'work'))
     return {}
   })
   on('ui.key', { component: 'Prompt', key: 'ctrl+x u' }, async ($, e, next) => {
     if (await read($, isOff)) return next(e)
-    void toggleDetail($, 'spend')
+    aside(toggleDetail($, 'spend'))
     return {}
   })
 

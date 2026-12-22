@@ -2,6 +2,10 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.14.1 (2026-12-21)
+
+- When something the band does in the background fails, it leaves no loose error in the session. A test now makes the band fail on purpose, before a response and in the middle of one, and checks that messages, tools, agents, compactions and responses go on as they would without it.
+
 ## 0.14.0 (2026-12-21)
 
 - Each family of models has one color wherever a model is named: on the band, in what is at work, in the tokens by model and for the other sessions. Opus orange, Sonnet blue, Haiku teal, Fable pink, any other grey; none of the alert colors.

@@ -1894,3 +1894,77 @@ test('each family of models has one color, wherever it is named, and none of the
     ['planMode', 'planMode', 'planMode'],
   ])
 })
+
+// The band only informs: with its own state and clock failing, what it listens to goes on, once, and answers as it would without it.
+test('a failure of the band never stops, repeats or changes what it listens to', async ($, on) => {
+  let isBroken = false
+  const ran: string[] = []
+  const kept = [{ role: 'user', text: 'summary', toolUses: [], toolResults: [] }]
+  const fail = () => {
+    if (isBroken) throw new Error('broken on purpose')
+  }
+  // what the mod keeps comes back as something it cannot read
+  on('state.get', (_, e, next) => (isBroken ? ({ value: null, version: 1 }) as never : next(e)))
+  on('clock.now', () => {
+    fail()
+    return { value: 0 }
+  })
+  on('clock.every', () => ({ value: undefined }) as never)
+  on('clock.after', () => ({ value: undefined }) as never)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('config.list', () => ({ value: CONFIG_ROWS }))
+  on('env.get', () => ({ value: undefined }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { tokens: 80_000, window: 200_000, percent: 40 }, rateLimits: [] } }))
+  on('prompt.submit', (_: unknown, e: { text: string }) => {
+    ran.push('prompt.submit')
+    return { text: e.text }
+  })
+  on('config.set', (_, e) => {
+    ran.push('config.set')
+    return { value: e.value } as never
+  })
+  on('session.compact', () => {
+    ran.push('session.compact')
+    return { messages: kept } as never
+  })
+  on('agent.spawn', () => {
+    ran.push('agent.spawn')
+    return { agentId: 'a1', model: 'claude-haiku-5-5' } as never
+  })
+  on('tool.run', { tool: 'Bash' }, () => {
+    ran.push('tool.run')
+    return { result: { stdout: '', stderr: '', backgroundTaskId: 'b1' } }
+  })
+  on('classic.Stop', () => {
+    ran.push('classic.Stop')
+    return {}
+  })
+  on('turn.step', async function* () {
+    ran.push('turn.step')
+    yield { kind: 'text', index: 0, text: 'one ' }
+    yield { kind: 'stop', stopReason: 'end_turn', usage: { input_tokens: 5, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } as never
+    yield { kind: 'text', index: 0, text: 'two' }
+    return { turnId: 't1', index: 0, answer: 'one two', toolUses: [], stopReason: 'end_turn' } as never
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  isBroken = true
+
+  expect((await $.prompt.submit({ text: 'hello', origin: { kind: 'composer' } } as never) as { text?: string }).text).toBe('hello')
+  expect(await $.config.set({ key: 'model', value: 'claude-haiku-5-5' } as never)).toEqual({ value: 'claude-haiku-5-5' })
+  expect(await $.session.compact({ trigger: 'manual', messages: kept } as never)).toEqual({ messages: kept })
+  expect((await $.agent.spawn({ description: 'x', prompt: 'x', subagentType: 'Explore' } as never) as { agentId?: string }).agentId).toBe('a1')
+  const { result } = (await $.tool.run({ tool: 'Bash', tool_use_id: 'u1', command: 'sleep 1', description: 'x' } as never)) as { result?: { backgroundTaskId?: string } }
+  expect(result?.backgroundTaskId).toBe('b1')
+  await $.classic.Stop({ background_tasks: [] } as never)
+  // failing before the response, and in the middle of it
+  for (const [agentId, isLate] of [[undefined, false], ['a1', false], [undefined, true], ['a1', true]] as const) {
+    isBroken = !isLate
+    let text = ''
+    for await (const chunk of $.turn.step({ turnId: 't1', index: 0, model: 'claude-haiku-5-5', messageCount: 1, agentId } as never)) {
+      if (chunk.kind === 'text') text += chunk.text
+      isBroken = true
+    }
+    expect(text).toBe('one two')
+  }
+  expect(ran).toEqual(['prompt.submit', 'config.set', 'session.compact', 'agent.spawn', 'tool.run', 'classic.Stop', 'turn.step', 'turn.step', 'turn.step', 'turn.step'])
+})
