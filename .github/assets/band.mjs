@@ -7,7 +7,7 @@ const SCENE_S = 5
 const W = 8
 const LINE = 21
 const PAD = 20
-const COLS = 98
+const COLS = 99
 
 const HUE = {
   text: '#e6e6e6', dim: '#8a8a8a', effort: '#b1b9f9', good: '#4eba65', warn: '#ffc107', bad: '#ff6b80',
@@ -19,13 +19,13 @@ const BREATH = { '·': [0, 9], '✢': [1, 8], '✶': [2, 7], '✻': [3, 6], '✽
 const PAGES = [
   {
     readme: 'README.md', svg: 'band.svg',
-    pace: ['10% ↺ 23:30', '72% ⚠ out 22:10'],
+    pace: ['10% ↺ 23:30', '72% ⚠ out 22:10 ↺ 23:30'],
     title: 'The cockpit band: model, effort, quota and context above the prompt',
     captions: ['Model, effort, plan quota and context, above the prompt', 'At this pace the quota runs out before it resets', 'What is at work, here and in the other sessions', 'What fills the context', 'What each model used'],
   },
   {
     readme: 'README.pt-BR.md', svg: 'band.pt-BR.svg',
-    pace: ['10% ↺ 23:30', '72% ⚠ acaba 22:10'],
+    pace: ['10% ↺ 23:30', '72% ⚠ acaba 22:10 ↺ 23:30'],
     title: 'A faixa do cockpit: modelo, esforço, cota e contexto acima do prompt',
     captions: ['Modelo, esforço, cota do plano e contexto, acima do prompt', 'Neste ritmo, a cota acaba antes de renovar', 'O que está rodando, aqui e nas outras sessões', 'O que enche o contexto', 'O que cada modelo usou'],
   },
@@ -58,7 +58,7 @@ function bandPieces(line) {
       if (k === 0 && i === 0) return { ...piece, color: family, isBold: true, isBreathing: true }
       if (k === 0) return { ...piece, color: word.startsWith('✗') ? HUE.bad : family, isBold: !/^[×✗]/.test(word) }
       if (!level) return { ...piece, color: HUE.effort }
-      if (word === '⚠') isWarning = true
+      if (/^[⚠↺]/.test(word)) isWarning = word === '⚠'
       if (isWarning) return { ...piece, color: HUE.warn }
       if (i === 0 || /^[▰▱]/.test(word)) return { ...piece, color }
       return word.endsWith('%') ? { ...piece, color, isBold: true } : { ...piece, color: HUE.dim }
@@ -68,11 +68,11 @@ function bandPieces(line) {
 
 function workPieces(line, lines) {
   const fields = fieldsOf(line)
-  const mark = /^([✗✻✶▪✓◆▸]) (.+)$/.exec(fields[0]?.text ?? '')
+  const mark = /^([✗⚠✶▪✓◆▸]) (.+)$/.exec(fields[0]?.text ?? '')
   if (!mark) return fields.map(one => ({ ...one, color: HUE.dim }))
   const [{ col }, ...rest] = fields
   const model = rest.find(one => MODEL.test(one.text))
-  const alert = { '✗': HUE.bad, '✻': HUE.warn, '◆': HUE.warn }[mark[1]]
+  const alert = { '✗': HUE.bad, '⚠': HUE.warn, '◆': HUE.warn }[mark[1]]
   const tint = alert ?? { '✓': HUE.good, '▪': HUE.dim, '▸': HUE.effort }[mark[1]] ?? HUE[familyOf(model.text)]
   const said = rest.filter(one => one !== model && !AGE.test(one.text) && !TOKENS.test(one.text))
   // the one that spends much more than the next stands out

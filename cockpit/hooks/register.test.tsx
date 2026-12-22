@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import type { Peer } from '../types'
 import { alertLevel, bar, barParts, modelColor, cellWidth, coldCache, contextCount, estimateTokens, fullerModel, icon, isSameAccount, isTipOn, loadedContext, morphFrame, paceEta, readShared, runsOutLabel, shortTokens, timeLabel, topLevel, unusedShare } from './band'
-import { DEMO_MS, SCENES, sceneAt, sceneTime } from './demo'
+import { demoLength, playlist, SCENES, sceneAt, sceneTime } from './demo'
 import type { SceneName } from './demo'
 import { MESSAGES, resolveLocale } from './i18n'
 import { readSpent, spendRows, sumSpent, toSpent, windowStart, withSpent } from './spend'
@@ -304,7 +304,7 @@ test('pace: says when a window runs out, only when that is before the reset', ()
   expect(paceEta({ kind: 'spend_limit', percentUsed: 80, resetsAt: WEEK_RESET }, NOW)).toBe(null)
 })
 
-test('the band shows the pace warning in place of the reset, and a model window only once it is used', async ($, on) => {
+test('the band shows the pace warning beside the reset, and a model window only once it is used', async ($, on) => {
   let fable = 0
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('config.list', () => ({ value: CONFIG_ROWS }))
@@ -325,7 +325,8 @@ test('the band shows the pace warning in place of the reset, and a model window 
   await measure()
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /⚠/ }))?.text).toMatch(/^⚠ out \S+$/)
-  expect(await ui.find({ type: 'Text', text: /↺/ })).toBeFalsy()
+  // how long it would leave the person without quota is told by the two together
+  expect((await ui.find({ type: 'Text', text: /↺/ }))?.text).toBe(`↺ ${timeLabel(Date.parse(WEEK_RESET), NOW, MESSAGES.en)}`)
   expect(await ui.find({ type: 'Text', text: /^Fable$/ })).toBeFalsy()
 
   fable = 8
@@ -883,8 +884,8 @@ test('close to automatic compaction, the count gives way to the room left', () =
   expect(contextCount({ tokens: 150_000, window: 200_000, percent: 75, isEstimate: true }, { compactAt: 167_000 }, t).text).toBe('↓~17k')
   expect(contextCount({ tokens: 199_000, window: 200_000, percent: 99 }, { compactAt: null }, t).text).toBe('199.0k/200k')
   // the last turn added 40k, and 27k were left at its end: a warning, which holds while the count climbs
-  expect(at200(140_000, { endedAt: 140_000, growth: 40_000 })).toEqual({ text: '↓27k', isWarning: true })
-  expect(at200(145_000, { endedAt: 140_000, growth: 40_000 })).toEqual({ text: '↓22k', isWarning: true })
+  expect(at200(140_000, { endedAt: 140_000, growth: 40_000 })).toEqual({ text: '⚠ ↓27k', isWarning: true })
+  expect(at200(145_000, { endedAt: 140_000, growth: 40_000 })).toEqual({ text: '⚠ ↓22k', isWarning: true })
   expect(at200(140_000, { endedAt: 140_000, growth: 20_000 }).isWarning).toBe(false)
 })
 
@@ -917,9 +918,9 @@ test('a 200k session is told before it is compacted, and what a turn adds is mea
   await turn(100_000)
   expect(await text(/200k$/)).toBe('100.0k/200k')
   await turn(140_000)
-  expect(await text(/↓/)).toBe('↓27k')
+  expect(await text(/↓/)).toBe('⚠ ↓27k')
   await turn(158_000)
-  expect(await text(/↓/)).toBe('↓9k')
+  expect(await text(/↓/)).toBe('⚠ ↓9k')
   expect(toasts).toEqual(['Context at 70%', 'Context at 79%'])
 
   session.context = { tokens: 158_000, window: 200_000, percent: 79, breakdown: limits(200_000) } as never
@@ -1268,8 +1269,9 @@ test('near its reset, the week says how much of it will go unused', async ($, on
   expect(await text(/◌/)).toBe('◌ ~45% will go unused')
   // the deadline stays beside it
   expect(await text(/↺/)).toBe(`↺ ${timeLabel(NOW + 30 * HOUR, NOW, MESSAGES.en)}`)
-  const narrow = await $.ui.mount({ ...BAND, surface: 'terminal', props: { hasSurvey: false, maxRows: 20, bodyColumns: 60 } as never })
-  expect(await narrow.find({ type: 'Text', text: /◌/ })).toBeFalsy()
+  // in fewer words on a narrow band, and never gone
+  const narrow = await $.ui.mount(bandAt(60))
+  expect((await narrow.find({ type: 'Text', text: /◌/ }))?.text).toBe('◌ ~45%')
   await narrow.unmount()
 })
 
@@ -1319,26 +1321,28 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
   const run = async (args: string) => (await $.command.run({ command: 'cockpit', args } as never)).text
   const before = JSON.stringify(held)
   expect(sceneAt(0)).toBe(0)
-  expect(sceneAt(DEMO_MS - 1)).toBe(SCENES.length - 1)
+  expect(sceneAt(demoLength() - 1)).toBe(SCENES.length - 1)
 
   expect(await run('demo')).toBe(MESSAGES.en.command.demo)
   const shows: Record<SceneName, RegExp[]> = {
-    rest: [/^▶ demo 1:\d\d$/, /^34%$/, /^45%$/, /^ {2}1\/17 · The band at rest/],
+    rest: [/^▶ demo 1:\d\d$/, /^34%$/, /^45%$/, /^ {2}1\/19 · At rest/],
     response: [/^~\d\d\.\dk\/400k$/],
     rise: [/^48%$/, /^↑14$/],
-    pace: [/^62%$/, /^⚠ /],
+    pace: [/^62%$/, /^⚠ out/, /^↺ /],
     seventy: [/^72%$/],
     ninety: [/^91%$/],
+    spent: [/^100%$/, /^▰{5}$/, /^↺ /],
     fresh: [/^✦$/, /^3%$/],
     unused: [/^◌ ~45% will go unused$/],
     cache: [/^◷ cache 0:0\d · 152k$/],
     cold: [/^❄ cache 152k$/],
-    tight: [/^↓8/, /^83%$/],
+    tight: [/^⚠ ↓8k$/, /^83%$/],
     compacting: [new RegExp(`^${MESSAGES.en.compacting}$`)],
     compacted: [/^~56\.0k\/400k$/],
-    agents: [/^×3$/, /^✗1$/, /^◆1$/, /^  14\/17 · ×3 agents at work/, /Review the change/, /storefront/],
-    lens: [/^  15\/17 · ctrl\+x l/, /System tools ~14k/],
-    spend: [/^  16\/17 · ctrl\+x u/, /Opus 5\.5/, /6\.1M/],
+    agents: [/^×3$/, /^✗1$/, /^◆1$/, /^  15\/19 · ×3 agents at work/],
+    rows: [/^  16\/19 · ctrl\+x j/, /3 agents · 1 shell/, /^⚠$/, /^▪$/, /^◆$/, /^▸$/, /Review the change/, /Dev server/, /storefront/, /^tools/],
+    lens: [/^  17\/19 · ctrl\+x l/, /System tools ~14k/, /^┆$/],
+    spend: [/^  18\/19 · ctrl\+x u/, /Opus 5\.5/, /6\.1M/],
     model: [/^Sonnet 5\.5$/],
   }
   let at = 0
@@ -1351,7 +1355,7 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
   expect(missing).toEqual([])
 
   // it ends by itself, and the session is on the band again; nothing of it went to the other sessions
-  await clock.advance(DEMO_MS - at + 500)
+  await clock.advance(demoLength() - at + 500)
   expect(await text(/^▶ demo/)).toBe(undefined)
   expect(await text(/^50%$/)).toBe('50%')
   expect(JSON.stringify(held)).toBe(before)
@@ -1372,11 +1376,36 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
   expect(await text(/^34%$/)).toBe(undefined)
 })
 
-test('every scene of the demo has its line in every language, and none is wider than a narrow terminal', () => {
+test('off the terminal the demo leaves out the scenes about the rows, and counts the others', async ($, on) => {
+  storing(on)
+  on('session.surfaces', () => ({ value: ['desktop'] }) as never)
+  const { clock } = await open($, on, { context: ROOM, rateLimits: [{ kind: 'five_hour', percentUsed: 50 }] })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const text = async (pattern: RegExp) => (await ui.find({ type: 'Text', text: pattern }))?.text
+  const run = async () => (await $.command.run({ command: 'cockpit', args: 'demo' } as never)).text
+  await run()
+  expect(await text(/^ {2}1\/16/)).toMatch(/At rest/)
+  const names = playlist(false).map(one => one.name)
+  expect(SCENES.filter(name => !names.includes(name))).toEqual(['rows', 'lens', 'spend'])
+  let at = 0
+  for (const name of names) {
+    await clock.advance(sceneTime(name, false) - at)
+    at = sceneTime(name, false)
+    expect(await text(/^ {2}\d+\/16/)).toBe(`  ${names.indexOf(name) + 1}/16 · ${MESSAGES.en.demo[name]}`)
+  }
+  // it is over sooner, and asked for again it starts again
+  await clock.advance(demoLength(false) - at + 500)
+  expect(await text(/^50%$/)).toBe('50%')
+  expect(await run()).toBe(MESSAGES.en.command.demo)
+  await ui.unmount()
+})
+
+test('every scene of the demo has its line in every language, and none is cut on a terminal of 80 columns', () => {
   for (const [locale, t] of Object.entries(MESSAGES)) {
     expect(Object.keys(t.demo).sort()).toEqual([...SCENES].sort())
-    expect(t.demoJobs.filter(one => one.length > 0 && cellWidth(one) <= 30).length).toBe(5)
-    for (const name of SCENES) expect(`${locale} ${name} ${cellWidth(t.demo[name]) <= 100}`).toBe(`${locale} ${name} true`)
+    expect(t.demoJobs.filter(one => one.length > 0 && cellWidth(one) <= 30).length).toBe(6)
+    // Claude Code keeps five columns for itself, and the line starts with the number of the scene
+    for (const name of SCENES) expect(`${locale} ${name} ${cellWidth(`  ${SCENES.length}/${SCENES.length} · ${t.demo[name]}`) <= 75}`).toBe(`${locale} ${name} true`)
     // it names the item to click as the band does
     expect(`${locale} ${t.demo.lens.includes(t.context) && (t.context === 'Ctx' || !t.demo.lens.includes('Ctx'))}`).toBe(`${locale} true`)
   }

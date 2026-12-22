@@ -152,7 +152,7 @@ test('the work rows: a title, failures, the quiet ones, the rest, and what has j
   expect(plain(view.rows)).toEqual([
     '  3 agents · 1 shell',
     `  ✗ Check:api     Haiku 5.5  failed ${at(NOW)}                       1m     9k`,
-    '  ✻ Review:types  Opus 5.5   Bash   Run unit tests · 6m         9m    84k',
+    '  ⚠ Review:types  Opus 5.5   Bash   Run unit tests · 6m         9m    84k',
     '  ✶ Parent                   Agent  inner · 8m                 12m    12k',
     '  ✶ Inner         Haiku 5.5  thinking                           2m    18k',
     '  ▪ Dev server               shell                             22m',
@@ -170,7 +170,7 @@ test('the work rows: a title, failures, the quiet ones, the rest, and what has j
   expect(plain(workRows(NONE, BUSY_PULSE, [], MESSAGES.en, NOW, 90, 7).rows)).toEqual(['  nothing running'])
   // the model is the first to go
   const narrow = plain(workRows(BUSY, BUSY_PULSE, [], MESSAGES.en, NOW, 64, 10).rows)
-  expect(narrow[2]).toBe('  ✻ Review:types  Bash   Run unit tests · 6m         9m    84k')
+  expect(narrow[2]).toBe('  ⚠ Review:types  Bash   Run unit tests · 6m         9m    84k')
 })
 
 const PEERS = [
@@ -359,9 +359,10 @@ test('agents at work outlive a /clear', async ($, on) => {
 })
 
 test('an agent at work breathes with the band, one still for long stops, and the model takes the color of the band', () => {
-  const view = workRows(BUSY, BUSY_PULSE, [], MESSAGES.en, NOW, 100, 10, '✶')
+  // a stuck agent has a sign of its own: the breath of the others passes through every icon
+  const view = workRows(BUSY, BUSY_PULSE, [], MESSAGES.en, NOW, 100, 10, '✻')
   const marks = view.rows.map(row => row[1])
-  expect(marks.map(one => one?.text)).toEqual([undefined, '✗', '✻', '✶', '✶', '▪', '✓'])
+  expect(marks.map(one => one?.text)).toEqual([undefined, '✗', '⚠', '✻', '✻', '▪', '✓'])
   expect(marks[2]?.color).toBe('warning')
   expect(marks[3]?.color).toBe('claude')
   expect(view.rows[2]?.find(one => one.text.includes('Opus'))?.color).toBe('claude')

@@ -31,7 +31,7 @@ export const HOUR = 3_600_000
 export const at = (ms: number) => new Date(NOW + ms).toISOString()
 
 // A session whose usage the test can change, with every event the band follows answered.
-export async function open($: any, on: any, usage: { context?: object; rateLimits?: object[] }) {
+export async function open($: any, on: any, usage: { context?: object; rateLimits?: object[]; promptCache?: object }, isInteractive = true) {
   const clock = mock.clock(on, { now: NOW })
   const toasts: string[] = []
   const session = { context: { window: 400_000 }, rateLimits: [], ...usage }
@@ -48,7 +48,7 @@ export async function open($: any, on: any, usage: { context?: object; rateLimit
   on('env.get', () => ({ value: undefined }))
   on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive })
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   const text = async (pattern: RegExp): Promise<string | undefined> => (await ui.find({ type: 'Text', text: pattern }))?.text
   const step = async (model = 'claude-opus-5-5', effort?: string) => {
@@ -59,6 +59,30 @@ export async function open($: any, on: any, usage: { context?: object; rateLimit
   const complete = (reason: string) => $.turn.complete({ turnId: 't1', reason, answer: '', durationMs: 1 })
   return { clock, toasts, session, text, step, complete }
 }
+
+// What a drawing puts on the terminal, line by line: its boxes in a row or a column, with their gaps and margins.
+type Drawn = { type?: string; props?: { flexDirection?: string; gap?: string; marginTop?: number }; children?: unknown }
+const GAPS: Record<string, string> = { xs: ' ', md: '  ' }
+function linesDrawn(one: unknown): string[] {
+  if (typeof one === 'string' || typeof one === 'number') return [String(one)]
+  if (Array.isArray(one)) return [one.flatMap(linesDrawn).join('')]
+  if (typeof one !== 'object' || one === null) return []
+  const { props = {}, children } = one as Drawn
+  const kids = (Array.isArray(children) ? children.flat(3) : [children]).map(linesDrawn).filter(lines => lines.length > 0)
+  const lines = props.flexDirection === 'column' ? kids.flat() : kids.length ? [kids.map(kid => kid.join('')).join(GAPS[props.gap ?? ''] ?? '')] : []
+  return [...Array.from({ length: props.marginTop ?? 0 }, () => ''), ...lines]
+}
+export const screenOf = async (ui: any): Promise<string[]> => linesDrawn(await ui.drawn())
+
+// A reading of the quota, as a response brings it.
+export const reading = ($: any, rateLimits: object[], context: object = ROOM) => $.session.measure({ changed: ['rateLimits'], context, rateLimits })
+
+export const five = (percentUsed: number, hours = 3) => ({ kind: 'five_hour', percentUsed, resetsAt: at(hours * HOUR) })
+
+export const week = (percentUsed: number, hours = 90) => ({ kind: 'seven_day', percentUsed, resetsAt: at(hours * HOUR) })
+
+// Whether the person is at this terminal, as Claude Code tells a mod.
+export const focusing = (on: any, focus: () => 'focused' | 'blurred' | 'unknown') => on('state.get', { plugin: 'engine', key: 'focus' }, () => ({ value: { value: focus(), version: 1 } }))
 
 export const answering = (input: () => number) =>
   async function* () {

@@ -1,11 +1,11 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Reading } from '../../types'
-import { alertLevel, isPlanRule, isSameModel, isSameWindow, levels, modelName, timeLabel, topLevel, windowName } from '../band'
+import { isPlanRule, isSameModel, isSameWindow, levels, modelName } from '../band'
 import { play, show } from './clock'
-import { chosen, gauge, messagesFor, readIsOff, readReading, save } from './state'
+import { chosen, messagesFor, readReading, save } from './state'
 
-// Changes worth showing: another model, a level that moved, an alert.
+// Changes worth showing: another model, a level that moved.
 
 // Records the model and, when it is a different one, plays the change and says so to the caller.
 export async function changeModel($: EngineInterface, model: string | null): Promise<boolean> {
@@ -34,45 +34,4 @@ export async function playLevels($: EngineInterface, before: Reading | null, aft
       await play($, { kind: 'level', id, startedAt: now, from: past?.percent ?? 0, to: percent })
     }
   }
-}
-
-// Announces an item crossing 70% or 90%, once per level. One seen for the first time is only recorded.
-export async function syncAlerts(
-  $: EngineInterface,
-  before: Reading | null,
-  after: Reading,
-  now: number,
-  isSilent = false,
-): Promise<void> {
-  const mayTell = !isSilent && chosen.hasAlerts && !(await readIsOff($))
-  const t = messagesFor(after)
-  const known = levels(before)
-  const alerted: Record<string, number> = {}
-  for (const { id, percent, window } of levels(after)) {
-    const past = known.find(one => one.id === id)
-    const isRenewed = Boolean(past?.window && window && !isSameWindow(past.window, window))
-    const announced = isRenewed ? 0 : (after.alerted?.[id] ?? 0)
-    const reached = alertLevel(percent, announced, window ? 90 : topLevel(after))
-    alerted[id] = reached
-    if (!mayTell || !past || reached <= announced) continue
-    const label = window ? windowName(window.kind, t) : t.contextName
-    const reset = window?.resetsAt ? timeLabel(Date.parse(window.resetsAt), now, t) : ''
-    const text = (reset ? t.alertReset : t.alert)
-      .replace('{label}', label)
-      .replace('{percent}', String(Math.round(percent)))
-      .replace('{time}', reset)
-    $.ui.toast(text, { timeoutMs: 8_000 })
-    if (chosen.isAnimated) await play($, { kind: 'blink', id, startedAt: now })
-  }
-  await save($, previous => ({ ...previous, alerted }))
-}
-
-// In the middle of a turn the context goes by the exact total of the request just made: the reading comes once the turn is over.
-export async function alertContext($: EngineInterface): Promise<void> {
-  const data = await readReading($)
-  const tokens = gauge.anchor
-  if (!data?.context || tokens === null) return
-  const { window } = data.context
-  const context = { tokens, window, percent: Math.round((tokens / window) * 100) }
-  await syncAlerts($, data, { ...data, context }, await $.clock.now())
 }

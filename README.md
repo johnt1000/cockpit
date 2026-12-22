@@ -33,20 +33,20 @@ Then run `/cockpit demo` to see, in about a minute, everything the band can say.
 | `×2` | Agents working now, from a workflow or the Agent tool. The icon moves while there are any. |
 | `✗1` | Agents that failed since your last message. It goes away when you send the next one. |
 | `◆1` | Other sessions of this machine stopped until you answer a question or a permission. It takes a few seconds to show. Open the rows of [what is at work](#what-is-at-work) to see which. |
-| `↺` | When the window resets, in your local time. |
-| `⚠ out Wed 13:00` | At the current pace, the window runs out at that time, before it resets. It replaces `↺` while that holds. More than a day ahead it gives only the weekday. The weekly window warns later than the 5-hour one, since nights and days off slow the pace down. |
+| `↺` | When the window resets, in your local time. In the error color, the quota is used up until then; with both windows used up, only the one that comes back last says so. |
+| `⚠ out Wed 13:00` | At the current pace, the window runs out at that time, before it resets. With `↺` beside it, you see for how long you would be without quota. More than a day ahead it gives only the weekday. The weekly window warns later than the 5-hour one, since nights and days off slow the pace down. |
 | `◌ ~45% will go unused` | At the current pace, that much of the weekly quota will still be unused when the window resets, and it does not carry over. Shown in the last day and a half, from 25% up. |
 | `✦` | The window has just reset. Shown for a few seconds. |
 | `◷ cache 0:45` | The prompt cache expires in 45 seconds. Shown in its last minute only: a request after it expires costs more quota. With 50k tokens or more at stake, it says how many: `0:45 · 152k`. |
 | `❄ cache 152k` | The prompt cache has expired: your next message caches those tokens again. Shown from 50k tokens, in a session left open, until you send a message. |
 | `Ctx` | How full the context window is, and the token count. It measures against the same window as `/context`, which can be smaller than the model's. During a response the count climbs live: it is estimated from the text coming in, and carries a `~` while it is, then set to the exact figure at the end of each model request, so it includes the latest reply. Right after a compaction, a rewind or a resume, `~` also marks an estimate, until the next response measures it. A bar fills its last cell only at 100%. |
-| `↓17k` | Tokens left before automatic compaction, which runs before the window is full. It replaces the token count when the room is down to a tenth of the window. In the warning color, the last turn added more than what is left. |
+| `↓17k` | Tokens left before automatic compaction, which runs before the window is full. It replaces the token count when the room is down to a tenth of the window. With a `⚠` before it, the last turn added more than what is left. |
 
 Colors turn to warning at 70% and to error at 90%; the context turns to error earlier when automatic compaction would come before that. Quota figures appear after the first response of a session; an account without a plan quota shows none. A window that resets while you are away goes back to 0% at that moment.
 
 The quota is the same for every session you have open on this machine. When one of them gets a new figure, the others follow within 30 seconds, as long as they are on the same account.
 
-When the terminal is narrow, the band drops the token counts first, then the reset times, then the bars. A `⚠`, and a `↓` in the warning color, always stay.
+When the terminal is narrow, the band drops the token counts and the words first, then the reset times, then the bars. What warns always stays, in fewer words: `⚠ 13:00`, `◌ ~45%`, `◷ 0:45`, `❄ 152k`, `⚠ ↓8k`, and the `↺` of a quota that is used up.
 
 ## Seeing more
 
@@ -68,7 +68,7 @@ There are up to seven rows, or ten for what is at work, and fewer in a short ter
   3 agents · 1 shell
 
   ✗ Check:api         Haiku 5.5   failed 14:32                   2m    12k
-  ✻ Review:types      Opus 5.5    Bash  Run unit tests · 6m      9m    84k
+  ⚠ Review:types      Opus 5.5    Bash  Run unit tests · 6m      9m    84k
   ✶ Review:tests      Haiku 5.5   thinking                       9m    52k
   ✶ Find callers      Haiku 5.5   Read  band.ts (+2)             3m    41k
   ▪ Local dev server              shell                         22m
@@ -81,7 +81,7 @@ There are up to seven rows, or ten for what is at work, and fewer in a short ter
 
 - The first row adds up what is at work now.
 - `✶` an agent at work: the icon breathes with the one on the band. Then its model, in the color of the band, the tool it is using, how long it has been at work, and its tokens. `(+2)` means it asked for two more tools at once.
-- `· 6m`: how long it has been on that same step, shown from one minute. After five minutes without writing anything, or once the command it runs is past the time limit it was given, it stops breathing, takes the warning color as `✻`, and moves up, since the agent may be stuck, or waiting for you.
+- `· 6m`: how long it has been on that same step, shown from one minute. After five minutes without writing anything, or once the command it runs is past the time limit it was given, its icon turns into a `⚠` and it moves up, since the agent may be stuck, or waiting for you.
 - `▪` a background shell, a monitor or a workflow. Claude Code moves a command that runs past its time limit to the background, so one can be there without you asking.
 - `✗` what failed since your last message.
 - `✓` what finished well in the last minute.
@@ -152,11 +152,11 @@ The default, `auto`, follows the Claude Code language setting, then your system 
 
 `/cockpit off` hides the band, its notices and its shortcuts. `/cockpit on` brings it back, and `/cockpit` alone switches. The choice is kept for your next sessions, and the open ones follow within 30 seconds.
 
-`/cockpit demo` plays about a minute of made-up figures on the band, with a line under it saying what each scene shows: a response streaming, the quota climbing through its levels, the pace warning, a window that resets, the quota that would go unused, the cache, the context near compaction, agents at work with their rows open, the rows of what fills the context and of what each model used, and a model change. `▶ demo 0:42` stays on the band meanwhile. It ends by itself, with `Esc`, with `/cockpit demo` again, with `/cockpit off`, or when you send a message. Nothing of it is saved or told to other sessions, and the session's own figures are kept and come back as they are.
+`/cockpit demo` plays about a minute of made-up figures on the band, with a line under it saying what each scene shows: a response streaming, the quota climbing through its levels until it is used up, the pace warning, a window that resets, the quota that would go unused, the cache, the context near compaction, agents at work, the rows of what is at work, of what fills the context and of what each model used, and a model change. `▶ demo 0:42` stays on the band meanwhile. It ends by itself, with `Esc`, with `/cockpit demo` again, with `/cockpit off`, or when you send a message. Nothing of it is saved or told to other sessions, and the session's own figures are kept and come back as they are.
 
 ## Alerts
 
-When a quota window or the context crosses 70% or its error level, Claude Code shows a short notice and the item blinks for a few seconds, once per level. To turn this off, run `/plugin configure cockpit@cockpit` and set `alerts` to false.
+When a quota window or the context crosses 70% or its error level, Claude Code shows a short notice and the item blinks for a few seconds, once per level. With several sessions open, a level of the quota is told once for all of them: by the one you are at, where the terminal says which one that is, or by the one that got the figure. A session you have just opened tells it too, when no other one has. To turn this off, run `/plugin configure cockpit@cockpit` and set `alerts` to false.
 
 ## Animations
 
@@ -169,8 +169,9 @@ While the model is responding, the next cell of each bar blinks in the icon's co
 - Follows the work in the background: the name and tokens of each agent, the tools it asks for and what they are about (a description, a file name, a search), and the background shells and monitors. It never shows a command or a prompt, except the first word of a shell with no description.
 - Goes over the conversation while the context rows are open, for the size of its images alone. It keeps nothing of it.
 - Hears when you send a message and when one is queued, to clear `✗` and to know that a background task is over. It keeps nothing of the text.
+- Asks whether its terminal window has the focus, to give a notice about the quota in the session you are at.
 - Takes three shortcuts at the prompt, `ctrl+x j`, `ctrl+x l` and `ctrl+x u`, and `Esc` only while the demo plays. It does not see your other keys or your draft.
-- Keeps five things on your machine, in the storage Claude Code gives each plugin: whether the band is off; the last quota reading (percentages and reset times), so that open sessions can share it; the tokens each session used, by model and ten minutes, for a week; when it began to count them; and, only while a session works or waits for you, a line for the other sessions with its project folder's name, model, number of agents, and the tool in use and, when there is one, the name of the file or of the site it is on. Descriptions and searches stay on your own screen. Sessions that have been silent for hours are added up into one entry, so this storage stays small.
+- Keeps six things on your machine, in the storage Claude Code gives each plugin: whether the band is off; the last quota reading (percentages and reset times), so that open sessions can share it; which levels of the quota were already told, until their window resets; the tokens each session used, by model and ten minutes, for a week; when it began to count them; and, only while a session works or waits for you, a line for the other sessions with its project folder's name, model, number of agents, and the tool in use and, when there is one, the name of the file or of the site it is on. Descriptions and searches stay on your own screen. Sessions that have been silent for hours are added up into one entry, so this storage stays small.
 - Makes no network requests, runs no commands, and touches none of your files.
 - Does not approve, block or change tool calls.
 

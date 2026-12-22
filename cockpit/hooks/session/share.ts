@@ -2,8 +2,9 @@ import type { EngineInterface } from 'claude-code'
 
 import type { SharedQuota } from '../../types'
 import { isSameAccount, isSameQuota, readShared, toShared, toWindows } from '../band'
-import { playLevels, syncAlerts } from './changes'
+import { playLevels } from './changes'
 import { wake } from './clock'
+import { syncAlerts, tellLate } from './notices'
 import { arrive, tellOthers, WATCH_MS, watchPeers } from './others'
 import { closeDetail } from './rows'
 import { aside, changeIsOff, chosen, readIsOff, readReading, save } from './state'
@@ -35,7 +36,7 @@ export async function shareQuota($: EngineInterface, now: number): Promise<void>
   }
 }
 
-// Another session may have read the quota since. The one that read it gave the notice; here it is only recorded.
+// Another session may have read the quota since.
 async function adoptQuota($: EngineInterface): Promise<void> {
   const shared = await storedQuota($)
   const before = await readReading($)
@@ -46,7 +47,7 @@ async function adoptQuota($: EngineInterface): Promise<void> {
   if (!after) return
   if (after.windows.some(w => w.roseAt === now)) armRise($)
   await playLevels($, before, after, now)
-  await syncAlerts($, before, after, now, true)
+  await syncAlerts($, before, after, now, 'follower')
   await armExpiry($)
 }
 
@@ -61,6 +62,7 @@ export async function followOthers($: EngineInterface): Promise<void> {
   try {
     await applyOff($, (await $.store.get('isOff')) === true)
     await adoptQuota($)
+    await tellLate($)
   } catch {
     // no store to read: this session goes by itself
   }

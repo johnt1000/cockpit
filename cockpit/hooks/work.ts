@@ -1,5 +1,5 @@
 import type { Activity, Doing, Ended, Job, JobKind, Peer, UsageWindow, Work } from '../types'
-import { REST_ICON, cellWidth, isActive, isSameWindow, modelName, shortTokens, timeLabel, modelColor } from './band'
+import { cellWidth, isActive, isSameWindow, modelName, shortTokens, timeLabel, modelColor } from './band'
 import type { Messages } from './i18n'
 import { fit, toolName } from './lens'
 import type { Span, View } from './lens'
@@ -209,7 +209,7 @@ function endedRow(one: Ended, hasFailed: boolean, t: Messages, now: number): Row
 function jobRow(job: Job, one: Pulse | undefined, isStuck: boolean, beat: string, t: Messages, now: number): Row {
   const step = one ? now - one.since : 0
   return {
-    mark: job.kind !== 'agent' ? TASK : isStuck ? { text: REST_ICON, color: 'warning' } : { text: beat, color: modelColor(job.model) },
+    mark: job.kind !== 'agent' ? TASK : isStuck ? { text: '⚠', color: 'warning' } : { text: beat, color: modelColor(job.model) },
     label: job.label,
     model: job.model ? modelName(job.model, t) : '',
     modelTone: modelColor(job.model),

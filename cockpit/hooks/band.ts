@@ -1,4 +1,4 @@
-import type { Activity, ContextUsage, Effect, Reading, SharedQuota, UsageWindow } from '../types'
+import type { Activity, ContextUsage, Effect, Reading, SharedQuota, Told, UsageWindow } from '../types'
 import type { Messages } from './i18n'
 
 // Pure logic of the band: names, figures and animation frames. Nothing here touches the session.
@@ -150,6 +150,12 @@ export function isSameWindow(a: { resetsAt?: string }, b: { resetsAt?: string })
   return Math.abs(resetTime(a) - resetTime(b)) < HOUR_MS
 }
 
+// Of the windows that are used up, the one that resets last: the others free nothing before it does. That of a model holds back that model alone.
+export function freedLast(windows: readonly UsageWindow[]): UsageWindow | null {
+  const full = windows.filter(w => Math.round(w.percentUsed) >= 100 && !isModelWindow(w.kind) && !Number.isNaN(resetTime(w)))
+  return full.sort((a, b) => resetTime(b) - resetTime(a))[0] ?? null
+}
+
 const paceRule = (kind: string) => (kind === 'five_hour' ? PACE.hours : PACE.week)
 
 // When the window runs out if usage keeps its pace, or null when it lasts until the reset.
@@ -243,6 +249,24 @@ export function readShared(value: unknown): SharedQuota | null {
   return one.windows.every(w => typeof w?.kind === 'string' && typeof w.percentUsed === 'number') ? (one as SharedQuota) : null
 }
 
+// What the sessions already told of each window, until it resets.
+export function readTold(value: unknown, now: number): Told[] {
+  if (!Array.isArray(value)) return []
+  return (value as (Partial<Told> | null)[]).flatMap(one =>
+    typeof one?.kind === 'string' && typeof one.resetsAt === 'string' && typeof one.level === 'number' && Date.parse(one.resetsAt) > now ? [{ kind: one.kind, resetsAt: one.resetsAt, level: one.level }] : [],
+  )
+}
+
+// Two accounts on one machine reset at different times, and each has its own notices.
+const isOf = (one: Told, w: UsageWindow): boolean => one.kind === w.kind && Math.abs(Date.parse(one.resetsAt) - resetTime(w)) < SAME_RESET_MS
+
+export const isTold = (told: readonly Told[], w: UsageWindow, level: number): boolean => told.some(one => isOf(one, w) && one.level >= level)
+
+export function withTold(told: readonly Told[], news: readonly UsageWindow[], levelOf: (w: UsageWindow) => number): Told[] {
+  const more = news.flatMap(w => (w.resetsAt ? [{ kind: w.kind, resetsAt: w.resetsAt, level: levelOf(w) }] : []))
+  return [...told.filter(one => !news.some(w => isOf(one, w))), ...more]
+}
+
 // ---------- prompt cache ----------
 
 export const COLD_MIN_TOKENS = 50_000
@@ -302,14 +326,14 @@ export function isCut(exact: number, before: number | null): boolean {
 }
 
 // What stands after the context percentage: the count, or the room left once automatic compaction is near.
-// It is a warning when the last turn added more than was left at its end: two measured figures, not a forecast.
+// It is a warning, with the sign that every warning has, when the last turn added more than was left at its end: two measured figures, not a forecast.
 const ROOM_SHARE = 0.1
 export function contextCount(c: ContextUsage, data: Pick<Reading, 'compactAt' | 'endedAt' | 'growth'>, t: Messages): { text: string; isWarning: boolean } {
   const mark = c.isEstimate ? '~' : ''
   if (data.compactAt) {
     const room = Math.max(0, data.compactAt - c.tokens)
     const isWarning = data.endedAt != null && (data.growth ?? 0) > data.compactAt - data.endedAt
-    if (isWarning || room <= c.window * ROOM_SHARE) return { text: `↓${mark}${shortTokens(room, t)}`, isWarning }
+    if (isWarning || room <= c.window * ROOM_SHARE) return { text: `${isWarning ? '⚠ ' : ''}↓${mark}${shortTokens(room, t)}`, isWarning }
   }
   return { text: `${mark}${liveTokens(c.tokens, t)}/${shortTokens(c.window, t)}`, isWarning: false }
 }
@@ -457,13 +481,13 @@ export function morphStep(effect: { startedAt: number }, now: number): number {
   return Math.min(MORPH_STEPS - 1, Math.max(0, Math.floor((now - effect.startedAt) / 100)))
 }
 
-// What a narrow band gives up, in order: token counts and wording, reset times, bars. A pace warning always stays.
-export type Fit = { tokens: boolean; resets: boolean; bars: boolean }
-const LEAST: Fit = { tokens: false, resets: false, bars: false }
+// What a narrow band gives up, in order: token counts and wording, reset times, bars. What warns stays, in fewer words.
+export type Fit = { words: boolean; resets: boolean; bars: boolean }
+const LEAST: Fit = { words: false, resets: false, bars: false }
 const FITS: readonly Fit[] = [
-  { tokens: true, resets: true, bars: true },
-  { tokens: false, resets: true, bars: true },
-  { tokens: false, resets: false, bars: true },
+  { words: true, resets: true, bars: true },
+  { words: false, resets: true, bars: true },
+  { words: false, resets: false, bars: true },
   LEAST,
 ]
 

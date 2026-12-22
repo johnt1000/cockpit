@@ -14,6 +14,9 @@ export type ContextUsage = { tokens: number; window: number; percent: number; is
 // the last quota reading of any open session, kept in $.store
 export type SharedQuota = { at: number; windows: { kind: string; percentUsed: number; resetsAt?: string }[] }
 
+// a level of a quota window that some session already told the person about, kept in $.store until the window resets
+export type Told = { kind: string; resetsAt: string; level: number }
+
 export type Reading = {
   windows: UsageWindow[]
   model: string | null

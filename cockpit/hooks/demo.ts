@@ -12,7 +12,8 @@ export type Scene = {
   jobs: Work
   waiting: number
   live: number | null
-  mark: string
+  // the time left of the demo
+  left: string
   // the line under the band that says what the scene shows
   caption: string
   // the rows open under it, and what the agents in them are at
@@ -21,61 +22,85 @@ export type Scene = {
 }
 
 const HOUR = 3_600_000
-// when each scene begins, in seconds; the last figure is the end
-const STARTS = [0, 4, 10, 14, 18, 21, 24, 28, 32, 36, 39, 43, 46, 48, 55, 60, 65, 68].map(s => s * 1_000)
-export const DEMO_MS = STARTS[STARTS.length - 1] ?? 0
-export const SCENES = [
-  'rest',
-  'response',
-  'rise',
-  'pace',
-  'seventy',
-  'ninety',
-  'fresh',
-  'unused',
-  'cache',
-  'cold',
-  'tight',
-  'compacting',
-  'compacted',
-  'agents',
-  'lens',
-  'spend',
-  'model',
-] as const
-export type SceneName = (typeof SCENES)[number]
 
-export function sceneAt(elapsed: number): number {
-  const next = STARTS.findIndex(start => start > elapsed)
-  return Math.max(0, Math.min(SCENES.length - 1, (next === -1 ? STARTS.length : next) - 1))
+// The scenes in the order they play, and how many seconds each one stands.
+const LENGTHS = {
+  rest: 4,
+  response: 6,
+  rise: 4,
+  pace: 4,
+  seventy: 3,
+  ninety: 3,
+  spent: 4,
+  fresh: 4,
+  unused: 4,
+  cache: 4,
+  cold: 3,
+  tight: 4,
+  compacting: 3,
+  compacted: 3,
+  agents: 5,
+  rows: 7,
+  lens: 5,
+  spend: 5,
+  model: 3,
+} as const
+export type SceneName = keyof typeof LENGTHS
+export const SCENES = Object.keys(LENGTHS) as readonly SceneName[]
+// these open rows, and only a terminal has them
+const WITH_ROWS: readonly SceneName[] = ['rows', 'lens', 'spend']
+
+type Play = { name: SceneName; start: number; end: number }
+const listOf = (names: readonly SceneName[]): readonly Play[] => {
+  let at = 0
+  return names.map(name => {
+    const start = at
+    at += LENGTHS[name] * 1_000
+    return { name, start, end: at }
+  })
+}
+const EVERY = listOf(SCENES)
+const NO_ROWS = listOf(SCENES.filter(name => !WITH_ROWS.includes(name)))
+export const playlist = (hasRows = true): readonly Play[] => (hasRows ? EVERY : NO_ROWS)
+export const demoLength = (hasRows = true): number => playlist(hasRows).at(-1)?.end ?? 0
+
+export function sceneAt(elapsed: number, hasRows = true): number {
+  const list = playlist(hasRows)
+  const n = list.findIndex(one => elapsed < one.end)
+  return n === -1 ? list.length - 1 : n
 }
 // the middle of a scene, for whoever wants to look at one
-export function sceneTime(name: SceneName): number {
-  const i = SCENES.indexOf(name)
-  return ((STARTS[i] ?? 0) + (STARTS[i + 1] ?? 0)) / 2
+export function sceneTime(name: SceneName, hasRows = true): number {
+  const one = playlist(hasRows).find(it => it.name === name)
+  return one ? (one.start + one.end) / 2 : -1
 }
 
-const FIVE = [34, 34, 48, 62, 72, 91]
+// the 5-hour window climbs through its levels, then resets
+const FIVE: Partial<Record<SceneName, number>> = { rest: 34, response: 34, rise: 48, pace: 62, seventy: 72, ninety: 91, spent: 100 }
+const AFTER_RESET = 3
 const WINDOW = 400_000
 const COMPACT_AT = 340_000
 const BEFORE = 'claude-opus-5-5'
 const AFTER = 'claude-sonnet-5-5'
 const SMALL = 'claude-haiku-5-5'
 
-export function demoFrame(elapsed: number, origin: number, t: Messages, locale?: string): Scene {
-  const n = sceneAt(elapsed)
-  const is = (name: SceneName) => SCENES[n] === name
-  const from = (name: SceneName) => n >= SCENES.indexOf(name)
-  const at = (name: SceneName) => origin + (STARTS[SCENES.indexOf(name)] ?? 0)
-  const began = origin + (STARTS[n] ?? 0)
+export function demoFrame(elapsed: number, origin: number, t: Messages, locale?: string, hasRows = true): Scene {
+  const list = playlist(hasRows)
+  const n = sceneAt(elapsed, hasRows)
+  const { name, start, end } = list[n] ?? { name: 'rest', start: 0, end: 0 }
+  const is = (...names: SceneName[]) => names.includes(name)
+  // from one scene on, whether it plays here or not
+  const from = (one: SceneName) => SCENES.indexOf(name) >= SCENES.indexOf(one)
+  const at = (one: SceneName) => origin + (list.find(it => it.name === one)?.start ?? 0)
+  const began = origin + start
   const iso = (ms: number) => new Date(ms).toISOString()
 
-  // the 5-hour window climbs through its levels, then resets
-  const percent = FIVE[n] ?? 3
-  const before = FIVE[n - 1] ?? percent
+  const percent = FIVE[name] ?? AFTER_RESET
+  const before = FIVE[list[n - 1]?.name ?? name] ?? percent
+  const isClimbing = is('rise', 'pace', 'seventy', 'ninety', 'spent')
   const five: UsageWindow = from('fresh')
-    ? { kind: 'five_hour', percentUsed: 3, resetsAt: iso(at('fresh') + 5 * HOUR) }
-    : { kind: 'five_hour', percentUsed: percent, resetsAt: iso(origin + 2.5 * HOUR), ...(n >= 2 ? { rise: percent - (FIVE[n - 1] ?? percent), roseAt: began } : {}) }
+    ? { kind: 'five_hour', percentUsed: percent, resetsAt: iso(at('fresh') + 5 * HOUR) }
+    : { kind: 'five_hour', percentUsed: percent, resetsAt: iso(origin + 2.5 * HOUR), ...(isClimbing ? { rise: percent - before, roseAt: began } : {}) }
   // the week is half used; in one scene it is about to reset with much left
   const week: UsageWindow = { kind: 'seven_day', percentUsed: 45, resetsAt: iso(origin + (is('unused') ? 30 : 72) * HOUR) }
 
@@ -90,7 +115,7 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
     compactAt: COMPACT_AT,
     endedAt: is('tight') ? tokens : null,
     growth: is('tight') ? 30_000 : null,
-    cacheExpiresAt: is('cache') || is('cold') ? at('cold') : null,
+    cacheExpiresAt: is('cache', 'cold') ? at('cold') : null,
     recacheTokens: is('cache') ? 152_000 : null,
     coldTokens: is('cold') ? 152_000 : null,
   }
@@ -104,37 +129,47 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
         : { phase: 'idle', since: origin }
 
   const effects: Effect[] = []
-  if (n >= 2 && n <= 5) effects.push({ kind: 'level', id: 'five_hour', startedAt: began, from: before, to: percent })
-  if (is('seventy') || is('ninety')) effects.push({ kind: 'blink', id: 'five_hour', startedAt: began })
-  if (is('fresh')) effects.push({ kind: 'fresh', id: 'five_hour', startedAt: began }, { kind: 'level', id: 'five_hour', startedAt: began, from: 91, to: 3 })
+  if (isClimbing) effects.push({ kind: 'level', id: 'five_hour', startedAt: began, from: before, to: percent })
+  if (is('seventy', 'ninety')) effects.push({ kind: 'blink', id: 'five_hour', startedAt: began })
+  if (is('fresh')) effects.push({ kind: 'fresh', id: 'five_hour', startedAt: began }, { kind: 'level', id: 'five_hour', startedAt: began, from: before, to: AFTER_RESET })
   if (is('tight')) effects.push({ kind: 'level', id: 'context', startedAt: began, from: 22, to: 83 }, { kind: 'blink', id: 'context', startedAt: began })
   if (is('compacted')) effects.push({ kind: 'level', id: 'context', startedAt: began, from: 83, to: 14 })
   if (is('model')) effects.push({ kind: 'model', id: 'model', startedAt: began, from: modelName(BEFORE, t), to: modelName(AFTER, t) })
 
-  const jobs: Work = is('agents')
+  const isAtWork = is('agents', 'rows')
+  const since = at('agents')
+  const jobs: Work = isAtWork
     ? {
         jobs: [
-          { id: 'demo-a', kind: 'agent', label: t.demoJobs[0], startedAt: began - 95_000, model: AFTER },
-          { id: 'demo-b', kind: 'agent', label: t.demoJobs[1], startedAt: began - 40_000, model: AFTER },
+          { id: 'demo-a', kind: 'agent', label: t.demoJobs[0], startedAt: since - 95_000, model: AFTER },
+          { id: 'demo-b', kind: 'agent', label: t.demoJobs[1], startedAt: since - 40_000, model: AFTER },
           // one that has said nothing for a long while
-          { id: 'demo-c', kind: 'agent', label: t.demoJobs[2], startedAt: began - 420_000, model: SMALL },
+          { id: 'demo-c', kind: 'agent', label: t.demoJobs[2], startedAt: since - 420_000, model: SMALL },
+          { id: 'demo-s', kind: 'shell', label: t.demoJobs[5], startedAt: since - 1_320_000 },
         ],
-        failed: [{ id: 'demo-d', kind: 'agent', label: t.demoJobs[3], at: began - 30_000, model: SMALL }],
-        done: [{ id: 'demo-e', kind: 'agent', label: t.demoJobs[4], at: began - 12_000, model: SMALL, ms: 48_000, tokens: 31_000 }],
+        failed: [{ id: 'demo-d', kind: 'agent', label: t.demoJobs[3], at: since - 30_000, model: SMALL }],
+        done: [{ id: 'demo-e', kind: 'agent', label: t.demoJobs[4], at: since - 12_000, model: SMALL, ms: 48_000, tokens: 31_000 }],
         from: null,
-        since: began,
+        since,
       }
     : { jobs: [], failed: [], from: null, since: 0 }
 
   const pulse = new Map<string, Pulse>()
-  if (is('agents')) {
-    const seconds = Math.floor((elapsed - (STARTS[n] ?? 0)) / 1_000)
-    pulse.set('demo-a', { doing: { tool: 'Read', target: 'checkout.ts' }, since: began + seconds * 1_000, tokens: 48_000 + seconds * 900, out: 0 })
-    pulse.set('demo-b', { doing: null, since: began, tokens: 21_000 + seconds * 400, out: 0 })
-    pulse.set('demo-c', { doing: { tool: 'WebFetch', target: 'docs.example.com' }, since: began - 400_000, tokens: 90_000, out: 0 })
+  if (isAtWork) {
+    const seconds = Math.floor((elapsed + origin - since) / 1_000)
+    pulse.set('demo-a', { doing: { tool: 'Read', target: 'checkout.ts' }, since: since + seconds * 1_000, tokens: 48_000 + seconds * 900, out: 0 })
+    pulse.set('demo-b', { doing: null, since, tokens: 21_000 + seconds * 400, out: 0 })
+    pulse.set('demo-c', { doing: { tool: 'WebFetch', target: 'docs.example.com' }, since: since - 400_000, tokens: 90_000, out: 0 })
   }
-  const open: Detail | null = is('agents')
-    ? { kind: 'work', peers: [{ at: began, name: 'storefront', model: BEFORE, status: 'waiting', since: began - 40_000, doing: null, isInTurn: true, agents: 0 }] }
+  const other = { at: began, model: BEFORE, doing: null, isInTurn: true, agents: 0 }
+  const open: Detail | null = is('rows')
+    ? {
+        kind: 'work',
+        peers: [
+          { ...other, name: 'storefront', status: 'waiting', since: since - 40_000 },
+          { ...other, name: 'tools', model: AFTER, status: 'busy', since: since - 240_000, doing: { tool: 'Edit', target: 'search.ts' }, agents: 2 },
+        ],
+      }
     : is('lens')
       ? {
           kind: 'context',
@@ -160,17 +195,17 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
           }
         : null
 
-  const share = is('response') ? (elapsed - (STARTS[n] ?? 0)) / ((STARTS[n + 1] ?? 0) - (STARTS[n] ?? 0)) : 0
-  const left = Math.max(0, Math.ceil((DEMO_MS - elapsed) / 1_000))
+  const share = is('response') ? (elapsed - start) / (end - start) : 0
+  const left = Math.max(0, Math.ceil((demoLength(hasRows) - elapsed) / 1_000))
   return {
     data,
     state,
     effects,
     jobs,
-    waiting: is('agents') ? 1 : 0,
+    waiting: isAtWork ? 1 : 0,
     live: is('response') ? Math.round(72_000 + share * 17_000) : null,
-    mark: `▶ demo ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`,
-    caption: `${n + 1}/${SCENES.length} · ${t.demo[SCENES[n] ?? 'rest']}`,
+    left: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`,
+    caption: `${n + 1}/${list.length} · ${t.demo[name]}`,
     open,
     pulse,
   }

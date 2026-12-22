@@ -5,13 +5,14 @@ import { compactedContext, estimateTokens, fullerModel, isPlanRule, loadedContex
 import { MESSAGES } from './i18n'
 import type { Locale } from './i18n'
 import { agentsOf, clean, doingOf, forgiven, limitOf, NONE, noticeEnd, settled, shellLabel } from './work'
-import { alertContext, changeModel, playLevels, syncAlerts } from './session/changes'
+import { changeModel, playLevels } from './session/changes'
 import { enter, sleep, wake } from './session/clock'
 import { detectLocale, fromConfig, isReadAloud, refreshContextLimit } from './session/config'
 import { dropContext, measureFixed, measureRequest, saveGrowth, settleLive } from './session/context'
 import { agentStarted, begun, carryOver, jobEnded, pulse, restoreCarried, restWork, resumeWork, spawned, SPAWNED_MAX, taskStarted } from './session/crew'
 import { drawBand } from './session/draw'
 import { recordSpent, saveSpent, tidySpent } from './session/ledger'
+import { alertContext, syncAlerts } from './session/notices'
 import { announce, isPresent, leaveOthers, setPresence, toStatus, watchPeers } from './session/others'
 import { closeDetail, followCompaction, followSpend, lensOnShow, refreshDetail, toggleDetail } from './session/rows'
 import { applyOff, followOthers, shareQuota, startFollowing, stopFollowing } from './session/share'
@@ -84,7 +85,7 @@ export const register: Register = (on, options) => {
     if (!context) await changeLive($, () => null)
     await refreshContextLimit($)
     const loaded = await readReading($)
-    if (loaded) await syncAlerts($, null, loaded, now, true)
+    if (loaded) await syncAlerts($, null, loaded, now, 'opening')
     await armExpiry($)
     await armCache($)
     await resumeWork($)
@@ -326,7 +327,7 @@ export const register: Register = (on, options) => {
     if (after) {
       if (after.windows.some(w => w.roseAt === now)) armRise($)
       await playLevels($, before, after, now)
-      await syncAlerts($, before, after, now)
+      await syncAlerts($, before, after, now, 'reader')
       await armExpiry($)
     }
     if (e.changed?.includes('promptCache')) await armCache($)

@@ -15,6 +15,14 @@ What changed in each version of cockpit, newest first. Versions follow [semantic
 - What moves on the band, the blinking cells and the figures on their way up, takes the color of the model, as the icon does.
 - The countdown of the prompt cache leaves when you choose another model.
 
+### Warnings that arrive
+
+- On a narrow terminal what warns stays, in fewer words: `◌ ~45%` and `❄ 152k` were the first to go.
+- `↺` stands beside `⚠`, and no longer gives way to it. When the quota is used up it takes the error color and no band is too narrow for it.
+- A level of the quota is told once for all the open sessions, in the one you are at where the terminal says so. A session you have just opened tells it on its first reading, when no other one has.
+- `⚠` stands before `↓` when the next turn may not fit, and marks the agent that may be stuck. Both were told by color alone.
+- `/cockpit demo` fits a terminal of 80 columns, shows a quota that is used up, and teaches `▪` and `▸`. Off the terminal it leaves out the scenes about the rows, which are not there.
+
 ## 0.14.2 (2026-12-22)
 
 - With `animations` off, or a screen reader on, the icon and the bars hold still while agents work, the prompt cache countdown waits for the end of the turn, and the tokens by model mark the model of the conversation while it responds.

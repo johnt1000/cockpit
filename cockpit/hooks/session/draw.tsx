@@ -6,12 +6,12 @@ import {
   barParts,
   breath,
   CACHE_COUNTDOWN_MS,
-  CELLS,
   cellWidth,
   COLD_MIN_TOKENS,
   contextCount,
   effortIcon,
   effortLabel,
+  freedLast,
   icon,
   isActive,
   isBlinkOn,
@@ -37,9 +37,10 @@ import {
   unusedShare,
   windowName,
 } from '../band'
+import type { Fit } from '../band'
 import type { Messages } from '../i18n'
 import { fit, grownLens, HEADED, lensRows, rowGaps } from '../lens'
-import type { View } from '../lens'
+import type { Span, View } from '../lens'
 import { isSpendWindow, spendRows } from '../spend'
 import { AGENT_ICON, agentsOf, crewRise, shownActivity, workRows } from '../work'
 import { pulse } from './crew'
@@ -58,6 +59,35 @@ const usageColor = (p: number, top = 90) => (p >= top ? 'error' : p >= 70 ? 'war
 
 type Draw = MatchedHook<'ui.render', { component: 'AbovePrompt' }>
 
+// A run of text on the band, in one tone. How wide the band is and how it is drawn both come from these.
+type Run = Span & { key: string; isInverse?: boolean }
+
+// What stands for one window of the quota, or for the context.
+type Item = {
+  id: string
+  label: string
+  color: 'success' | 'warning' | 'error'
+  bar: { filled: string; gained: string; empty: string }
+  percent: string
+  isRising: boolean
+  isBlinking: boolean
+  // the window has just reset
+  isFresh: boolean
+  rise?: string
+  // when it runs out at the current pace
+  out?: string
+  // the share that is about to go unused
+  unused?: number
+  reset?: string
+  // the quota is used up until that reset
+  isSpent?: boolean
+  count?: string
+  isTight?: boolean
+}
+
+// Pieces have a space between them, and the runs of one piece none.
+const widthOf = (pieces: readonly Run[][]): number => pieces.reduce((n, piece) => piece.reduce((m, run) => m + cellWidth(run.text), n), Math.max(0, pieces.length - 1))
+
 // The models at work right now: the conversation's while it responds, and those of the agents running.
 function workingModels(isAtWork: boolean, jobs: Work, data: Reading, t: Messages): Set<string> {
   const names = new Set(agentsOf(jobs).flatMap(job => (job.model ? [modelName(job.model, t)] : [])))
@@ -71,7 +101,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   // read before anything can leave: a demo starts on a band that is off as well, and this is what draws it
   await readTick($)
   // a demo draws its scene in place of what the session holds, off or not, and leaves all of it as it is
-  const scene = e.props.hasSurvey ? null : await demoScene($, held)
+  const scene = e.props.hasSurvey ? null : await demoScene($, held, e.surface === 'terminal')
   const data = scene ? scene.data : held
   if (e.props.hasSurvey || data === null || (!scene && (await readIsOff($)))) return next(e)
 
@@ -86,31 +116,34 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const isWorking = state.phase === 'working'
   const isCompacting = state.phase === 'compacting'
   const jobs: Work = scene ? scene.jobs : await readWork($)
-  const open = scene ? (e.surface === 'terminal' ? scene.open : null) : isClickable ? await readDetail($) : null
+  const open = scene ? scene.open : isClickable ? await readDetail($) : null
   const caption = scene ? scene.caption : ''
   const shownState = shownActivity(state, jobs, now)
-  const atWork = agentsOf(jobs).length
-  const failures = jobs.failed.filter(one => one.kind === 'agent').length
-  const failCount = failures ? `✗${failures}` : ''
-  const agentCount = atWork ? `×${atWork}` : ''
-  const waitingNow = scene ? scene.waiting : await readWaiting($)
-  const waitCount = waitingNow ? `◆${waitingNow}` : ''
-  const mark = scene ? scene.mark : ''
-  const marks = [agentCount, failCount, waitCount].filter(Boolean).join(' ')
   // agents spend the quota, not this conversation's context
   const hasTip = (id: string) => chosen.isAnimated && isTipOn(id === 'context' ? state : shownState, now)
   const hasFailed = state.phase === 'failed' && isActive(state, now)
+  // the model of the conversation, in the color of its family
+  const tone = modelColor(data.model)
 
+  // ---------- the model, and what is at work ----------
+  const atWork = agentsOf(jobs).length
+  const failures = jobs.failed.filter(one => one.kind === 'agent').length
+  const waiting = scene ? scene.waiting : await readWaiting($)
   const change = running.find(one => one.kind === 'model')
   const nameParts =
     change?.kind === 'model'
       ? morphFrame({ from: change.from, to: change.to, step: morphStep(change, now) })
       : [{ text: modelName(data.model, t), isParticle: false }]
+  const head: Run[][] = [
+    nameParts.map((part, i): Run => ({ key: `name-${i}`, text: part.text, color: part.isParticle ? 'warning' : tone, isBold: !part.isParticle })),
+    atWork ? [{ key: 'count', text: `×${atWork}`, color: tone } as const] : [],
+    failures ? [{ key: 'failed', text: `✗${failures}`, color: 'error' } as const] : [],
+    waiting ? [{ key: 'waiting', text: `◆${waiting}`, color: 'warning' } as const] : [],
+  ].filter(piece => piece.length > 0)
   const effort = effortLabel(data.effort, t)
-  // the model of the conversation, in the color of its family
-  const tone = modelColor(data.model)
 
-  const item = (id: string, label: string, percent: number, isLive = false) => {
+  // ---------- the quota and the context ----------
+  const item = (id: string, label: string, percent: number, isLive = false): Item => {
     const move = running.find(one => one.kind === 'level' && one.id === id)
     const from = move?.kind === 'level' ? move.from : percent
     const isRising = move?.kind === 'level' && move.to > move.from
@@ -126,145 +159,118 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
       percent: `${String(Math.round(shown)).padStart(String(Math.round(percent)).length, '\u00a0')}%`,
       isRising,
       isBlinking: blink !== undefined && isBlinkOn(blink, now),
-      rise: '',
-      warning: '',
-      warningWord: '',
-      unused: '',
-      reset: '',
       isFresh: running.some(one => one.kind === 'fresh' && one.id === id),
-      tokens: '',
-      isTight: false,
     }
   }
 
-  const items = levels(data)
-    .filter(level => level.window)
-    .map(({ id, percent, window: w }) => {
-      const base = item(id, windowName(id, t), percent)
-      if (!w) return base
-      const eta = paceEta(w, now)
-      const unused = unusedShare(w, now)
-      // while agents work, all they added; otherwise the last step, for a minute
-      const rise = crewRise(jobs, w) || (w.roseAt !== undefined && now - w.roseAt < RISE_VISIBLE_MS ? (w.rise ?? 0) : 0)
-      const resetAt = w.resetsAt ? timeLabel(Date.parse(w.resetsAt), now, t) : ''
-      return {
-        ...base,
+  // of the windows used up, the one that keeps the person waiting
+  const lastFull = freedLast(data.windows)
+  const items: Item[] = levels(data).flatMap(({ id, percent, window: w }) => {
+    if (!w) return []
+    const eta = paceEta(w, now)
+    // while agents work, all they added; otherwise the last step, for a minute
+    const rise = crewRise(jobs, w) || (w.roseAt !== undefined && now - w.roseAt < RISE_VISIBLE_MS ? (w.rise ?? 0) : 0)
+    return [
+      {
+        ...item(id, windowName(id, t), percent),
         rise: rise > 0 ? `↑${localNumber(rise, t)}` : '',
-        // on pace to run out before the reset: say when, in place of the reset
-        warning: eta !== null ? runsOutLabel(eta, now, t) : '',
-        warningWord: t.runsOut,
-        unused: unused !== null ? `◌ ${t.unused.replace('{n}', String(unused))}` : '',
-        reset: eta === null && resetAt ? `↺ ${resetAt}` : '',
-      }
-    })
+        out: eta !== null ? runsOutLabel(eta, now, t) : '',
+        unused: unusedShare(w, now) ?? 0,
+        reset: w.resetsAt ? timeLabel(Date.parse(w.resetsAt), now, t) : '',
+        isSpent: w === lastFull,
+      },
+    ]
+  })
   const shownLive = scene ? scene.live : await readLive($)
   // the total a request reported is exact; what is counted from the text coming in is not
   const context = liveContext(data, shownLive, !scene && gauge.isMeasured && gauge.streamed === 0 && shownLive === gauge.anchor)
   if (context) {
     const count = contextCount(context, data, t)
     const base = item('context', t.context, context.percent, true)
-    items.push(isCompacting ? { ...base, bar: chosen.isAnimated ? squeezedBar(context.percent, state, now) : base.bar, tokens: t.compacting } : { ...base, tokens: count.text, isTight: count.isWarning })
+    items.push(isCompacting ? { ...base, bar: chosen.isAnimated ? squeezedBar(context.percent, state, now) : base.bar, count: t.compacting } : { ...base, count: count.text, isTight: count.isWarning })
   } else if (running.some(one => one.kind === 'level' && one.id === 'context')) {
     // draining after a compaction
     items.push(item('context', t.context, 0))
   }
 
+  // What an item says, in as many words as there is room for. What warns stays on the narrowest band.
+  const piecesOf = (one: Item, d: Fit): Run[][] => {
+    const pieces: Run[][] = [
+      [{ key: 'label', text: one.label, color: one.color, isInverse: one.isBlinking }],
+      d.bars
+        ? barParts(one.bar, hasTip(one.id)).map(({ text, tone: part }): Run =>
+            part === 'empty' ? { key: part, text, isDim: true } : { key: part, text, color: part === 'filled' ? one.color : tone, isDim: part === 'tip' },
+          )
+        : [],
+      [{ key: 'percent', text: one.percent, color: one.isRising ? tone : one.color, isBold: true }],
+    ]
+    if (one.rise) pieces.push([one.out ? { key: 'rise', text: one.rise, color: 'warning' } : { key: 'rise', text: one.rise, isDim: true }])
+    if (one.out) pieces.push([{ key: 'warning', text: `⚠ ${d.words ? `${t.runsOut} ` : ''}${one.out}`, color: 'warning' }])
+    if (one.unused) pieces.push([{ key: 'unused', text: `◌ ${d.words ? t.unused.replace('{n}', String(one.unused)) : `~${one.unused}%`}`, color: 'suggestion' }])
+    if (one.isFresh) pieces.push([{ key: 'fresh', text: '✦', color: 'success' }])
+    else if (one.reset && one.isSpent) pieces.push([{ key: 'reset', text: `↺ ${one.reset}`, color: 'error' }])
+    else if (one.reset && d.resets) pieces.push([{ key: 'reset', text: `↺ ${one.reset}`, isDim: true }])
+    if (one.count && one.isTight) pieces.push([{ key: 'tokens', text: one.count, color: 'warning' }])
+    else if (one.count && d.words) pieces.push([{ key: 'tokens', text: one.count, isDim: true }])
+    return pieces.filter(piece => piece.length > 0)
+  }
+
+  // ---------- the prompt cache ----------
   const isPending = data.windows.length === 0 && !data.hasNoQuota
   const cacheLeft = data.cacheExpiresAt ? data.cacheExpiresAt - now : 0
   // with the animations off the activity stays idle, and the turn tells by itself
   const isResting = !isWorking && !isCompacting && (scene !== null || !mainTurn.isOpen)
   const isCounting = isResting && cacheLeft > 0 && cacheLeft <= CACHE_COUNTDOWN_MS
-  const cacheText = (hasTokens: boolean) => {
+  const cacheText = (d: Fit): string => {
+    const word = d.words ? `${t.cache} ` : ''
     if (isCounting) {
       const left = `${Math.floor(cacheLeft / 60_000)}:${String(Math.floor((cacheLeft % 60_000) / 1_000)).padStart(2, '0')}`
-      const weight = hasTokens && (data.recacheTokens ?? 0) >= COLD_MIN_TOKENS ? ` · ${shortTokens(data.recacheTokens ?? 0, t)}` : ''
-      return `◷ ${t.cache} ${left}${weight}`
+      const weight = d.words && (data.recacheTokens ?? 0) >= COLD_MIN_TOKENS ? ` · ${shortTokens(data.recacheTokens ?? 0, t)}` : ''
+      return `◷ ${word}${left}${weight}`
     }
-    return isResting && hasTokens && cacheLeft <= 0 && data.coldTokens ? `❄ ${t.cache} ${shortTokens(data.coldTokens, t)}` : ''
+    return isResting && cacheLeft <= 0 && data.coldTokens ? `❄ ${word}${shortTokens(data.coldTokens, t)}` : ''
   }
 
-  const warningText = (one: { warning: string; warningWord: string }, hasWord: boolean) =>
-    one.warning ? `⚠ ${hasWord ? `${one.warningWord} ` : ''}${one.warning}` : ''
-
-  // 2 cells between groups, 1 inside a group
+  // ---------- what fits ----------
+  const markOf = (d: Fit): string => (scene ? `▶ ${d.words ? 'demo ' : ''}${scene.left}` : '')
+  // two cells between the groups; the icon and the effort's come with a space after them
   const shape = pickFit(e.props.bodyColumns, d => {
-    const head = (mark ? cellWidth(mark) + 2 : 0) + 2 + cellWidth(nameParts.map(p => p.text).join('')) + (marks ? 1 + cellWidth(marks) : 0) + (effort ? 4 + cellWidth(effort) : 0)
-    const pending = isPending ? 2 + cellWidth(t.quotaPending) : 0
-    const cache = cacheText(d.tokens)
-    const tail = cache ? 2 + cellWidth(cache) : 0
-    return items.reduce((n, one) => {
-      const time = one.isFresh ? '✦' : d.resets ? one.reset : ''
-      const parts = [one.label, one.percent, one.rise, warningText(one, d.tokens), d.resets ? one.unused : '', time, d.tokens || one.isTight ? one.tokens : '']
-      return n + 1 + (d.bars ? CELLS + 1 : 0) + parts.reduce((m, part) => m + (part ? cellWidth(part) + 1 : 0), 0)
-    }, head + pending + tail)
+    const groups = [
+      cellWidth(markOf(d)),
+      2 + widthOf(head),
+      effort ? 2 + cellWidth(effort) : 0,
+      isPending && d.words ? cellWidth(t.quotaPending) : 0,
+      ...items.map(one => widthOf(piecesOf(one, d))),
+      cellWidth(cacheText(d)),
+    ].filter(cells => cells > 0)
+    return groups.reduce((n, cells) => n + cells, 2 * (groups.length - 1))
   })
+  const cache = cacheText(shape)
+  const mark = markOf(shape)
 
-  const cache = cacheText(shape.tokens)
   // the rows an item opens; both quota windows open the same ones
   const opens = (id: string): Detail['kind'] | null => (!isClickable ? null : id === 'context' ? 'context' : isSpendWindow(id) ? 'spend' : null)
+  const written = (run: Run, link: { isOpen?: boolean; hasHover?: boolean } = {}) => (
+    <Text key={run.key} color={run.color} dimColor={run.isDim} bold={run.isBold} inverse={run.isInverse} underline={link.isOpen} hover={link.hasHover ? { underline: true } : undefined}>
+      {run.text}
+    </Text>
+  )
+  // pieces in one line of a Button, which lays out only text: the spaces between them are text too
+  const spaced = (pieces: ReturnType<typeof written>[][]) =>
+    pieces.flatMap((piece, i) => (i === 0 ? piece : [<Text key={`space-${i}`} dimColor>{' '}</Text>, ...piece]))
 
-  // An item as runs of text with a space between them. A Button lays out only text inline, so the bar stays a run of its own.
-  const pieces = (one: (typeof items)[number]) =>
-    [
-      [
-        <Text key="label" color={one.color} inverse={one.isBlinking} underline={open !== null && open.kind === opens(one.id)} hover={opens(one.id) ? { underline: true } : undefined}>
-          {one.label}
-        </Text>,
-      ],
-      shape.bars
-        ? barParts(one.bar, hasTip(one.id)).map(part =>
-            part.tone === 'empty' ? (
-              <Text key={part.tone} dimColor>
-                {part.text}
-              </Text>
-            ) : (
-              <Text key={part.tone} color={part.tone === 'filled' ? one.color : tone} dimColor={part.tone === 'tip'}>
-                {part.text}
-              </Text>
-            ),
-          )
-        : [],
-      [
-        <Text key="percent" color={one.isRising ? tone : one.color} bold>
-          {one.percent}
-        </Text>,
-      ],
-      one.rise ? [one.warning ? <Text key="rise" color="warning">{one.rise}</Text> : <Text key="rise" dimColor>{one.rise}</Text>] : [],
-      one.warning ? [<Text key="warning" color="warning">{warningText(one, shape.tokens)}</Text>] : [],
-      shape.resets && one.unused ? [<Text key="unused" color="suggestion">{one.unused}</Text>] : [],
-      one.isFresh ? [<Text key="fresh" color="success">✦</Text>] : [],
-      !one.isFresh && shape.resets && one.reset ? [<Text key="reset" dimColor>{one.reset}</Text>] : [],
-      one.isTight
-        ? [<Text key="tokens" color="warning">{one.tokens}</Text>]
-        : shape.tokens && one.tokens
-          ? [<Text key="tokens" dimColor>{one.tokens}</Text>]
-          : [],
-    ].filter(piece => piece.length > 0)
-
-  const isWorkOpen = open?.kind === 'work'
-  const onHover = isClickable ? { underline: true } : undefined
   // the name opens the rows of what is at work, with anything at work or not
-  const name = [
-    ...nameParts.map((part, i) => (
-      <Text key={`name-${i}`} color={part.isParticle ? 'warning' : tone} bold={!part.isParticle} underline={isWorkOpen} hover={onHover}>
-        {part.text}
-      </Text>
-    )),
-    ...(marks ? [<Text key="marks" dimColor>{' '}</Text>] : []),
-    agentCount ? [<Text key="count" color={tone} underline={isWorkOpen} hover={onHover}>{agentCount}</Text>] : [],
-    agentCount && failCount ? [<Text key="space" dimColor>{' '}</Text>] : [],
-    failCount ? [<Text key="failed" color="error" underline={isWorkOpen} hover={onHover}>{failCount}</Text>] : [],
-    (agentCount || failCount) && waitCount ? [<Text key="space-2" dimColor>{' '}</Text>] : [],
-    waitCount ? [<Text key="waiting" color="warning" underline={isWorkOpen} hover={onHover}>{waitCount}</Text>] : [],
-  ].flat()
+  const name = spaced(head.map(piece => piece.map(run => written(run, { isOpen: open?.kind === 'work', hasHover: isClickable }))))
 
+  // ---------- the rows ----------
   // the band keeps its row, so the rest never scrolls; on a short terminal the rows take the margin too
   const maxRows = (e.props.maxRows ?? 24) - (caption ? 1 : 0)
   const room = Math.min(open?.kind === 'work' ? WORK_ROWS : DETAIL_ROWS, maxRows - 1)
   const columns = e.props.bodyColumns ?? 80
+  const beat = chosen.isAnimated ? breath(now) : AGENT_ICON
   const under = (): View => {
-    if (open?.kind === 'work') return workRows(jobs, scene ? scene.pulse : pulse, open.peers, t, now, columns, room, chosen.isAnimated ? breath(now) : AGENT_ICON)
-    if (open?.kind === 'spend') return { rows: spendRows(open.spend, t, now, columns, room, modelName(data.model, t), workingModels(!isResting, jobs, data, t), chosen.isAnimated ? breath(now) : AGENT_ICON), breaks: HEADED }
+    if (open?.kind === 'work') return workRows(jobs, scene ? scene.pulse : pulse, open.peers, t, now, columns, room, beat)
+    if (open?.kind === 'spend') return { rows: spendRows(open.spend, t, now, columns, room, modelName(data.model, t), workingModels(!isResting, jobs, data, t), beat), breaks: HEADED }
     return { rows: open?.kind === 'context' && context ? lensRows(grownLens(open.lens, context.tokens, gauge.said), t, columns, room) : [], breaks: HEADED }
   }
   const view = under()
@@ -295,18 +301,20 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
             {effortIcon(data.effort)} {effort}
           </Text>
         ) : null}
-        {isPending ? <Text dimColor>{t.quotaPending}</Text> : null}
+        {isPending && shape.words ? <Text dimColor>{t.quotaPending}</Text> : null}
         {items.map(one => {
           const kind = opens(one.id)
+          // the label stands for the whole item: it is underlined while the rows are open, and under the pointer
+          const pieces = piecesOf(one, shape).map(piece => piece.map(run => written(run, run.key === 'label' ? { isOpen: open !== null && open.kind === kind, hasHover: kind !== null } : {})))
           return kind ? (
             <Box key={`${one.id}-hover`}>
               <Button key={one.id} plain hover={CALM} onPress={() => toggleDetail($, kind)}>
-                {pieces(one).flatMap((piece, i) => (i === 0 ? piece : [<Text key={`space-${i}`} dimColor>{' '}</Text>, ...piece]))}
+                {spaced(pieces)}
               </Button>
             </Box>
           ) : (
             <Box key={one.id} gap="xs">
-              {pieces(one).map((piece, i) => (piece.length === 1 ? piece[0] : <Box key={`piece-${i}`}>{piece}</Box>))}
+              {pieces.map((piece, i) => (piece.length === 1 ? piece[0] : <Box key={`piece-${i}`}>{piece}</Box>))}
             </Box>
           )
         })}
