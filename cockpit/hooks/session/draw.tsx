@@ -44,7 +44,7 @@ import { isSpendWindow, spendRows } from '../spend'
 import { AGENT_ICON, agentsOf, crewRise, shownActivity, workRows } from '../work'
 import { pulse } from './crew'
 import { toggleDetail } from './rows'
-import { gauge, mainTurn, messagesFor, readActivity, readDetail, readEffects, readIsOff, readLive, readReading, readTick, readWaiting, readWork } from './state'
+import { chosen, gauge, mainTurn, messagesFor, readActivity, readDetail, readEffects, readIsOff, readLive, readReading, readTick, readWaiting, readWork } from './state'
 import { demoScene } from './tour'
 
 // The band, and the rows open under it.
@@ -66,7 +66,7 @@ function workingModels(isAtWork: boolean, jobs: Work, data: Reading, t: Messages
 }
 
 // The drawing, from what the session holds or from a scene of the demo. It changes nothing.
-export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next: Parameters<Draw>[2], isAnimated: boolean): Promise<Awaited<ReturnType<Draw>>> {
+export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next: Parameters<Draw>[2]): Promise<Awaited<ReturnType<Draw>>> {
   const held = await readReading($)
   // read before anything can leave: a demo starts on a band that is off as well, and this is what draws it
   await readTick($)
@@ -81,7 +81,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const now = await $.clock.now()
   const state = scene ? scene.state : await readActivity($)
   // with the animations off the ✦ stays, which is a sign and not a movement
-  const running = (scene ? scene.effects.filter(one => isAnimated || one.kind === 'fresh') : await readEffects($)).filter(one => isRunning(one, now))
+  const running = (scene ? scene.effects.filter(one => chosen.isAnimated || one.kind === 'fresh') : await readEffects($)).filter(one => isRunning(one, now))
   const t = messagesFor(data)
   const isWorking = state.phase === 'working'
   const isCompacting = state.phase === 'compacting'
@@ -98,7 +98,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const mark = scene ? scene.mark : ''
   const marks = [agentCount, failCount, waitCount].filter(Boolean).join(' ')
   // agents spend the quota, not this conversation's context
-  const hasTip = (id: string) => isAnimated && isTipOn(id === 'context' ? state : shownState, now)
+  const hasTip = (id: string) => chosen.isAnimated && isTipOn(id === 'context' ? state : shownState, now)
   const hasFailed = state.phase === 'failed' && isActive(state, now)
 
   const change = running.find(one => one.kind === 'model')
@@ -163,7 +163,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   if (context) {
     const count = contextCount(context, data, t)
     const base = item('context', t.context, context.percent, true)
-    items.push(isCompacting ? { ...base, bar: isAnimated ? squeezedBar(context.percent, state, now) : base.bar, tokens: t.compacting } : { ...base, tokens: count.text, isTight: count.isWarning })
+    items.push(isCompacting ? { ...base, bar: chosen.isAnimated ? squeezedBar(context.percent, state, now) : base.bar, tokens: t.compacting } : { ...base, tokens: count.text, isTight: count.isWarning })
   } else if (running.some(one => one.kind === 'level' && one.id === 'context')) {
     // draining after a compaction
     items.push(item('context', t.context, 0))
@@ -263,8 +263,8 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const room = Math.min(open?.kind === 'work' ? WORK_ROWS : DETAIL_ROWS, maxRows - 1)
   const columns = e.props.bodyColumns ?? 80
   const under = (): View => {
-    if (open?.kind === 'work') return workRows(jobs, scene ? scene.pulse : pulse, open.peers, t, now, columns, room, isAnimated ? breath(now) : AGENT_ICON)
-    if (open?.kind === 'spend') return { rows: spendRows(open.spend, t, now, columns, room, modelName(data.model, t), workingModels(!isResting, jobs, data, t), isAnimated ? breath(now) : AGENT_ICON), breaks: HEADED }
+    if (open?.kind === 'work') return workRows(jobs, scene ? scene.pulse : pulse, open.peers, t, now, columns, room, chosen.isAnimated ? breath(now) : AGENT_ICON)
+    if (open?.kind === 'spend') return { rows: spendRows(open.spend, t, now, columns, room, modelName(data.model, t), workingModels(!isResting, jobs, data, t), chosen.isAnimated ? breath(now) : AGENT_ICON), breaks: HEADED }
     return { rows: open?.kind === 'context' && context ? lensRows(grownLens(open.lens, context.tokens, gauge.said), t, columns, room) : [], breaks: HEADED }
   }
   const view = under()
@@ -278,7 +278,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
         {mark ? <Text color="suggestion">{mark}</Text> : null}
         <Box gap="xs">
           <Text color={hasFailed ? 'error' : tone} bold>
-            {isAnimated ? icon(shownState, now) : REST_ICON}
+            {chosen.isAnimated ? icon(shownState, now) : REST_ICON}
           </Text>
           {isClickable ? (
             <Box key="work-hover">

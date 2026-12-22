@@ -9,6 +9,7 @@ import {
   changeEffects,
   changeLive,
   changeTick,
+  chosen,
   IDLE,
   liveTarget,
   readActivity,
@@ -92,8 +93,8 @@ export async function play($: EngineInterface, effect: Effect): Promise<void> {
 }
 
 // A sign that stays for a few seconds is news, and not a movement: with the animations off one timer takes it away.
-export async function show($: EngineInterface, effect: Effect, isAnimated: boolean): Promise<void> {
-  if (isAnimated) return play($, effect)
+export async function show($: EngineInterface, effect: Effect): Promise<void> {
+  if (chosen.isAnimated) return play($, effect)
   await changeEffects($, list => [...list.filter(one => one.kind !== effect.kind || one.id !== effect.id), effect])
   $.clock.after(EFFECT_MS[effect.kind], () => {
     aside(dropOver($))

@@ -3,13 +3,13 @@ import type { EngineInterface, ModelUsage } from 'claude-code'
 import type { ContextUsage } from '../../types'
 import { fixedTokens, isCut, liveContext, withLimit } from '../band'
 import { play, wake } from './clock'
-import { changeLive, forgetLive, gauge, liveTarget, readLive, readReading, save } from './state'
+import { changeLive, chosen, forgetLive, gauge, liveTarget, readLive, readReading, save } from './state'
 
 // What happens to the context figure: a request or a turn that ends, a conversation that was cut, a compaction.
 
 // A request is over, and the total it reports is exact. `one` is what the text coming in was counted as: what had been said before it,
 // and how much of it went into the tools it calls. What opens a turn is the person's message.
-export async function measureRequest($: EngineInterface, usage: ModelUsage, one: { said: number; calls: number; isFirst: boolean }, isAnimated: boolean): Promise<void> {
+export async function measureRequest($: EngineInterface, usage: ModelUsage, one: { said: number; calls: number; isFirst: boolean }): Promise<void> {
   const before = gauge.anchor
   const total = usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens + usage.output_tokens
   gauge.anchor = total
@@ -19,15 +19,15 @@ export async function measureRequest($: EngineInterface, usage: ModelUsage, one:
   gauge.said = one.said + opened + Math.max(0, usage.output_tokens - one.calls)
   if (isCut(total, before)) await correctContext($, total)
   // nothing climbs with the animations off: the figure moves once for each request
-  else if (!isAnimated) await changeLive($, () => total)
+  else if (!chosen.isAnimated) await changeLive($, () => total)
 }
 
 // The response is over: what is left to climb still climbs, and an estimate that ran high is corrected.
-export async function settleLive($: EngineInterface, isAnimated: boolean): Promise<void> {
+export async function settleLive($: EngineInterface): Promise<void> {
   const target = liveTarget()
   if (target === null) return
   const shown = await readLive($)
-  if (!isAnimated || shown === null || shown > target) await changeLive($, () => target)
+  if (!chosen.isAnimated || shown === null || shown > target) await changeLive($, () => target)
   else if (shown < target) wake($)
 }
 
@@ -61,14 +61,14 @@ export async function correctContext($: EngineInterface, tokens: number): Promis
 }
 
 // After a compaction the bar falls to the estimated new level. With no estimate it drains, and the item leaves until the next response.
-export async function dropContext($: EngineInterface, before: ContextUsage | null, after: ContextUsage | null, isAnimated: boolean): Promise<void> {
+export async function dropContext($: EngineInterface, before: ContextUsage | null, after: ContextUsage | null): Promise<void> {
   const data = await readReading($)
   const shown = data ? liveContext({ ...data, context: before }, await readLive($)) : null
   forgetLive()
   gauge.anchor = after?.tokens ?? null
   await changeLive($, () => null)
   await save($, previous => ({ ...previous, growth: null, endedAt: null, context: after, recacheTokens: null, coldTokens: null }))
-  if (!shown || !isAnimated) return
+  if (!shown || !chosen.isAnimated) return
   const to = after ? withLimit(after, data?.contextLimit).percent : 0
   await play($, { kind: 'level', id: 'context', startedAt: await $.clock.now(), from: shown.percent, to })
 }

@@ -23,6 +23,7 @@ import {
   changeLive,
   changeTick,
   changeWork,
+  chosen,
   forgetLive,
   gauge,
   IDLE,
@@ -42,12 +43,12 @@ const HEARD_TOKENS = 200
 
 export const register: Register = (on, options) => {
   const canMove = options.animations !== false
-  let isAnimated = canMove
-  const hasAlerts = options.alerts !== false
+  chosen.isAnimated = canMove
+  chosen.hasAlerts = options.alerts !== false
 
   on('session.start', async ($, e, next) => {
     const r = await next(e)
-    isAnimated = canMove && !(await isReadAloud($))
+    chosen.isAnimated = canMove && !(await isReadAloud($))
     // a reload can cut an animation short
     await changeEffects($, () => [])
     await changeActivity($, () => IDLE)
@@ -83,14 +84,14 @@ export const register: Register = (on, options) => {
     if (!context) await changeLive($, () => null)
     await refreshContextLimit($)
     const loaded = await readReading($)
-    if (loaded) await syncAlerts($, null, loaded, now, { hasAlerts: false, isAnimated })
-    await armExpiry($, isAnimated)
-    await armCache($, isAnimated)
-    await resumeWork($, isAnimated)
-    await followOthers($, isAnimated)
+    if (loaded) await syncAlerts($, null, loaded, now, true)
+    await armExpiry($)
+    await armCache($)
+    await resumeWork($)
+    await followOthers($)
     await tidySpent($)
     try {
-      if (e.isInteractive) startFollowing($, () => isAnimated)
+      if (e.isInteractive) startFollowing($)
       const { description } = MESSAGES[locale].command
       await $.command.register({ name: 'cockpit', description, argumentHint: '[on|off|demo]', immediate: true })
     } catch {
@@ -112,7 +113,7 @@ export const register: Register = (on, options) => {
     const word = e.args.trim().toLowerCase()
     if (word === 'demo') {
       const wasOn = isDemoOn()
-      await (wasOn ? stopDemo($) : startDemo($, isAnimated))
+      await (wasOn ? stopDemo($) : startDemo($))
       return { text: wasOn ? t.command.demoOver : t.command.demo, isTextDisplayOnly: true }
     }
     if (word !== '' && word !== 'on' && word !== 'off') return { text: t.command.usage, isTextDisplayOnly: true }
@@ -126,7 +127,7 @@ export const register: Register = (on, options) => {
     const next = word === '' ? !current : word === 'off'
     // a demo plays with the band off as well, but not past the moment it is turned off
     if (next) await stopDemo($)
-    await applyOff($, next, isAnimated)
+    await applyOff($, next)
     try {
       await $.store.set('isOff', next)
     } catch {
@@ -144,7 +145,7 @@ export const register: Register = (on, options) => {
       // an agent that is over can be woken again, so its name is kept: the oldest go once there are many
       if (spawned.size >= SPAWNED_MAX && !spawned.has(r.agentId)) for (const old of [...spawned.keys()].slice(0, spawned.size - SPAWNED_MAX + 1)) if (!begun.has(old)) spawned.delete(old)
       if (!e.resume || !spawned.has(r.agentId)) spawned.set(r.agentId, { label, model: r.model, runId: e.workflow?.runId, parentId: e.parentAgentId })
-      await agentStarted($, r.agentId, isAnimated)
+      await agentStarted($, r.agentId)
     }
     return r
   })
@@ -217,8 +218,8 @@ export const register: Register = (on, options) => {
         const tokens = Math.max((await readLive($)) ?? 0, (await readReading($))?.context?.tokens ?? 0)
         if (tokens > 0) gauge.anchor = tokens
       }
-      isAnimated = canMove && !(await isReadAloud($))
-      if (isAnimated) await enter($, 'working')
+      chosen.isAnimated = canMove && !(await isReadAloud($))
+      if (chosen.isAnimated) await enter($, 'working')
       else {
         sleep()
         await changeTick($, n => (n + 1) % 1_000_000)
@@ -226,7 +227,7 @@ export const register: Register = (on, options) => {
     } else {
       // one that had ended its turn can be sent back to work
       begun.set(e.agentId, await $.clock.now())
-      await agentStarted($, e.agentId, isAnimated)
+      await agentStarted($, e.agentId)
     }
     return next(e)
   })
@@ -273,7 +274,7 @@ export const register: Register = (on, options) => {
       return r
     }
     const effort = typeof e.effort === 'string' ? e.effort : typeof e.effort === 'number' ? String(e.effort) : null
-    if (e.model) await changeModel($, e.model, isAnimated)
+    if (e.model) await changeModel($, e.model)
     // a model without effort levels sends none
     if ((await readReading($))?.effort !== effort) await save($, previous => ({ ...previous, effort }))
 
@@ -292,8 +293,8 @@ export const register: Register = (on, options) => {
         gauge.streamed += tokens
         calls += tokens
       } else if (chunk.kind === 'stop' && chunk.usage) {
-        await measureRequest($, chunk.usage, { said, calls, isFirst: e.index === 0 }, isAnimated)
-        await alertContext($, { hasAlerts: hasAlerts && !(await readIsOff($)), isAnimated })
+        await measureRequest($, chunk.usage, { said, calls, isFirst: e.index === 0 })
+        await alertContext($)
         await recordSpent($, chunk.usage, e.model)
         followSpend($)
       }
@@ -324,11 +325,11 @@ export const register: Register = (on, options) => {
     const after = await readReading($)
     if (after) {
       if (after.windows.some(w => w.roseAt === now)) armRise($)
-      await playLevels($, before, after, now, isAnimated)
-      await syncAlerts($, before, after, now, { hasAlerts: hasAlerts && !(await readIsOff($)), isAnimated })
-      await armExpiry($, isAnimated)
+      await playLevels($, before, after, now)
+      await syncAlerts($, before, after, now)
+      await armExpiry($)
     }
-    if (e.changed?.includes('promptCache')) await armCache($, isAnimated)
+    if (e.changed?.includes('promptCache')) await armCache($)
     if (e.rateLimits.length) await shareQuota($, now)
     await refreshDetail($)
     return r
@@ -343,11 +344,11 @@ export const register: Register = (on, options) => {
     const fixed = await measureFixed($)
     gauge.compactions += 1
     try {
-      if (isAnimated) await enter($, 'compacting')
+      if (chosen.isAnimated) await enter($, 'compacting')
       const r = await next(e)
       try {
         if (r.skip === undefined) {
-          await dropContext($, before, before && compactedContext(before, fixed, r.tokensAfter), isAnimated)
+          await dropContext($, before, before && compactedContext(before, fixed, r.tokensAfter))
           if (onShow !== null) followCompaction($, onShow)
         }
       } catch {
@@ -371,15 +372,15 @@ export const register: Register = (on, options) => {
       mainTurn.isOpen = false
       mainTurn.doing = null
       announce($)
-      await settleLive($, isAnimated)
+      await settleLive($)
       await saveGrowth($)
       aside(refreshDetail($))
       if (e.reason === 'answer') await save($, previous => ({ ...previous, hasNoQuota: previous.windows.length === 0 }))
       const hasFailed = e.reason === 'error' || e.reason === 'refusal'
       if (hasFailed) await enter($, 'failed')
-      else if (isAnimated) await enter($, e.reason === 'aborted' ? 'idle' : 'done')
+      else if (chosen.isAnimated) await enter($, e.reason === 'aborted' ? 'idle' : 'done')
       const model = e.usage?.model
-      if (model) await changeModel($, model, isAnimated)
+      if (model) await changeModel($, model)
       await refreshContextLimit($)
     }
     return r
@@ -389,7 +390,7 @@ export const register: Register = (on, options) => {
   on('session.load', async ($, e, next) => {
     const r = await next(e)
     if (r.skip !== undefined) return r
-    await restoreCarried($, isAnimated)
+    await restoreCarried($)
     await closeDetail($)
     forgetLive()
     let context: ContextUsage | null = null
@@ -401,8 +402,8 @@ export const register: Register = (on, options) => {
     }
     await changeLive($, () => null)
     await save($, previous => ({ ...previous, growth: null, endedAt: null, context }))
-    await armExpiry($, isAnimated)
-    await armCache($, isAnimated)
+    await armExpiry($)
+    await armCache($)
     return r
   })
 
@@ -426,14 +427,14 @@ export const register: Register = (on, options) => {
       if (e.reason === 'clear') {
         // what runs in the background outlives the conversation that started it
         await changeWork($, forgiven)
-        if (isAnimated && agentsOf(await readWork($)).length) wake($)
+        if (chosen.isAnimated && agentsOf(await readWork($)).length) wake($)
       } else {
         for (const one of [spawned, begun, pulse]) one.clear()
         await changeWork($, () => NONE)
       }
       await save($, previous => ({ ...previous, growth: null, endedAt: null, context: null, cacheExpiresAt: null, recacheTokens: null, coldTokens: null }))
       if (e.reason === 'clear' || e.reason === 'resume') {
-        await armExpiry($, isAnimated)
+        await armExpiry($)
         armRise($)
         await carryOver($)
       }
@@ -445,7 +446,7 @@ export const register: Register = (on, options) => {
   on('config.set', async ($, e, next) => {
     const r = await next(e)
     const value = typeof e.value === 'string' && e.value !== '' ? e.value : null
-    if (e.key === 'model' && (await changeModel($, value, isAnimated))) await dropCountdown($)
+    if (e.key === 'model' && (await changeModel($, value))) await dropCountdown($)
     if (e.key === 'effortLevel' || e.key === 'effort') await save($, previous => ({ ...previous, effort: value }))
     if (e.key === 'language') {
       const locale = await detectLocale($, options.language)
@@ -480,5 +481,5 @@ export const register: Register = (on, options) => {
     return {}
   })
 
-  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawBand($, e, next, isAnimated))
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawBand($, e, next))
 }

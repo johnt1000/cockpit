@@ -6,17 +6,17 @@ import { DEMO_MS, demoFrame } from '../demo'
 import type { Scene } from '../demo'
 import { MESSAGES } from '../i18n'
 import type { Locale } from '../i18n'
-import { aside, changeTick } from './state'
+import { aside, changeTick, chosen } from './state'
 
 // A minute of made-up figures, kept apart from everything the session holds: nothing of it is saved or told to others.
 let demoSince: number | null = null
 let demoTimer: { cancel(): void } | null = null
 
-export async function startDemo($: EngineInterface, isAnimated: boolean): Promise<void> {
+export async function startDemo($: EngineInterface): Promise<void> {
   demoSince = await $.clock.now()
   demoTimer?.cancel()
   // with animations off the scenes still follow one another, a second at a time
-  demoTimer = $.clock.every(isAnimated ? TICK_MS : 1_000, () => {
+  demoTimer = $.clock.every(chosen.isAnimated ? TICK_MS : 1_000, () => {
     aside((async () => {
       if (demoSince !== null && (await $.clock.now()) - demoSince >= DEMO_MS) await stopDemo($)
       else await changeTick($, n => n + 1)

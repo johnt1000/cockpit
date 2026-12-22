@@ -6,7 +6,7 @@ import { playLevels, syncAlerts } from './changes'
 import { wake } from './clock'
 import { arrive, tellOthers, WATCH_MS, watchPeers } from './others'
 import { closeDetail } from './rows'
-import { aside, changeIsOff, readIsOff, readReading, save } from './state'
+import { aside, changeIsOff, chosen, readIsOff, readReading, save } from './state'
 import type { Timer } from './state'
 import { armExpiry, armRise } from './waits'
 
@@ -36,7 +36,7 @@ export async function shareQuota($: EngineInterface, now: number): Promise<void>
 }
 
 // Another session may have read the quota since. The one that read it gave the notice; here it is only recorded.
-async function adoptQuota($: EngineInterface, isAnimated: boolean): Promise<void> {
+async function adoptQuota($: EngineInterface): Promise<void> {
   const shared = await storedQuota($)
   const before = await readReading($)
   if (!shared || !before || shared.at <= (before.readAt ?? 0) || !isSameAccount(before.windows, shared.windows)) return
@@ -45,33 +45,33 @@ async function adoptQuota($: EngineInterface, isAnimated: boolean): Promise<void
   const after = await readReading($)
   if (!after) return
   if (after.windows.some(w => w.roseAt === now)) armRise($)
-  await playLevels($, before, after, now, isAnimated)
-  await syncAlerts($, before, after, now, { hasAlerts: false, isAnimated })
-  await armExpiry($, isAnimated)
+  await playLevels($, before, after, now)
+  await syncAlerts($, before, after, now, true)
+  await armExpiry($)
 }
 
-export async function applyOff($: EngineInterface, next: boolean, isAnimated: boolean): Promise<void> {
+export async function applyOff($: EngineInterface, next: boolean): Promise<void> {
   if ((await readIsOff($)) === next) return
   await closeDetail($)
   await changeIsOff($, () => next)
-  if (!next && isAnimated) wake($)
+  if (!next && chosen.isAnimated) wake($)
 }
 
-export async function followOthers($: EngineInterface, isAnimated: boolean): Promise<void> {
+export async function followOthers($: EngineInterface): Promise<void> {
   try {
-    await applyOff($, (await $.store.get('isOff')) === true, isAnimated)
-    await adoptQuota($, isAnimated)
+    await applyOff($, (await $.store.get('isOff')) === true)
+    await adoptQuota($)
   } catch {
     // no store to read: this session goes by itself
   }
 }
 
-// From here on this session keeps up with the others, and they with it. The animations can be turned off meanwhile.
-export function startFollowing($: EngineInterface, isAnimated: () => boolean): void {
+// From here on this session keeps up with the others, and they with it.
+export function startFollowing($: EngineInterface): void {
   arrive()
   shareTimer?.cancel()
   shareTimer = $.clock.every(SHARE_MS, () => {
-    aside(followOthers($, isAnimated()))
+    aside(followOthers($))
     aside(tellOthers($))
   })
   watchTimer?.cancel()

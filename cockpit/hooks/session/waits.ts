@@ -2,7 +2,7 @@ import type { EngineInterface } from 'claude-code'
 
 import { CACHE_COUNTDOWN_MS, coldCache, isExpired, paceStaleAt, RISE_VISIBLE_MS } from '../band'
 import { playLevels } from './changes'
-import { aside, changeTick, mainTurn, readReading, save } from './state'
+import { aside, changeTick, chosen, mainTurn, readReading, save } from './state'
 import type { Timer } from './state'
 
 // Long waits: a reset, a pace, a cache, a rise. Each one is replaced in one go, with nothing awaited between the cancel and
@@ -40,7 +40,7 @@ async function armPace($: EngineInterface): Promise<void> {
 }
 
 // A window that resets while the band is idle goes to zero at that moment, without waiting for the next response.
-export async function armExpiry($: EngineInterface, isAnimated: boolean): Promise<void> {
+export async function armExpiry($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
   const before = await readReading($)
   if (before?.windows.some(w => isExpired(w, now))) {
@@ -49,7 +49,7 @@ export async function armExpiry($: EngineInterface, isAnimated: boolean): Promis
       windows: previous.windows.map(w => (isExpired(w, now) ? { kind: w.kind, percentUsed: 0 } : w)),
     }))
     const after = await readReading($)
-    if (after) await playLevels($, before, after, now, isAnimated)
+    if (after) await playLevels($, before, after, now)
   }
   await armPace($)
   const resets = ((await readReading($))?.windows ?? []).map(w => (w.resetsAt ? Date.parse(w.resetsAt) : Number.NaN)).filter(at => at > now)
@@ -57,7 +57,7 @@ export async function armExpiry($: EngineInterface, isAnimated: boolean): Promis
   expiryTimer = null
   if (resets.length === 0) return
   expiryTimer = $.clock.after(Math.min(...resets) - now + 1_000, () => {
-    aside(armExpiry($, isAnimated))
+    aside(armExpiry($))
   })
 }
 
@@ -69,7 +69,7 @@ export async function dropCountdown($: EngineInterface): Promise<void> {
 }
 
 // Follows the prompt cache: asleep until its last minute, then a redraw a second for the countdown, or a few in all with the animations off.
-export async function armCache($: EngineInterface, isAnimated: boolean): Promise<void> {
+export async function armCache($: EngineInterface): Promise<void> {
   let expiresAt: number | null = null
   let recacheTokens: number | null = null
   let coldTokens: number | null = null
@@ -91,13 +91,13 @@ export async function armCache($: EngineInterface, isAnimated: boolean): Promise
   const left = until - now
   if (left > CACHE_COUNTDOWN_MS) {
     cacheTimer = $.clock.after(left - CACHE_COUNTDOWN_MS, () => {
-      aside(armCache($, isAnimated))
+      aside(armCache($))
     })
     return
   }
-  cacheTimer = $.clock.every(isAnimated ? COUNT_MS.moving : COUNT_MS.still, () => {
+  cacheTimer = $.clock.every(chosen.isAnimated ? COUNT_MS.moving : COUNT_MS.still, () => {
     aside((async () => {
-      if ((await $.clock.now()) >= until) return armCache($, isAnimated)
+      if ((await $.clock.now()) >= until) return armCache($)
       await changeTick($, n => (n + 1) % 1_000_000)
     })())
   })

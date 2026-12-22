@@ -93,6 +93,9 @@ export function changeTick($: EngineInterface, change: (previous: number) => num
   return update($, tick, change)
 }
 
+// What the person chose. A screen reader stills the band with the session open, so this is looked up at each use and handed to no timer.
+export const chosen: { hasAlerts: boolean; isAnimated: boolean } = { hasAlerts: true, isAnimated: true }
+
 export type Timer = { cancel: () => void }
 
 // Work nothing waits for: when it fails the band stays as it was, and no error is left loose in the session.
