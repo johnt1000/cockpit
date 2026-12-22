@@ -1,11 +1,11 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Job, Reading, Work } from '../../types'
+import type { Job, Reading, Rhythm, Work } from '../../types'
 import { agentsOf, clean, crewRise, ended, rejoined, rested, started } from '../work'
 import type { Outcome, Pulse } from '../work'
 import { attend } from './clock'
 import { announce } from './others'
-import { changeIsOff, changeReading, changeWork, readIsOff, readReading, readWork, save } from './state'
+import { changeIsOff, changeReading, changeRhythm, changeWork, readIsOff, readReading, readRhythm, readWork, save } from './state'
 import { armRise } from './waits'
 
 // Agents, shells and monitors. What the band counts is state. What an agent is doing stays in memory: it changes at every step,
@@ -65,10 +65,10 @@ export async function restWork($: EngineInterface): Promise<void> {
 }
 
 // The values of $.state belong to a session id, and a /clear or a /resume changes it: what outlives them crosses over in memory.
-let carried: { reading: Reading | null; work: Work; isOff: boolean } | null = null
+let carried: { reading: Reading | null; rhythm: Rhythm | null; work: Work; isOff: boolean } | null = null
 
 export async function carryOver($: EngineInterface): Promise<void> {
-  carried = { reading: await readReading($), work: await readWork($), isOff: await readIsOff($) }
+  carried = { reading: await readReading($), rhythm: await readRhythm($), work: await readWork($), isOff: await readIsOff($) }
 }
 
 export async function restoreCarried($: EngineInterface): Promise<void> {
@@ -76,6 +76,7 @@ export async function restoreCarried($: EngineInterface): Promise<void> {
   const before = carried
   carried = null
   await changeReading($, one => one ?? before.reading)
+  await changeRhythm($, one => one ?? before.rhythm)
   await changeIsOff($, one => one || before.isOff)
   await changeWork($, one => rejoined(one, before.work, job => job.kind !== 'agent' || begun.has(job.id)))
   if (agentsOf(await readWork($)).length) attend($)

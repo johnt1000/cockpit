@@ -16,6 +16,8 @@ import { armExpiry, armPace, armRise } from './waits'
 // Three values in the mod's own store.
 
 const SHARE_MS = 30_000
+// the same figures read again are news after this long: the others cannot tell that they still stand
+const RENEWED_MS = 10 * 60_000
 let shareTimer: Timer | null = null
 let watchTimer: Timer | null = null
 
@@ -31,7 +33,7 @@ export async function shareQuota($: EngineInterface, now: number): Promise<void>
     const held = await $.store.get('quota', { isVersioned: true })
     const stored = readShared(held.value, now)
     // an older reading never takes the place of a newer one, and neither does one that came while this was read
-    if (isSameQuota(stored, mine) || (stored && stored.at >= mine.at)) return
+    if (stored && (stored.at >= mine.at || (isSameQuota(stored, mine) && mine.at - stored.at < RENEWED_MS))) return
     await $.store.set('quota', mine, { ifVersion: held.version })
   } catch {
     // the others keep what they have

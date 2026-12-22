@@ -108,7 +108,7 @@ export async function readPeers($: EngineInterface): Promise<Peer[]> {
     const names = (await $.store.keys()).filter(one => one.startsWith(PEER_PREFIX) && one !== mine)
     const peers = livePeers(await Promise.all(names.map(async one => readPeer(await $.store.get(one)))), now)
     const waiters = waitersOf(peers, now, freedLast((await readReading($))?.windows ?? []) !== null)
-    if ((await readWaiters($)).join('/') !== waiters.join('/')) await changeWaiters($, () => waiters)
+    if (JSON.stringify(await readWaiters($)) !== JSON.stringify(waiters)) await changeWaiters($, () => waiters)
     return peers
   } catch {
     return []

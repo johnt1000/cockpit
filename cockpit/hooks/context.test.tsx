@@ -169,6 +169,22 @@ for (const outcome of ['compacted', 'closed meanwhile', 'skipped'] as const) {
   })
 }
 
+test('the first turn of a session tells the context as it goes, however long it is', { options: { animations: false } }, async ($, on) => {
+  requests(on, [100_000, 200_000, 300_000, 330_000].map(total => ({ total })))
+  // the window is known from the start, and what fills it from the first response on
+  const { text, toasts, complete } = await open($, on, { context: { window: 400_000, breakdown: limits(400_000) } })
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  const seen: (string | undefined)[] = [await text(/%$/)]
+  for (const index of [0, 1, 2, 3]) {
+    await stepOf($)(index)
+    seen.push(await text(/%$/))
+  }
+  expect(seen).toEqual([undefined, '25%', '50%', '75%', '83%'])
+  await $.session.measure({ changed: ['context'], context: { tokens: 330_000, window: 400_000, percent: 83 }, rateLimits: [] } as never)
+  await complete('answer')
+  expect(toasts).toEqual(['Context at 75%'])
+})
+
 test('a compaction shows with the animations off, and nothing that belongs to a session at rest', { options: { animations: false } }, async ($, on) => {
   let finish: () => void = () => {}
   const gate = new Promise<void>(resolve => {

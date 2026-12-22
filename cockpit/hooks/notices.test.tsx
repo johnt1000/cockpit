@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { isTold, PACED, readTold, timeLabel, withTold } from './band'
 import { MESSAGES } from './i18n'
 import * as kit from './testing'
-import { at, BAND, focusing, HOUR, MIN, NOW, open, reading, ROOM, storing, week } from './testing'
+import { answering, at, BAND, focusing, HOUR, MIN, NOW, open, reading, ROOM, SLOW_MS, storing, week } from './testing'
 
 // ---------- a level of the quota is told once, where the person is ----------
 
@@ -98,6 +98,27 @@ test('a pace nobody was told of, held at its edge, does not swallow the notice o
   expect(toasts[0]).toMatch(/^5h at 71%, resets /)
   expect(held.told).toEqual([mark(70, 4)])
 })
+
+// a 5-hour window used at an even pace, read each time it moves a whole point, with the requests of one long turn in between
+for (const [perHour, from, to, what] of [[21.5, 0.6, 2.2, 'on the edge of running out'], [20.1, 3.4, 4.4, 'past 70% and on time']] as const)
+  for (const isInteractive of [true, false])
+    test(`a level is told once, ${what}${isInteractive ? '' : ', with nobody at the keyboard'}`, { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
+      on('turn.step', answering(() => 100_000))
+      storing(on, { told: [] })
+      const { toasts, clock, step } = await open($, on, { context: ROOM }, isInteractive)
+      const start = NOW - from * HOUR
+      const window = (percentUsed: number) => ({ kind: 'five_hour', percentUsed, resetsAt: new Date(start + 5 * HOUR).toISOString() })
+      const usedAt = (now: number) => Math.floor(((now - start) / HOUR) * perHour)
+      let used = usedAt(NOW)
+      await reading($, [window(used), week(40)])
+      await $.turn.start({ turnId: 't1', text: 'a long task' } as never)
+      for (let now = NOW; now <= start + to * HOUR; now += MIN) {
+        if (usedAt(now) > used) await reading($, [window((used = usedAt(now))), week(40)])
+        await step()
+        await clock.advance(MIN)
+      }
+      expect(toasts.length).toBe(1)
+    })
 
 test('a quota that goes down in the middle of a window, with another plan, is warned of again as it climbs', async ($, on) => {
   const held = storing(on, { told: [] })

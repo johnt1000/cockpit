@@ -182,7 +182,7 @@ While the model is responding, the next cell of each bar blinks in the icon's co
 - Goes over the conversation while the context rows are open, for the size of its images alone. It keeps nothing of it.
 - Hears when you send a message and when one is queued, to clear `✗` and to know that a background task is over. It keeps nothing of the text.
 - Asks whether its terminal window has the focus, to give a notice about the quota in the session you are at.
-- Takes three shortcuts at the prompt, `ctrl+x j`, `ctrl+x l` and `ctrl+x u`, and `Esc` only while the demo plays. At any other time it hears `Esc` and lets it through: at rest, Claude Code may cancel the next wake-up with it, so a `☾` that comes once leaves the band. It does not see your other keys or your draft.
+- Takes three shortcuts at the prompt, `ctrl+x j`, `ctrl+x l` and `ctrl+x u`, and `Esc` only while the demo plays. At any other time it hears `Esc` and lets it through: at rest, Claude Code may cancel the next turn of a `/loop` with it, so the `☾` of that turn leaves the band. It does not see your other keys or your draft.
 - Keeps seven things on your machine, in the storage Claude Code gives each plugin. All of it goes on with the band off.
   - Whether the band is off.
   - The last quota reading, so that open sessions can share it: percentages, reset times and when it was read.

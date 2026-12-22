@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Reading, UsageWindow } from '../../types'
-import { alertLevel, isSameWindow, isTold, levels, PACED, quotaLevel, readTold, runsOutLabel, timeLabel, topLevel, windowName, withTold } from '../band'
+import { alertLevel, isCarriedOn, isTold, levels, PACED, quotaLevel, readTold, runsOutLabel, timeLabel, topLevel, windowName, withTold } from '../band'
 import type { Messages } from '../i18n'
 import { forecast } from '../pace'
 import { play } from './clock'
@@ -36,13 +36,12 @@ async function recordLevels($: EngineInterface, before: Reading | null, after: R
   const risen: Risen[] = []
   for (const { id, percent, window } of levels(after)) {
     const past = known.find(one => one.id === id)
-    const isRenewed = Boolean(past?.window && window && !isSameWindow(past.window, window))
-    const announced = isRenewed ? 0 : (after.alerted?.[id] ?? 0)
-    const reached = window ? quotaLevel(window, forecast(window, now, rhythm), announced) : alertLevel(percent, announced, topLevel(after))
+    const announced = window && !isCarriedOn(past?.window, window) ? 0 : (after.alerted?.[id] ?? 0)
+    const reached = window ? Math.max(quotaLevel(window, forecast(window, now, rhythm)), announced) : alertLevel(percent, announced, topLevel(after))
     alerted[id] = reached
     if (past && reached > announced) risen.push({ id, percent, window })
   }
-  await save($, previous => ({ ...previous, alerted }))
+  await save($, previous => ({ ...previous, alerted: { ...previous.alerted, ...alerted } }))
   return risen
 }
 
@@ -62,12 +61,14 @@ export async function syncAlerts($: EngineInterface, before: Reading | null, aft
   await tellQuota($, now, role === 'reader', risen.flatMap(one => (one.window ? [one.window] : [])))
 }
 
-// In the middle of a turn the context goes by the exact total of the request just made: the reading comes once the turn is over.
+// In the middle of a turn the context goes by the exact total of the request just made: the reading comes once the turn is over. The quota
+// is left to the readings.
 export async function alertContext($: EngineInterface): Promise<void> {
-  const data = await readReading($)
+  const all = await readReading($)
   const tokens = gauge.anchor
-  if (!data?.context || tokens === null) return
-  const { window } = data.context
+  if (!all?.context || tokens === null) return
+  const data = { ...all, windows: [] }
+  const { window } = all.context
   const context = { tokens, window, percent: Math.round((tokens / window) * 100) }
   const now = await $.clock.now()
   await announceRisen($, await recordLevels($, data, { ...data, context }, now), now, messagesFor(data))
@@ -89,11 +90,8 @@ async function tellQuota($: EngineInterface, now: number, isReader: boolean, ris
   const t = messagesFor(data)
   const isLoud = await mayTell($)
   const rhythm = await readRhythm($)
-  // one that waited to be told may have cooled down meanwhile: it is no news then, and is left for when it is
-  const levelOf = (w: UsageWindow): number => {
-    const level = data.alerted?.[w.kind] ?? 0
-    return level === PACED ? quotaLevel(w, forecast(w, now, rhythm)) : level
-  }
+  // where it stands now, and not what it has reached: one that waited to be told may have cooled down, and is left for when it is news
+  const levelOf = (w: UsageWindow): number => quotaLevel(w, forecast(w, now, rhythm))
   const say = async (w: UsageWindow): Promise<void> => {
     if (!isLoud) return
     const words = { label: windowName(w.kind, t), percent: String(Math.round(w.percentUsed)), time: w.resetsAt ? timeLabel(Date.parse(w.resetsAt), now, t) : '' }

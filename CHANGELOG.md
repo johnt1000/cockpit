@@ -9,7 +9,8 @@ What changed in each version of cockpit, newest first. Versions follow [semantic
 - An agent that goes on writing for minutes, or runs a long command within the time limit it was given, is no longer drawn as stuck.
 - The weekly `⚠` speaks up to the reset. In the last day and a half it could not show, at any percentage.
 - With `animations` off, or a screen reader on, the context follows each model request, and not each turn; `✦` shows when a window resets; a compaction is told; and the countdown of the prompt cache changes every 15 seconds. A screen reader turned on with the session open is noticed at the next turn.
-- The notice that the context is filling up comes in the middle of a long turn, and not after it.
+- The notice that the context is filling up comes in the middle of a long turn, and not after it. In the first turn of a session, however long, the context is on the band from the first response on.
+- Before the first response the band names the default model in your language, and no longer as "Default (recommended)".
 - In the middle of a turn, the rows of what fills the context file under tools what the tools brought, and add up to the count on the band when opened there. They stay open through a compaction, and then show what is left.
 - A workflow has its row in what is at work, so "nothing running" is no longer said between two of its phases.
 - What moves on the band, the blinking cells and the figures on their way up, takes the color of the model, as the icon does.
@@ -24,7 +25,7 @@ What changed in each version of cockpit, newest first. Versions follow [semantic
 
 - On a narrow terminal what warns stays, in fewer words: `◌ ~45%` and `❄ 152k` were the first to go.
 - `↺` stands beside `⚠`, and no longer gives way to it. When the quota is used up it takes the error color and no band is too narrow for it.
-- A level of the quota is told once for all the open sessions, in the one you are at where the terminal says so. A session you have just opened tells it on its first reading, when no other one has.
+- A level of the quota is told once in each window and for all the open sessions, in the one you are at where the terminal says so. A session you have just opened tells it on its first reading, when no other one has.
 - `⚠` stands before `↓` when the next turn may not fit, and marks the agent that may be stuck. Both were told by color alone.
 - `/cockpit demo` fits a terminal of 80 columns, opens on a new session, shows a quota that is used up, and teaches `▪` and `▸`. Off the terminal it leaves out the scenes about the rows, which are not there.
 

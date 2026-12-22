@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { Peer } from '../types'
-import { alertLevel, bar, barParts, modelColor, cellWidth, coldCache, contextCount, estimateTokens, fullerModel, icon, isSameAccount, isTipOn, loadedContext, morphFrame, readShared, runsOutLabel, shortTokens, timeLabel, topLevel } from './band'
+import { alertLevel, bar, barParts, modelColor, cellWidth, chosenModel, coldCache, contextCount, estimateTokens, fullerModel, icon, isSameAccount, isTipOn, loadedContext, morphFrame, readShared, runsOutLabel, shortTokens, timeLabel, topLevel } from './band'
 import { demoLength, playlist, SCENES, sceneAt, sceneTime } from './demo'
 import type { SceneName } from './demo'
 import { MESSAGES, resolveLocale } from './i18n'
@@ -761,13 +761,27 @@ test('a model without effort levels shows none', async ($, on) => {
 })
 
 test('the quota notice leaves once a response shows there is no quota, and the windows come if they arrive later', async ($, on) => {
-  const { text, complete } = await open($, on, {})
-  await complete('error')
+  let stopReason: string | null = null
+  on('turn.step', async function* (_: unknown, e: { turnId: string; index: number }) {
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason, usage: null } as never
+  })
+  const { text, step, complete } = await open($, on, {})
+  const turn = async (reason: string) => {
+    await step()
+    await complete(reason)
+    await $.session.measure({ changed: ['context'], context: { window: 400_000 }, rateLimits: [] } as never)
+  }
+  await turn('error')
   expect(await text(/^Quota/)).toBeTruthy()
-  await complete('answer')
+  stopReason = 'end_turn'
+  await turn('answer')
   expect(await text(/^Quota/)).toBeFalsy()
   await $.session.measure({ changed: ['rateLimits'], context: { window: 400_000 }, rateLimits: [{ kind: 'five_hour', percentUsed: 3 }] } as never)
   expect(await text(/^5h$/)).toBe('5h')
+})
+
+test('the default of the settings names no model', () => {
+  expect([null, 'Default (recommended)', 'default', 'opus', 'claude-opus-5-5'].map(chosenModel)).toEqual([null, null, null, 'opus', 'claude-opus-5-5'])
 })
 
 test('token estimate: four characters to a token, one for a CJK character', () => {
@@ -789,7 +803,8 @@ const EXPECTED = [
 for (const [language, effort, context, used] of EXPECTED) {
   test(`draws the band in ${language}`, { options: { language } }, async ($, on) => {
     on('session.start', (_, e) => ({ cwd: e.cwd }))
-    on('config.list', () => ({ value: [{ key: 'effortLevel', value: 'medium' }] as never }))
+    // with no model chosen, the settings say so in words of their own
+    on('config.list', () => ({ value: [{ key: 'effortLevel', value: 'medium' }, { key: 'model', value: 'Default (recommended)' }] as never }))
     on('env.get', () => ({ value: undefined }))
     on('session.usage', () => ({
       value: { startedAt: 0, context: { tokens: 1_500_000, window: 2_000_000, percent: 75 }, rateLimits: [{ kind: 'seven_day', percentUsed: 10 }] },
@@ -798,6 +813,8 @@ for (const [language, effort, context, used] of EXPECTED) {
     await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
     const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    const { defaultModel } = MESSAGES[language]
+    expect((await ui.find({ type: 'Text', text: new RegExp(`^${defaultModel}`) }))?.text).toBe(defaultModel)
     expect((await ui.find({ type: 'Text', text: /◑/ }))?.text).toBe(`◑ ${effort}`)
     expect((await ui.find({ type: 'Text', text: new RegExp(`^${context}$`) }))?.text).toBe(context)
     expect((await ui.find({ type: 'Text', text: /\// }))?.text).toBe(`${used}/2M`)

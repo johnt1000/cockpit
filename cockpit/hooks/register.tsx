@@ -1,10 +1,10 @@
 import type { Register } from 'claude-code'
 
 import type { ContextUsage, UsageWindow } from '../types'
-import { answeredAt, COLD_MIN_TOKENS, compactedContext, estimateTokens, fullerModel, isPlanRule, lastRead, loadedContext, toContextUsage, toWindows } from './band'
+import { answeredAt, chosenModel, COLD_MIN_TOKENS, compactedContext, estimateTokens, fullerModel, isPlanRule, lastRead, loadedContext, toContextUsage, toWindows } from './band'
 import { MESSAGES } from './i18n'
 import type { Locale } from './i18n'
-import { wakesOf } from './wake'
+import { leftAfter, wakesOf } from './wake'
 import { agentsOf, clean, doingOf, forgiven, limitOf, NONE, noticeEnd, settled, shellLabel } from './work'
 import { changeModel, playLevels } from './session/changes'
 import { attend, enter, sleep } from './session/clock'
@@ -58,7 +58,7 @@ export const register: Register = (on, options) => {
     await changeEffects($, () => [])
     await changeActivity($, () => IDLE)
     await closeDetail($)
-    const model = await fromConfig($, ['model'])
+    const model = chosenModel(await fromConfig($, ['model']))
     const effort = await fromConfig($, ['effortLevel', 'effort'])
     const locale = await detectLocale($, options.language)
     try {
@@ -357,12 +357,15 @@ export const register: Register = (on, options) => {
     const isMoved = e.rateLimits.some(w => !reported.some(one => one.kind === w.kind && one.percentUsed === w.percentUsed && one.resetsAt === w.resetsAt))
     const isRead = e.rateLimits.length > 0 && (gauge.hasAnswer || (isMoved && e.changed?.includes('rateLimits') === true))
     reported = e.rateLimits
-    if (isRead) gauge.hasAnswer = false
+    // a response that brings no window: the account has no plan quota
+    const hasNone = gauge.hasAnswer && e.rateLimits.length === 0 && (before?.windows.length ?? 0) === 0
+    gauge.hasAnswer = false
     await save($, previous => ({
       ...previous,
       windows: isRead ? toWindows(e.rateLimits, previous.windows, now) : previous.windows,
       readAt: isRead ? now : previous.readAt,
       lastKnown: isRead ? null : previous.lastKnown,
+      hasNoQuota: isRead ? false : hasNone || previous.hasNoQuota,
       context: context ?? (gauge.compactions > 0 || previous.context?.isEstimate ? previous.context : null),
     }))
     // a figure is back: stop the fall to the estimate
@@ -377,6 +380,7 @@ export const register: Register = (on, options) => {
     }
     if (e.changed?.includes('promptCache')) await armCache($)
     if (isRead) await shareQuota($, now)
+    if (isRead || hasNone) await rememberNoQuota($, hasNone)
     await refreshDetail($)
     return r
   })
@@ -418,14 +422,11 @@ export const register: Register = (on, options) => {
       mainTurn.isOpen = false
       mainTurn.doing = null
       announce($)
+      const endedAt = await $.clock.now()
+      await noteWakes($, wakes => leftAfter(wakes, endedAt, e.reason === 'aborted'))
       await settleLive($)
       await saveGrowth($)
       aside(refreshDetail($))
-      if (e.reason === 'answer') {
-        const hasNoQuota = ((await readReading($))?.windows.length ?? 0) === 0
-        await save($, previous => ({ ...previous, hasNoQuota }))
-        await rememberNoQuota($, hasNoQuota)
-      }
       const hasFailed = e.reason === 'error' || e.reason === 'refusal'
       await noteFailure($, hasFailed)
       if (hasFailed) await enter($, 'failed')
@@ -499,7 +500,7 @@ export const register: Register = (on, options) => {
   on('config.set', async ($, e, next) => {
     const r = await next(e)
     const value = typeof e.value === 'string' && e.value !== '' ? e.value : null
-    if (e.key === 'model' && (await changeModel($, value))) await dropCountdown($)
+    if (e.key === 'model' && (await changeModel($, chosenModel(value)))) await dropCountdown($)
     if (e.key === 'effortLevel' || e.key === 'effort') await save($, previous => ({ ...previous, effort: value }))
     if (e.key === 'language') {
       const locale = await detectLocale($, options.language)
@@ -527,11 +528,11 @@ export const register: Register = (on, options) => {
     return {}
   })
 
-  // Esc ends the demo, and does what it always does otherwise. At rest it cancels the next wake-up of a loop that paces itself, and no
-  // event tells of it. One that repeats goes on.
+  // Esc ends the demo, and does what it always does otherwise. At rest it cancels the next turn of a loop that paces itself, unless there is
+  // something in the prompt box, which is not looked at. No event tells of it, and a ☾ that is missing says nothing false.
   on('ui.key', { component: 'Prompt', key: 'escape' }, async ($, e, next) => {
     if (!isDemoOn()) {
-      if (!mainTurn.isOpen) aside(noteWakes($, wakes => wakes.filter(one => one.isRecurring)))
+      if (!mainTurn.isOpen && e.action === 'chat:cancel') aside(noteWakes($, wakes => wakes.filter(one => !one.isLoop)))
       return next(e)
     }
     await stopDemo($)

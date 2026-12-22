@@ -86,6 +86,19 @@ test('a session whose last response failed says so to the others, until somethin
   expect(mine()).toBe(undefined)
 })
 
+test('a session whose folder has no name is counted, and leaves the band when it goes', async ($, on) => {
+  const held = storing(on, { 'live:a': peer('', { status: 'waiting' }) })
+  session(on)
+  const { text, clock } = await working($, on, { context: ROOM })
+  const seen: (string | undefined)[] = []
+  for (const more of [{}, { 'live:b': peer('tools', { status: 'waiting' }) }, { 'live:b': undefined }, { 'live:a': undefined }]) {
+    Object.assign(held, more)
+    await clock.advance(5_100)
+    seen.push(await text(/◆/))
+  }
+  expect(seen).toEqual(['◆1', '◆2', '◆1', undefined])
+})
+
 test('the others see a session that failed for half an hour on the band, and for as long as it stands in their rows', async ($, on) => {
   const held = storing(on, { 'live:a': failed('storefront', 0) })
   session(on)

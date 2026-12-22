@@ -15,11 +15,22 @@ export async function measureRequest($: EngineInterface, usage: ModelUsage, one:
   gauge.anchor = total
   gauge.streamed = 0
   gauge.isMeasured = true
+  if (!(await readReading($))?.context) await openContext($, total)
   const opened = one.isFirst && before !== null ? Math.max(0, total - before - usage.output_tokens) : 0
   gauge.said = one.said + opened + Math.max(0, usage.output_tokens - one.calls)
   if (isCut(total, before)) await correctContext($, total)
   // nothing climbs with the animations off: the figure moves once for each request
   else if (!chosen.isAnimated) await changeLive($, () => total)
+}
+
+// No reading comes before the first turn is over, however long it is: until then its requests tell.
+async function openContext($: EngineInterface, tokens: number): Promise<void> {
+  try {
+    const { window } = (await $.session.usage()).context
+    if (window) await save($, previous => (previous.context ? previous : { ...previous, context: { tokens, window, percent: Math.round((tokens / window) * 100) } }))
+  } catch {
+    // it comes with the reading
+  }
 }
 
 // The response is over: what is left to climb still climbs, and an estimate that ran high is corrected.

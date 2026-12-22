@@ -42,6 +42,9 @@ function modelTitle(id: string): string {
   return clean
 }
 
+// The settings write the default out in words, "Default (recommended)", which names no model.
+export const chosenModel = (value: string | null): string | null => (value !== null && /^default\b/i.test(value) ? null : value)
+
 // "Opus" (an alias) and "Opus 5.5" (what it resolves to) are the same model: no animation between them.
 export function isSameModel(a: string, b: string): boolean {
   return a.startsWith(b) || b.startsWith(a)
@@ -382,13 +385,17 @@ export function alertLevel(exact: number, before = 0, top = 90): number {
 // A window of the quota is news at 70% only when it is used faster than it passes; whoever uses most of a week spends its last days up there.
 // One on course to run out stands above that at any percentage, but for the week, of which Claude Code itself warns. Near the end it always is.
 export const PACED = 80
-export function quotaLevel(w: UsageWindow, ahead: Forecast, before = 0): number {
-  // the one in between is no percentage
-  const reached = alertLevel(w.percentUsed, before === PACED ? 70 : before)
+export function quotaLevel(w: UsageWindow, ahead: Forecast): number {
+  const reached = alertLevel(w.percentUsed)
   if (reached === 90) return 90
-  if (canBurst(w.kind) && (ahead.out !== null || (before === PACED && (ahead.end ?? 0) > 100))) return PACED
+  if (canBurst(w.kind) && ahead.out !== null) return PACED
   return reached === 70 && !isOnCourse(ahead) ? 70 : 0
 }
+
+// Inside one window usage only rises, and what was reached stays reached: at an even pace a figure goes back and forth over the same level at
+// each point. Unless it went down, with another plan.
+export const isCarriedOn = (before: UsageWindow | undefined, w: UsageWindow): boolean =>
+  before !== undefined && isSameWindow(before, w) && w.percentUsed > before.percentUsed - SLACK
 
 // The context is compacted before it is full, on a small window well before 90%: its second level comes ahead of that.
 export function topLevel(data: Reading): number {

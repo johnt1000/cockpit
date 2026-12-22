@@ -57,16 +57,22 @@ export function nextMatch(schedule: string, after: number): number | null {
   return null
 }
 
+// A task set for one moment names its day; the next turn of a loop that paces itself has the hour alone.
+const HOUR_ALONE = /^\d+ \d+ \* \* \*$/
+
 // The wake-ups Claude Code lists as a turn ends, the next one first.
 export function wakesOf(crons: readonly { schedule: string; recurring: boolean }[], now: number): Wake[] {
   return crons
     .flatMap(({ schedule, recurring }): Wake[] => {
       const at = nextMatch(schedule, now)
       if (at === null || (!recurring && at - now > PASSED_MS)) return []
-      return [recurring ? { at, isRecurring: true } : { at }]
+      return [recurring ? { at, isRecurring: true } : HOUR_ALONE.test(schedule.trim()) ? { at, isLoop: true } : { at }]
     })
     .sort((a, b) => a.at - b.at)
 }
+
+// A turn that failed or was stopped brings no list: what it was woken by has passed, and stopping it ends a loop that paces itself.
+export const leftAfter = (wakes: readonly Wake[], now: number, isStopped: boolean): Wake[] => wakes.filter(one => one.at > now && !(isStopped && one.isLoop))
 
 // When one leaves the band if no turn came of it: nothing tells a mod that a wake-up was cancelled.
 export const goneAt = (one: Wake): number => one.at + (one.isRecurring ? LATE_MS : MINUTE_MS)

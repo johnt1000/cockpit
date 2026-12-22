@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Rhythm, UsageWindow } from '../types'
-import { answeredAt, bar, emptied, isOldReading, isSameAccount, lastRead, laterOf, PACED, quotaLevel, stillKnown, timeLabel, toShared, toWindows, windowName } from './band'
+import { answeredAt, bar, emptied, isCarriedOn, isOldReading, isSameAccount, lastRead, laterOf, PACED, quotaLevel, stillKnown, timeLabel, toShared, toWindows, windowName } from './band'
 import { MESSAGES } from './i18n'
 import { burstEta, forecast, isOnCourse, paceEta, paceStaleAt, unusedShare, withReading } from './pace'
 import { answering, at, BAND, bandAt, five, HOUR, MIN, NOW, open, reading, ROOM, screenOf, slotsOf, SLOW_MS, storing, week } from './testing'
@@ -224,7 +224,7 @@ test('what another session read counts from when it was read, and not from when 
 // ---------- levels, by the pace ----------
 
 test('a window stands at a level by what it is on course for, and near its end by what it has', () => {
-  const level = (w: UsageWindow, before = 0) => quotaLevel(w, forecast(w, NOW), before)
+  const level = (w: UsageWindow) => quotaLevel(w, forecast(w, NOW))
   expect(level(windowOf('five_hour', 78, 0.75))).toBe(0)
   expect(level(windowOf('five_hour', 71, 1.55))).toBe(70)
   expect(level(windowOf('five_hour', 40, 3.5))).toBe(PACED)
@@ -234,12 +234,18 @@ test('a window stands at a level by what it is on course for, and near its end b
   expect(level(windowOf('seven_day', 71, 118))).toBe(70)
   // with no length to measure the pace by, the figure alone
   expect(level({ kind: 'spend_limit', percentUsed: 72 })).toBe(70)
-  // it holds near the end, as it did, and at the edge of the pace until the window lasts
-  expect(level(windowOf('five_hour', 87, 0.1), 90)).toBe(90)
-  expect([0, PACED].map(before => level(windowOf('five_hour', 76, 1.23), before))).toEqual([70, PACED])
-  expect(level(windowOf('five_hour', 74, 1.2), PACED)).toBe(0)
   // by the figure as the band writes it
   expect([level(windowOf('five_hour', 89.6, 0.1)), level(windowOf('five_hour', 89.4, 0.1))]).toEqual([90, 0])
+})
+
+test('what a window has reached holds until it resets, or goes down with another plan', () => {
+  const isOn = (before: UsageWindow | undefined, w: UsageWindow) => isCarriedOn(before, w)
+  expect(isOn(five(70), five(71))).toBe(true)
+  // a figure put right by a point or two
+  expect([68, 65, 9].map(percent => isOn(five(70), five(percent)))).toEqual([true, false, false])
+  expect([isOn(undefined, five(70)), isOn(five(70, -1), five(70, 4))]).toEqual([false, false])
+  // one that does not say when it resets
+  expect(isOn({ kind: 'spend_limit', percentUsed: 70 }, { kind: 'spend_limit', percentUsed: 80 })).toBe(true)
 })
 
 // ---------- a figure nobody has just read ----------
@@ -469,21 +475,41 @@ test('only what still says something is shown of the last quota read', () => {
 
 test('an account with no quota is promised none in its next sessions, until one arrives', async ($, on) => {
   const held = storing(on, { hasNoQuota: true })
-  const { text, complete } = await open($, on, { context: ROOM })
+  const { text } = await open($, on, { context: ROOM })
   expect(await text(/^Quota/)).toBe(undefined)
   await reading($, [five(3)])
-  await complete('answer')
+  // at once: a session opened now would promise nothing
   expect(held.hasNoQuota).toBe(undefined)
   expect(await text(/^5h$/)).toBe('5h')
 })
 
 test('the first session of an account with no quota leaves word of it', async ($, on) => {
   const held = storing(on)
-  const { text, complete } = await open($, on, { context: ROOM })
+  on('turn.step', answering(() => 1_000))
+  const { text, step, complete } = await open($, on, { context: ROOM })
   expect(await text(/^Quota/)).toMatch(/^Quota/)
+  await step()
   await complete('answer')
+  // the figures come once the turn is over, and until then nobody knows
+  expect(held.hasNoQuota).toBe(undefined)
+  await $.session.measure({ changed: ['context', 'cost'], context: ROOM, rateLimits: [] } as never)
   expect(held.hasNoQuota).toBe(true)
   expect(await text(/^Quota/)).toBe(undefined)
+})
+
+test('a figure read again is as new for the others as the last time it was read', { options: { animations: false } }, async ($, on) => {
+  const held = storing(on) as { quota?: { at: number } }
+  on('turn.step', answering(() => 1_000))
+  const { clock, step } = await open($, on, { context: ROOM })
+  const seen: number[] = []
+  for (const minutes of [0, 5, 6, 1]) {
+    await clock.advance(minutes * MIN)
+    await step()
+    await reading($, [five(37), week(42)])
+    seen.push(((held.quota?.at ?? 0) - NOW) / MIN)
+  }
+  // not at each response: the others look twice a minute, and an hour is what makes a figure old
+  expect(seen).toEqual([0, 0, 11, 11])
 })
 
 // ---------- the limit of a gateway ----------
