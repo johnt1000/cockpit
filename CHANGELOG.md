@@ -2,6 +2,50 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.15.1 (2026-12-22)
+
+### What was told and was not so
+
+- With no language set in Claude Code, the band speaks that of your system. Since 0.14.2 it spoke English to whoever had set none. `en español` and `en français` are no longer read as English, `ptbr`, `jp`, `kr` and `cn` are understood, and a language chosen in the menu of `/config` is on an open band at once.
+- After days away, or after a week that ran out, the weekly `⚠` goes by the clock. It took the empty days of the week before for rest, and kept quiet until about 90%. In the 5-hour window a burst that follows a limit reset is told from its first minutes.
+- The band names the model in full as a session opens and as you change it, one picked for this session alone too, and no longer as "Default" or by an alias. One picked while a response comes in stands once that is over. The effort follows `/effort`, and is left out while nobody says which one it is: it went on naming the old one until the next request.
+- In the desktop app and in VS Code a session follows what the others read of the quota, shows the ones that wait for you, and is shown to them when it waits. It went by itself, on figures up to an hour old.
+- On Claude Code 2.1.333 the rows of what fills the context open, and `Ctx` stays on the band after a compaction, with its estimate.
+- A session the quota stopped is no longer told as one that failed: its row says when the quota is back, and `◆` calls you to it only if it is still stopped five minutes after that.
+- A window still on an older version of the mod no longer takes the quota of the others back to a figure read before theirs.
+- After the machine sleeps, on Linux and WSL, a window that has reset, an old figure and `❄` show within seconds, and not hours later.
+- After a reload of the mod in the middle of work, the other sessions hear when that work ends, and the count of the context keeps no `~` it had not before.
+- An agent that goes on with another model has that one in its row. Behind Amazon Bedrock or a gateway a model goes by its name, and its address no longer breaks the band.
+- The tokens a compaction uses are in the tokens by model.
+- The countdown of the prompt cache is back when you go back to the model that wrote it, and does not run for a conversation compacted since.
+
+### What stays in sight
+
+- Notices given together are shown one after the other. Outside the full-screen mode only the last one could be read, and the others were never told again.
+- The notice at 90% says when the 5-hour window runs out as well as when it resets: `5h at 93%, runs out 11:26, resets 13:39`.
+- Where not even the warnings fit in one row, whole items go to a second one. They used to break in the middle of their words, on 60 columns with two warnings and on 45 at rest.
+- In the rows of what is at work, how long an agent has been stuck outlasts its tokens and its age. On 60 columns it was cut. The file another session is on outlasts the words beside it.
+- A response that failed turns the icon into a red `✗` for a moment. Where the model's color is the red of an error, nothing changed.
+- A session you have just opened shows the reset of the last quota read, dimmed as the figure is. A time within twelve hours goes without its weekday.
+- `◷` counts down from 50k tokens up, as `❄` does. One model alone has no bars in the tokens by model: they were always full, as those of a quota used up.
+
+### Less work and less movement
+
+- While a response comes in the band is drawn once at each step and not twice, for some 40% less processor time, and it rests where it is not in sight.
+- With Reduce motion on in Claude Code the band holds still, as Claude Code's own signs do. So it does in an app, where each step was a message.
+- A script that calls `claude -p` many times leaves one entry in the storage and not one for each run, and no session waits for the entries of the others as it starts.
+
+### What stays private
+
+- A command with no description goes by its first word only when that is plainly a program. A value set before it could be in the row, in some ways of writing it.
+- An address given to a tool where a file is asked for is told to the other sessions by its site alone, as any other address is.
+
+### Texts
+
+- The demo says that the use of the quota went up, and not the quota. In Japanese and Korean a weekday alone is no longer another word, in Chinese the band no longer has the name of the status line, and several texts in Portuguese, Spanish, French and German are put right.
+- `/plugin` links to the README, and Claude Code 2.1.323 to 2.1.332 says as you install the mod that it cannot run it.
+- The README opens with what the band is for and a short table of signs, each with what can be done about it; the rest is a click away. It says how to install in one line, how to update and to remove, where the mod keeps what it keeps, what works in an app and with a Team or Enterprise login, and that the settings are in `/config` too.
+
 ## 0.15.0 (2026-12-22)
 
 ### What was told and was not so
