@@ -43,10 +43,11 @@ import { fit, grownLens, HEADED, lensRows, rowGaps } from '../lens'
 import type { Span, View } from '../lens'
 import { forecast, isOnCourse, unusedShare } from '../pace'
 import { isSpendWindow, spendRows } from '../spend'
-import { AGENT_ICON, agentsOf, crewRise, shownActivity, workRows } from '../work'
+import { comingWakes } from '../wake'
+import { AGENT_ICON, age, agentsOf, clean, crewRise, shownActivity, stuckFor, workRows } from '../work'
 import { pulse } from './crew'
 import { toggleDetail } from './rows'
-import { chosen, gauge, mainTurn, messagesFor, readActivity, readDetail, readEffects, readIsOff, readLive, readReading, readRhythm, readTick, readWaiting, readWork } from './state'
+import { chosen, gauge, mainTurn, messagesFor, readActivity, readDetail, readEffects, readIsOff, readLive, readReading, readRhythm, readTick, readWaiters, readWork } from './state'
 import { demoScene } from './tour'
 
 // The band, and the rows open under it.
@@ -55,6 +56,8 @@ import { demoScene } from './tour'
 const CALM = { inverse: false } as const
 const DETAIL_ROWS = 7
 const WORK_ROWS = 10
+// of the name of another session, on the band
+const NAME_CELLS = 16
 
 // `isCalm`: a window used no faster than it passes, where a high figure is no warning until it is near the end
 const usageColor = (p: number, top = 90, isCalm = false) => (p >= top ? 'error' : p >= 70 && !isCalm ? 'warning' : 'success')
@@ -131,19 +134,25 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
 
   // ---------- the model, and what is at work ----------
   const atWork = agentsOf(jobs).length
+  const stuck = stuckFor(jobs, scene ? scene.pulse : pulse, now)
   const failures = jobs.failed.filter(one => one.kind === 'agent').length
-  const waiting = scene ? scene.waiting : await readWaiting($)
+  const waiters = scene ? scene.waiters : await readWaiters($)
   const change = running.find(one => one.kind === 'model')
   const nameParts =
     change?.kind === 'model'
       ? morphFrame({ from: change.from, to: change.to, step: morphStep(change, now) })
       : [{ text: modelName(data.model, t), isParticle: false }]
-  const head: Run[][] = [
-    nameParts.map((part, i): Run => ({ key: `name-${i}`, text: part.text, color: part.isParticle ? 'warning' : tone, isBold: !part.isParticle })),
-    atWork ? [{ key: 'count', text: `×${atWork}`, color: tone } as const] : [],
-    failures ? [{ key: 'failed', text: `✗${failures}`, color: 'error' } as const] : [],
-    waiting ? [{ key: 'waiting', text: `◆${waiting}`, color: 'warning' } as const] : [],
-  ].filter(piece => piece.length > 0)
+  // one other session alone goes by its name, which tells where to look
+  const waiter = waiters.length === 1 ? fit([{ text: clean(waiters[0] ?? '') }], NAME_CELLS).map(one => one.text).join('') : ''
+  const headOf = (d: Fit): Run[][] => {
+    const pieces: Run[][] = [nameParts.map((part, i): Run => ({ key: `name-${i}`, text: part.text, color: part.isParticle ? 'warning' : tone, isBold: !part.isParticle }))]
+    const count: Run = { key: 'count', text: `×${atWork}`, color: tone }
+    // the count keeps its color: the time is that of one agent, and not of the crew
+    if (atWork) pieces.push(stuck === null ? [count] : [count, { key: 'stuck', text: ` · ${age(stuck)}`, color: 'warning' }])
+    if (failures) pieces.push([{ key: 'failed', text: `✗${failures}`, color: 'error' }])
+    if (waiters.length) pieces.push([{ key: 'waiting', text: waiter && d.names ? `◆ ${waiter}` : `◆${waiters.length}`, color: 'warning' }])
+    return pieces
+  }
   const effort = effortLabel(data.effort, t)
 
   // ---------- the quota and the context ----------
@@ -238,8 +247,16 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
       const weight = d.words && (data.recacheTokens ?? 0) >= COLD_MIN_TOKENS ? ` · ${shortTokens(data.recacheTokens ?? 0, t)}` : ''
       return `◷ ${word}${left}${weight}`
     }
-    return isResting && cacheLeft <= 0 && data.coldTokens ? `❄ ${word}${shortTokens(data.coldTokens, t)}` : ''
+    // of a session left open, or of a conversation brought back
+    const cold = data.coldTokens ?? data.resumedTokens
+    return isResting && cacheLeft <= 0 && cold ? `❄ ${word}${shortTokens(cold, t)}` : ''
   }
+
+  // ---------- the next wake-up ----------
+  const wakes = comingWakes(data.wakes, now)
+  const [nextWake] = wakes
+  // one that repeats can start late
+  const wakeText = (d: Fit): string => (nextWake && isResting && d.wake ? `☾ ${nextWake.isRecurring ? '~' : ''}${timeLabel(nextWake.at, now, t)}` : '')
 
   // ---------- what fits ----------
   const markOf = (d: Fit): string => (scene ? `▶ ${d.words ? 'demo ' : ''}${scene.left}` : '')
@@ -247,15 +264,17 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const shape = pickFit(e.props.bodyColumns, d => {
     const groups = [
       cellWidth(markOf(d)),
-      2 + widthOf(head),
+      2 + widthOf(headOf(d)),
       effort ? 2 + cellWidth(effort) : 0,
       isPending && d.words ? cellWidth(t.quotaPending) : 0,
       ...items.map(one => widthOf(piecesOf(one, d))),
       cellWidth(cacheText(d)),
+      cellWidth(wakeText(d)),
     ].filter(cells => cells > 0)
     return groups.reduce((n, cells) => n + cells, 2 * (groups.length - 1))
   })
   const cache = cacheText(shape)
+  const wake = wakeText(shape)
   const mark = markOf(shape)
 
   // the rows an item opens; both quota windows open the same ones
@@ -270,7 +289,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     pieces.flatMap((piece, i) => (i === 0 ? piece : [<Text key={`space-${i}`} dimColor>{' '}</Text>, ...piece]))
 
   // the name opens the rows of what is at work, with anything at work or not
-  const name = spaced(head.map(piece => piece.map(run => written(run, { isOpen: open?.kind === 'work', hasHover: isClickable }))))
+  const name = spaced(headOf(shape).map(piece => piece.map(run => written(run, { isOpen: open?.kind === 'work', hasHover: isClickable }))))
 
   // ---------- the rows ----------
   // the band keeps its row, so the rest never scrolls; on a short terminal the rows take the margin too
@@ -279,7 +298,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const columns = e.props.bodyColumns ?? 80
   const beat = chosen.isAnimated ? breath(now) : AGENT_ICON
   const under = (): View => {
-    if (open?.kind === 'work') return workRows(jobs, scene ? scene.pulse : pulse, open.peers, t, now, columns, room, beat)
+    if (open?.kind === 'work') return workRows(jobs, scene ? scene.pulse : pulse, open.peers, t, now, columns, room, beat, wakes)
     if (open?.kind === 'spend') return { rows: spendRows(open.spend, t, now, columns, room, modelName(data.model, t), workingModels(!isResting, jobs, data, t), beat), breaks: HEADED }
     return { rows: open?.kind === 'context' && context ? lensRows(grownLens(open.lens, context.tokens, gauge.said), t, columns, room) : [], breaks: HEADED }
   }
@@ -329,6 +348,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
           )
         })}
         {cache ? isCounting ? <Text color="warning">{cache}</Text> : <Text dimColor>{cache}</Text> : null}
+        {wake ? <Text dimColor>{wake}</Text> : null}
       </Box>
       {caption ? (
         <Box key="caption">

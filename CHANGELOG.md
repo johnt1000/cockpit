@@ -33,6 +33,14 @@ What changed in each version of cockpit, newest first. Versions follow [semantic
 - A session left idle over the reset of both windows follows the others again.
 - The spend limit of a Claude gateway has a name in each language, a `⚠` and a notice, and is told in the README.
 
+### New
+
+- `×5 · 12m`: one of the agents at work has stopped, and may hold up the others. The rows always said so; the band showed only a healthy count.
+- `◆ storefront` names the session that waits for you, when it is one alone.
+- A session whose last response failed is told to the others, as `✗` in their rows and, for half an hour, with `◆` on their bands. It used to vanish as one that ended well.
+- `❄` also tells what a conversation you bring back sends again, when its prompt cache has expired.
+- `☾ 14:30`: when a session at rest will wake by itself, for a `/loop` or a scheduled task. It has a line in the rows as well.
+
 ## 0.14.2 (2026-12-22)
 
 - With `animations` off, or a screen reader on, the icon and the bars hold still while agents work, the prompt cache countdown waits for the end of the turn, and the tokens by model mark the model of the conversation while it responds.

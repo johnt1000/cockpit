@@ -16,7 +16,7 @@ const activity = atom({ plugin: 'cockpit', key: 'activity' } as const, IDLE)
 const effects = atom({ plugin: 'cockpit', key: 'effects' } as const, [])
 const work = atom({ plugin: 'cockpit', key: 'work' } as const, NONE)
 const detail = atom({ plugin: 'cockpit', key: 'detail' } as const, null)
-const waiting = atom({ plugin: 'cockpit', key: 'waiting' } as const, 0)
+const waiters = atom({ plugin: 'cockpit', key: 'waiters' } as const, [])
 const live = atom({ plugin: 'cockpit', key: 'live' } as const, null)
 const rhythm = atom({ plugin: 'cockpit', key: 'rhythm' } as const, null)
 const isOff = atom({ plugin: 'cockpit', key: 'isOff' } as const, false)
@@ -62,12 +62,12 @@ export function changeDetail($: EngineInterface, change: (previous: Detail | nul
   return update($, detail, change)
 }
 
-export function readWaiting($: EngineInterface): Promise<number> {
-  return read($, waiting)
+export function readWaiters($: EngineInterface): Promise<string[]> {
+  return read($, waiters)
 }
 
-export function changeWaiting($: EngineInterface, change: (previous: number) => number): Promise<unknown> {
-  return update($, waiting, change)
+export function changeWaiters($: EngineInterface, change: (previous: string[]) => string[]): Promise<unknown> {
+  return update($, waiters, change)
 }
 
 export function readLive($: EngineInterface): Promise<number | null> {
@@ -122,6 +122,9 @@ export async function save($: EngineInterface, change: (previous: Reading) => Re
 
 // The turn of the main conversation: whether one is open (its requests keep the cache warm), and what it is doing.
 export const mainTurn: { isOpen: boolean; doing: Doing | null } = { isOpen: false, doing: null }
+
+// The tokens a conversation brought back sends again, as told before the band had a reading to keep them in.
+export const back: { tokens: number | null } = { tokens: null }
 
 // ---------- the context count, live ----------
 // The exact figure comes at the end of each model request. Until then the text streaming in is counted roughly.

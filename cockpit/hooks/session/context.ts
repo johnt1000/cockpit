@@ -3,7 +3,7 @@ import type { EngineInterface, ModelUsage } from 'claude-code'
 import type { ContextUsage } from '../../types'
 import { fixedTokens, isCut, liveContext, withLimit } from '../band'
 import { play, wake } from './clock'
-import { changeLive, chosen, forgetLive, gauge, liveTarget, readLive, readReading, save } from './state'
+import { back, changeLive, chosen, forgetLive, gauge, liveTarget, readLive, readReading, save } from './state'
 
 // What happens to the context figure: a request or a turn that ends, a conversation that was cut, a compaction.
 
@@ -65,9 +65,10 @@ export async function dropContext($: EngineInterface, before: ContextUsage | nul
   const data = await readReading($)
   const shown = data ? liveContext({ ...data, context: before }, await readLive($)) : null
   forgetLive()
+  back.tokens = null
   gauge.anchor = after?.tokens ?? null
   await changeLive($, () => null)
-  await save($, previous => ({ ...previous, growth: null, endedAt: null, context: after, recacheTokens: null, coldTokens: null }))
+  await save($, previous => ({ ...previous, growth: null, endedAt: null, context: after, recacheTokens: null, coldTokens: null, resumedTokens: null }))
   if (!shown || !chosen.isAnimated) return
   const to = after ? withLimit(after, data?.contextLimit).percent : 0
   await play($, { kind: 'level', id: 'context', startedAt: await $.clock.now(), from: shown.percent, to })

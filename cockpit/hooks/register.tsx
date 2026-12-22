@@ -1,23 +1,25 @@
 import type { Register } from 'claude-code'
 
 import type { ContextUsage, UsageWindow } from '../types'
-import { compactedContext, estimateTokens, fullerModel, isPlanRule, loadedContext, toContextUsage, toWindows } from './band'
+import { COLD_MIN_TOKENS, compactedContext, estimateTokens, fullerModel, isPlanRule, loadedContext, toContextUsage, toWindows } from './band'
 import { MESSAGES } from './i18n'
 import type { Locale } from './i18n'
+import { wakesOf } from './wake'
 import { agentsOf, clean, doingOf, forgiven, limitOf, NONE, noticeEnd, settled, shellLabel } from './work'
 import { changeModel, playLevels } from './session/changes'
-import { enter, sleep, wake } from './session/clock'
+import { attend, enter, sleep } from './session/clock'
 import { detectLocale, fromConfig, isReadAloud, refreshContextLimit } from './session/config'
 import { dropContext, measureFixed, measureRequest, saveGrowth, settleLive } from './session/context'
 import { agentStarted, begun, carryOver, jobEnded, pulse, restoreCarried, restWork, resumeWork, spawned, SPAWNED_MAX, taskStarted } from './session/crew'
 import { drawBand } from './session/draw'
 import { followRhythm, recordSpent, saveSpent, tidySpent } from './session/ledger'
 import { alertContext, syncAlerts } from './session/notices'
-import { announce, isPresent, leaveOthers, setPresence, toStatus, watchPeers } from './session/others'
+import { announce, isPresent, leaveOthers, noteFailure, setPresence, toStatus, watchPeers } from './session/others'
 import { closeDetail, followCompaction, followSpend, lensOnShow, refreshDetail, toggleDetail } from './session/rows'
 import { applyOff, followOthers, recallNoQuota, rememberNoQuota, shareQuota, startFollowing, stopFollowing } from './session/share'
 import {
   aside,
+  back,
   changeActivity,
   changeEffects,
   changeIsOff,
@@ -37,7 +39,7 @@ import {
   save,
 } from './session/state'
 import { isDemoOn, startDemo, stopDemo } from './session/tour'
-import { armCache, armExpiry, armRise, dropCountdown, stopWaits } from './session/waits'
+import { armCache, armExpiry, armRise, armWakes, dropCountdown, noteWakes, stopWaits } from './session/waits'
 
 // how much an agent writes between two looks at the clock: a few lines
 const HEARD_TOKENS = 200
@@ -83,6 +85,8 @@ export const register: Register = (on, options) => {
       context: context ?? (previous.context?.isEstimate ? previous.context : null),
       contextLimit: previous.contextLimit ?? null,
       hasNoQuota: previous.hasNoQuota ?? (isWithout && windows.length === 0),
+      resumedTokens: previous.resumedTokens ?? back.tokens,
+      wakes: previous.wakes ?? [],
       locale,
     }))
     if (!context) await changeLive($, () => null)
@@ -92,6 +96,7 @@ export const register: Register = (on, options) => {
     if (loaded) await syncAlerts($, null, loaded, now, 'opening')
     await armExpiry($)
     await armCache($)
+    await armWakes($)
     await resumeWork($)
     await followOthers($)
     await tidySpent($)
@@ -110,6 +115,20 @@ export const register: Register = (on, options) => {
       // the next change of state tells
     }
     return r
+  })
+
+  // A conversation brought back after its cache expired sends all of it again with the first message. Nothing else says so before that:
+  // the figures of the cache come with the first response.
+  on('classic.SessionStart', async ($, e, next) => {
+    try {
+      const isBack = e.source === 'resume' || e.source === 'fork'
+      const tokens = isBack && e.prompt_cache_likely_expired ? (e.context_tokens ?? 0) : 0
+      if (!e.agent_id) back.tokens = tokens >= COLD_MIN_TOKENS ? tokens : null
+      if (!e.agent_id && (await readReading($))) await save($, previous => ({ ...previous, resumedTokens: back.tokens }))
+    } catch {
+      // the band does without
+    }
+    return next(e)
   })
 
   // The choice is kept for the next sessions, and the open ones follow it.
@@ -188,13 +207,18 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // As a turn ends, Claude Code lists what still runs in the background.
+  // As a turn ends, Claude Code lists what still runs in the background, and when the session will wake by itself.
   on('classic.Stop', async ($, e, next) => {
     try {
       const tasks = e.background_tasks
       if (!e.agent_id && Array.isArray(tasks)) {
         const now = await $.clock.now()
         await changeWork($, one => settled(one, tasks, now))
+      }
+      const crons = e.session_crons
+      if (!e.agent_id && Array.isArray(crons)) {
+        const wakes = wakesOf(crons, await $.clock.now())
+        await noteWakes($, () => wakes)
       }
     } catch {
       // what was counted stands
@@ -218,7 +242,10 @@ export const register: Register = (on, options) => {
       mainTurn.doing = null
       announce($)
       gauge.isMeasured = false
-      if ((await readReading($))?.coldTokens) await save($, previous => ({ ...previous, coldTokens: null }))
+      await noteFailure($, false)
+      back.tokens = null
+      const held = await readReading($)
+      if (held?.coldTokens || held?.resumedTokens) await save($, previous => ({ ...previous, coldTokens: null, resumedTokens: null }))
       if (gauge.anchor === null) {
         const tokens = Math.max((await readLive($)) ?? 0, (await readReading($))?.context?.tokens ?? 0)
         if (tokens > 0) gauge.anchor = tokens
@@ -227,6 +254,7 @@ export const register: Register = (on, options) => {
       if (chosen.isAnimated) await enter($, 'working')
       else {
         sleep()
+        if (agentsOf(await readWork($)).length) attend($)
         await changeTick($, n => (n + 1) % 1_000_000)
       }
     } else {
@@ -388,6 +416,7 @@ export const register: Register = (on, options) => {
         await rememberNoQuota($, hasNoQuota)
       }
       const hasFailed = e.reason === 'error' || e.reason === 'refusal'
+      await noteFailure($, hasFailed)
       if (hasFailed) await enter($, 'failed')
       else if (chosen.isAnimated) await enter($, e.reason === 'aborted' ? 'idle' : 'done')
       const model = e.usage?.model
@@ -412,7 +441,7 @@ export const register: Register = (on, options) => {
       context = null
     }
     await changeLive($, () => null)
-    await save($, previous => ({ ...previous, growth: null, endedAt: null, context }))
+    await save($, previous => ({ ...previous, growth: null, endedAt: null, context, resumedTokens: back.tokens }))
     await armExpiry($)
     await armCache($)
     return r
@@ -429,6 +458,7 @@ export const register: Register = (on, options) => {
     await closeDetail($)
     forgetLive()
     gauge.compactions = 0
+    back.tokens = null
     mainTurn.isOpen = false
     if (e.reason === 'unload') stopFollowing()
     if (e.reason !== 'unload') {
@@ -438,13 +468,14 @@ export const register: Register = (on, options) => {
       if (e.reason === 'clear') {
         // what runs in the background outlives the conversation that started it
         await changeWork($, forgiven)
-        if (chosen.isAnimated && agentsOf(await readWork($)).length) wake($)
+        if (agentsOf(await readWork($)).length) attend($)
       } else {
         for (const one of [spawned, begun, pulse]) one.clear()
         await changeWork($, () => NONE)
       }
-      await save($, previous => ({ ...previous, growth: null, endedAt: null, context: null, cacheExpiresAt: null, recacheTokens: null, coldTokens: null }))
+      await save($, previous => ({ ...previous, growth: null, endedAt: null, context: null, cacheExpiresAt: null, recacheTokens: null, coldTokens: null, resumedTokens: null, wakes: e.reason === 'clear' ? previous.wakes : [] }))
       if (e.reason === 'clear' || e.reason === 'resume') {
+        await armWakes($)
         await armExpiry($)
         armRise($)
         await carryOver($)
@@ -485,9 +516,13 @@ export const register: Register = (on, options) => {
     return {}
   })
 
-  // Esc ends the demo, and does what it always does otherwise.
+  // Esc ends the demo, and does what it always does otherwise. At rest it cancels the next wake-up of a loop that paces itself, and no
+  // event tells of it. One that repeats goes on.
   on('ui.key', { component: 'Prompt', key: 'escape' }, async ($, e, next) => {
-    if (!isDemoOn()) return next(e)
+    if (!isDemoOn()) {
+      if (!mainTurn.isOpen) aside(noteWakes($, wakes => wakes.filter(one => one.isRecurring)))
+      return next(e)
+    }
     await stopDemo($)
     return {}
   })

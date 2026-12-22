@@ -24,6 +24,9 @@ import type { Timer } from './state'
 // One clock for every animation. It runs only while something moves. Effects carry when they started, and the drawing works out the frame.
 
 let ticker: Timer | null = null
+// with the animations off, the band is drawn once a minute while agents work
+let slowTicker: Timer | null = null
+const SLOW_MS = 60_000
 let wakes = 0
 let isAdvancing = false
 
@@ -36,8 +39,27 @@ export function wake($: EngineInterface): void {
 }
 
 export function sleep(): void {
-  ticker?.cancel()
+  for (const one of [ticker, slowTicker]) one?.cancel()
   ticker = null
+  slowTicker = null
+}
+
+// While agents are at work the band has something to tell by itself: their breath or, with the animations off, that one of them has stopped.
+export function attend($: EngineInterface): void {
+  if (chosen.isAnimated) return wake($)
+  slowTicker ??= $.clock.every(SLOW_MS, () => {
+    aside(passMinute($))
+  })
+}
+
+async function passMinute($: EngineInterface): Promise<void> {
+  // the other clock may be on for something else, or be back in its place
+  if (chosen.isAnimated || agentsOf(await readWork($)).length === 0) {
+    slowTicker?.cancel()
+    slowTicker = null
+    return
+  }
+  await changeTick($, n => (n + 1) % 1_000_000)
 }
 
 // Moves the count a step closer to its target. It never goes back during a response; the correction waits for the end.
@@ -81,7 +103,9 @@ async function advance($: EngineInterface): Promise<void> {
     await changeTick($, n => (n + 1) % 1_000_000)
     // a wake that came meanwhile has something new to play
     const hasAgents = agentsOf(await readWork($)).length > 0
-    if (!isBusy && !hasAgents && !isClimbing && running.length === 0 && seen === wakes) sleep()
+    if (isBusy || (hasAgents && chosen.isAnimated) || isClimbing || running.length > 0 || seen !== wakes) return
+    sleep()
+    if (hasAgents) attend($)
   } finally {
     isAdvancing = false
   }

@@ -191,8 +191,9 @@ test('a window stands at a level by what it is on course for, and near its end b
   expect(level(windowOf('seven_day', 71, 118))).toBe(70)
   // with no length to measure the pace by, the figure alone
   expect(level({ kind: 'spend_limit', percentUsed: 72 })).toBe(70)
-  // it holds near the end, as it did
+  // it holds near the end, as it did, and once the pace is no longer a warning the figure counts again
   expect(level(windowOf('five_hour', 87, 0.1), 90)).toBe(90)
+  expect(level(windowOf('five_hour', 76, 1.23), PACED)).toBe(70)
 })
 
 // ---------- a figure nobody has just read ----------

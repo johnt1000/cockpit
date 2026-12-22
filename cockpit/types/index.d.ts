@@ -25,6 +25,9 @@ export type SharedQuota = { at: number; windows: Pick<UsageWindow, 'kind' | 'per
 // a level of a quota window that some session already told the person about, kept in $.store until the window resets
 export type Told = { kind: string; resetsAt: string; level: number }
 
+// a wake-up of the session: when, and whether it comes again after that. What it brings is not kept.
+export type Wake = { at: number; isRecurring?: boolean }
+
 export type Reading = {
   windows: UsageWindow[]
   model: string | null
@@ -51,6 +54,10 @@ export type Reading = {
   hasNoQuota?: boolean
   // what another session read last, shown until this one has a figure of its own. It may be of another account.
   lastKnown?: SharedQuota | null
+  // what the first message of a conversation brought back caches again, as Claude Code says when it resumes
+  resumedTokens?: number | null
+  // the wake-ups this session has scheduled for itself, the next one first
+  wakes?: Wake[]
 }
 
 // what the main conversation is doing, and since when; it drives the icon
@@ -123,6 +130,8 @@ export type Peer = {
   // the main conversation is in a turn, and not only its agents
   isInTurn: boolean
   agents: number
+  // its last response failed, and it rests since then. Told as `waiting`, which older versions of the mod know.
+  failedAt?: number
 }
 
 // the rows open under the band, one kind at a time
@@ -147,8 +156,8 @@ declare module 'claude-code' {
       effects: Effect[]
       work: Work
       detail: Detail | null
-      // how many other sessions wait for the person
-      waiting: number
+      // the other sessions stopped until the person acts, by the folder of their project
+      waiters: string[]
       // turned off with /cockpit
       isOff: boolean
       // context tokens on screen while they climb ahead of the last measurement

@@ -338,7 +338,8 @@ export function alertLevel(percent: number, before = 0, top = 90): number {
 // One on course to run out stands above that at any percentage, but for the week, of which Claude Code itself warns. Near the end it always is.
 export const PACED = 80
 export function quotaLevel(w: UsageWindow, ahead: Forecast, before = 0): number {
-  const reached = alertLevel(w.percentUsed, before)
+  // the one in between is no percentage
+  const reached = alertLevel(w.percentUsed, before === PACED ? 70 : before)
   if (reached === 90) return 90
   if (ahead.out !== null && canBurst(w.kind)) return PACED
   return reached === 70 && !isOnCourse(ahead) ? 70 : 0
@@ -458,17 +459,15 @@ export function morphStep(effect: { startedAt: number }, now: number): number {
   return Math.min(MORPH_STEPS - 1, Math.max(0, Math.floor((now - effect.startedAt) / 100)))
 }
 
-// What a narrow band gives up, in order: token counts and wording, reset times, bars. What warns stays, in fewer words.
-export type Fit = { words: boolean; resets: boolean; bars: boolean }
-const LEAST: Fit = { words: false, resets: false, bars: false }
-const FITS: readonly Fit[] = [
-  { words: true, resets: true, bars: true },
-  { words: false, resets: true, bars: true },
-  { words: false, resets: false, bars: true },
-  LEAST,
-]
+// What a narrow band gives up, one after the other: the next wake-up, token counts and wording, reset times, the name of a session that
+// waits, bars. What warns stays, in fewer words.
+const GIVEN_UP = ['wake', 'words', 'resets', 'names', 'bars'] as const
+export type Fit = Record<(typeof GIVEN_UP)[number], boolean>
+const without = (n: number): Fit => Object.fromEntries(GIVEN_UP.map((name, i) => [name, i >= n])) as Fit
+const LEAST = without(GIVEN_UP.length)
+const FITS: readonly Fit[] = GIVEN_UP.map((_, n) => without(n))
 
 export function pickFit(columns: number | undefined, width: (d: Fit) => number): Fit {
-  if (columns === undefined) return FITS[0] ?? LEAST
+  if (columns === undefined) return without(0)
   return FITS.find(d => width(d) <= columns) ?? LEAST
 }

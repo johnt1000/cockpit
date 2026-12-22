@@ -1,4 +1,4 @@
-import type { Activity, Doing, Ended, Job, JobKind, Peer, UsageWindow, Work } from '../types'
+import type { Activity, Doing, Ended, Job, JobKind, Peer, UsageWindow, Wake, Work } from '../types'
 import { cellWidth, isActive, isSameWindow, modelName, shortTokens, timeLabel, modelColor } from './band'
 import type { Messages } from './i18n'
 import { fit, toolName } from './lens'
@@ -9,6 +9,8 @@ import type { Span, View } from './lens'
 export const NONE: Work = { jobs: [], failed: [], from: null, since: 0 }
 const GRACE_MS = 2_000
 const QUIET_MS = 300_000
+// the band speaks of it later than the rows do
+const QUIET_ON_BAND_MS = 600_000
 // a command may take a little longer than the time it was given to say that it is over
 const LATE_MS = 60_000
 const NOTICE = '<task-notification>'
@@ -100,6 +102,20 @@ export function crewRise(w: Work, now: UsageWindow): number {
   if (!from) return 0
   const start = isSameWindow(from, now) ? from.percentUsed : 0
   return Math.max(0, Math.round((now.percentUsed - start) * 10) / 10)
+}
+
+// An agent that waits for one of its own is as quiet as it should be.
+const parentsOf = (w: Work): Set<string | undefined> => new Set(agentsOf(w).map(j => j.parentId))
+
+// Of the agents that seem stuck, how long the longest one has been at its step; null with none. It holds up whatever comes after it,
+// with a count beside it that looks like health.
+export function stuckFor(w: Work, pulse: ReadonlyMap<string, Pulse>, now: number): number | null {
+  const parents = parentsOf(w)
+  const steps = agentsOf(w).flatMap(({ id }) => {
+    const one = pulse.get(id)
+    return one && !parents.has(id) && isQuiet(one, now, QUIET_ON_BAND_MS) ? [now - one.since] : []
+  })
+  return steps.length ? Math.max(...steps) : null
 }
 
 // Agents keep the icon breathing while the conversation rests; a compaction or a failure still shows over them.
@@ -224,9 +240,15 @@ function jobRow(job: Job, one: Pulse | undefined, isStuck: boolean, beat: string
 
 const countOf = (kind: JobKind, n: number, t: Messages) => t.counts[kind][n === 1 ? 0 : 1].replace('{n}', String(n))
 
+// What it brings is the person's own words, and is not told.
+function wakeRow(one: Wake, t: Messages, now: number): Row {
+  return { ...BLANK, mark: { text: '☾', color: 'inactive' }, isName: true, label: timeLabel(one.at, now, t), words: t.work.wake + (one.isRecurring ? ` · ${t.work.repeats}` : '') }
+}
+
 function peerRow(one: Peer, t: Messages, now: number): Row {
   const isWaiting = one.status === 'waiting'
   const row = { ...BLANK, isName: true, label: one.name, model: one.model ? modelName(one.model, t) : '', modelTone: modelColor(one.model), time: age(now - one.since) }
+  if (one.failedAt !== undefined) return { ...row, mark: { text: '✗', color: 'error' }, words: `${t.work.failed} ${timeLabel(one.failedAt, now, t)}`, color: 'error' }
   if (isWaiting) return { ...row, mark: { text: '◆', color: 'warning' }, words: t.work.waiting, color: 'warning' }
   const mark: Span = { text: '▸', color: 'suggestion' }
   // its agents go on by themselves
@@ -296,25 +318,25 @@ function title(w: Work, t: Messages, now: number): string {
   return counts.map(one => `${isOver ? '✓ ' : ''}${countOf(one.kind, one.n, t)}`).join(' · ')
 }
 
-// A title, then one row for each thing at work: failures first, then what has been still for long, and at the end what has just
-// finished. The other sessions come under them, and keep two rows when there is much to show.
+// A title, then one row for each thing at work: failures first, then what has been still for long, then the wake-ups to come, and at the
+// end what has just finished. The other sessions come under them, and keep two rows when there is much to show.
 // At most `rows` rows, none wider than `columns`. A single one goes to the first thing: the band itself has the count.
-export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: readonly Peer[], t: Messages, now: number, columns: number, rows: number, beat = AGENT_ICON): View {
+export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: readonly Peer[], t: Messages, now: number, columns: number, rows: number, beat = AGENT_ICON, wakes: readonly Wake[] = []): View {
   if (rows < 1) return { rows: [], breaks: [] }
   const dim = (text: string) => fit([{ text: `  ${text}`, isDim: true }], columns)
-  const parents = new Set(agentsOf(w).map(j => j.parentId))
-  // one that waits for an agent of its own is as quiet as it should be
+  const parents = parentsOf(w)
   const isStuck = (j: Job) => j.kind === 'agent' && !parents.has(j.id) && isQuiet(pulse.get(j.id), now)
   const rank = (j: Job) => (j.kind !== 'agent' ? 2 : isStuck(j) ? 0 : 1)
   const jobs = [...w.jobs].sort((a, b) => rank(a) - rank(b) || (a.startedAt ?? Number.MAX_VALUE) - (b.startedAt ?? Number.MAX_VALUE))
-  const total = w.failed.length + jobs.length
+  const total = w.failed.length + jobs.length + wakes.length
   const own = [
     ...w.failed.slice(0, FAILED_MAX).map(one => endedRow(one, true, t, now)),
     ...jobs.map(j => jobRow(j, pulse.get(j.id), isStuck(j), beat, t, now)),
+    ...wakes.map(one => wakeRow(one, t, now)),
     // news of what is over never takes the place of what goes on
     ...doneOf(w, now).map(one => endedRow(one, false, t, now)),
   ]
-  const hidden = total - Math.min(w.failed.length, FAILED_MAX) - jobs.length
+  const hidden = w.failed.length - Math.min(w.failed.length, FAILED_MAX)
 
   const heads = (own.length ? rows > 3 : peers.length === 0) ? 1 : 0
   const kept = peers.length > 0 && rows >= 7 ? 1 + Math.min(2, peers.length) : 0

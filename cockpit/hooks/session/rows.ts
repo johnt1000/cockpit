@@ -3,6 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Detail, Lens } from '../../types'
 import { isCut } from '../band'
 import { imageExcess, lensOf, lensTotal } from '../lens'
+import { comingWakes } from '../wake'
 import { doneOf } from '../work'
 import { forgetRise, measureSpend, SPEND_MS } from './ledger'
 import { PEERS_EVERY, readPeers } from './others'
@@ -100,7 +101,8 @@ async function followWork($: EngineInterface, isRead: boolean): Promise<void> {
   const open = await readDetail($)
   if (open?.kind !== 'work') return
   const one = await readWork($)
-  const isEmpty = one.jobs.length + one.failed.length + doneOf(one, await $.clock.now()).length + open.peers.length === 0
+  const now = await $.clock.now()
+  const isEmpty = one.jobs.length + one.failed.length + doneOf(one, now).length + comingWakes((await readReading($))?.wakes, now).length + open.peers.length === 0
   emptyFor = isEmpty ? emptyFor + 1 : 0
   if (emptyFor >= EMPTY_S) return closeDetail($, 'work')
   await (isRead ? refreshDetail($) : changeTick($, n => (n + 1) % 1_000_000))

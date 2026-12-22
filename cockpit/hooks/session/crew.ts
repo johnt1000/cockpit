@@ -3,9 +3,9 @@ import type { EngineInterface } from 'claude-code'
 import type { Job, Reading, Work } from '../../types'
 import { agentsOf, clean, crewRise, ended, rejoined, rested, started } from '../work'
 import type { Outcome, Pulse } from '../work'
-import { wake } from './clock'
+import { attend } from './clock'
 import { announce } from './others'
-import { changeIsOff, changeReading, changeWork, chosen, readIsOff, readReading, readWork, save } from './state'
+import { changeIsOff, changeReading, changeWork, readIsOff, readReading, readWork, save } from './state'
 import { armRise } from './waits'
 
 // Agents, shells and monitors. What the band counts is state. What an agent is doing stays in memory: it changes at every step,
@@ -26,7 +26,7 @@ export async function agentStarted($: EngineInterface, id: string): Promise<void
   const windows = (await readReading($))?.windows ?? []
   await changeWork($, one => (begun.has(id) ? started(one, { id, kind: 'agent', ...known, startedAt }, startedAt, windows) : one))
   announce($)
-  if (chosen.isAnimated) wake($)
+  attend($)
 }
 
 export async function taskStarted($: EngineInterface, id: string, kind: 'shell' | 'monitor', label: string, parentId?: string): Promise<void> {
@@ -74,7 +74,7 @@ export async function restoreCarried($: EngineInterface): Promise<void> {
   await changeReading($, one => one ?? before.reading)
   await changeIsOff($, one => one || before.isOff)
   await changeWork($, one => rejoined(one, before.work, job => job.kind !== 'agent' || begun.has(job.id)))
-  if (chosen.isAnimated && agentsOf(await readWork($)).length) wake($)
+  if (agentsOf(await readWork($)).length) attend($)
 }
 
 // After a reload the agents of before may still be at work; in a session at rest there are none.
@@ -87,5 +87,5 @@ export async function resumeWork($: EngineInterface): Promise<void> {
     isBusy = false
   }
   if (!isBusy) await changeWork($, rested)
-  else if (chosen.isAnimated) wake($)
+  else attend($)
 }

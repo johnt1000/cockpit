@@ -32,9 +32,9 @@ Both must pass, on Claude Code 2.1.333 and on the current version: the CI runs t
 
 - `hooks/register.tsx` holds the hooks, and `hooks/session/` what they set in motion: `draw.tsx` (the band and its rows), `clock.ts` (the animations), `context.ts`, `crew.ts` (agents, shells and monitors), `rows.ts`, `ledger.ts` (what each model used), `others.ts` and `share.ts` (the other sessions), `waits.ts` (the timers), `changes.ts` (what moves), `notices.ts` (the alerts), `tour.ts` (the demo), `config.ts` and `state.ts`.
 - Claude Code reads the source of a mod before it loads it. An `atom` is only read and updated in the file that declares it, which is why the other files go through the functions of `state.ts`; and `$` is only passed to a function called by its name.
-- The other files in `hooks/` are pure functions, and are where most changes belong: `band.ts` (the band's figures), `pace.ts` (the forecasts of the quota), `work.ts`, `lens.ts` and `spend.ts` (the rows), `peers.ts` (what sessions tell each other), `demo.ts` (the scenes of `/cockpit demo`).
+- The other files in `hooks/` are pure functions, and are where most changes belong: `band.ts` (the band's figures), `pace.ts` (the forecasts of the quota), `work.ts`, `lens.ts` and `spend.ts` (the rows), `peers.ts` (what sessions tell each other), `wake.ts` (the wake-ups to come), `demo.ts` (the scenes of `/cockpit demo`).
 - `types/index.d.ts` is the contract of what the mod keeps.
-- Every change comes with a test. Each file of tests runs by itself, beside the others: `rows.test.tsx` holds the rows under the band, `register.test.tsx` the rest, and `testing.tsx` what they share.
+- Every change comes with a test. Each file of tests runs by itself, beside the others, and goes by its subject; `testing.tsx` holds what they share, with `screenOf`, which gives a drawing as the lines a terminal shows.
 - Something the band shows needs a scene in `/cockpit demo`, a row in the README's table of symbols, in both languages, and a line in `CHANGELOG.md`.
 - The moving picture at the top of each README is drawn from the text blocks of that README. After changing one of them, run `node .github/assets/band.mjs`: the CI fails when a picture was left behind.
 

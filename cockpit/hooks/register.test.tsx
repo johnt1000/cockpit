@@ -1210,7 +1210,7 @@ test('the notice that an agent is over can come first: it still keeps the tokens
   await ui.unmount()
 })
 
-test('the band tells how many other sessions wait for the person, and a click shows them', async ($, on) => {
+test('the band tells which other sessions wait for the person, and a click shows them', async ($, on) => {
   const held = storing(on, {})
   on('session.id', () => ({ value: 'mine' }))
   on('session.root', () => ({ value: '/home/me/cockpit' }))
@@ -1220,10 +1220,10 @@ test('the band tells how many other sessions wait for the person, and a click sh
   held['live:a'] = peer('storefront', { status: 'waiting' })
   held['live:b'] = peer('tools')
   await clock.advance(5_100)
-  expect(await text(/◆/)).toBe('◆1')
+  expect(await text(/◆/)).toBe('◆ storefront')
   await start('a1')
   expect(await text(/×/)).toBe('×1')
-  expect(await text(/◆/)).toBe('◆1')
+  expect(await text(/◆/)).toBe('◆ storefront')
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   await ui.press({ key: 'work' })
@@ -1232,7 +1232,7 @@ test('the band tells how many other sessions wait for the person, and a click sh
   await ui.unmount()
   held['live:a'] = peer('storefront', { at: NOW + 5_000 })
   await clock.advance(5_100)
-  expect(await text(/◆\d/)).toBe(undefined)
+  expect(await text(/◆/)).toBe(undefined)
 
   // a menu the person opened is not a question, and a permission is
   await $.session.state({ status: 'waiting', waitingFor: 'dialog open' } as never)
@@ -1329,8 +1329,8 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
 
   expect(await run('demo')).toBe(MESSAGES.en.command.demo)
   const shows: Record<SceneName, RegExp[]> = {
-    opening: [/^▶ demo 1:\d\d$/, /^~34%$/, /^~45%$/, /^ {2}1\/20 · A new session/],
-    rest: [/^34%$/, /^45%$/, /^ {2}2\/20 · At rest/],
+    opening: [/^▶ demo 1:\d\d$/, /^~34%$/, /^~45%$/],
+    rest: [/^34%$/, /^45%$/],
     response: [/^~\d\d\.\dk\/400k$/],
     rise: [/^48%$/, /^↑14$/],
     pace: [/^62%$/, /^⚠ out/, /^↺ /],
@@ -1344,10 +1344,12 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
     tight: [/^⚠ ↓8k$/, /^83%$/],
     compacting: [new RegExp(`^${MESSAGES.en.compacting}$`)],
     compacted: [/^~56\.0k\/400k$/],
-    agents: [/^×3$/, /^✗1$/, /^◆1$/, /^  16\/20 · ×3 agents at work/],
-    rows: [/^  17\/20 · ctrl\+x j/, /3 agents · 1 shell/, /^⚠$/, /^▪$/, /^◆$/, /^▸$/, /Review the change/, /Dev server/, /storefront/, /^tools/],
-    lens: [/^  18\/20 · ctrl\+x l/, /System tools ~14k/, /^┆$/],
-    spend: [/^  19\/20 · ctrl\+x u/, /Opus 5\.5/, /6\.1M/],
+    agents: [/^×3$/, /^ · 12m$/, /^✗1$/],
+    waiting: [/^◆ storefront$/],
+    rows: [/3 agents · 1 shell/, /^⚠$/, /^▪$/, /^◆$/, /^▸$/, /Review the change/, /Dev server/, /storefront/, /^tools/],
+    lens: [/System tools ~14k/, /^┆$/],
+    spend: [/Opus 5\.5/, /6\.1M/],
+    wake: [/^☾ ~/, /wakes by itself · repeats/],
     model: [/^Sonnet 5\.5$/],
   }
   let at = 0
@@ -1355,6 +1357,8 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
   for (const name of SCENES) {
     await clock.advance(sceneTime(name) - at)
     at = sceneTime(name)
+    // the line under the band, with the number of the scene
+    expect(await text(/^ {2}\d+\/\d+ · /)).toBe(`  ${SCENES.indexOf(name) + 1}/${SCENES.length} · ${MESSAGES.en.demo[name]}`)
     for (const pattern of shows[name]) if ((await text(pattern)) === undefined) missing.push(`${name} ${pattern}`)
   }
   expect(missing).toEqual([])
@@ -1389,14 +1393,13 @@ test('off the terminal the demo leaves out the scenes about the rows, and counts
   const text = async (pattern: RegExp) => (await ui.find({ type: 'Text', text: pattern }))?.text
   const run = async () => (await $.command.run({ command: 'cockpit', args: 'demo' } as never)).text
   await run()
-  expect(await text(/^ {2}1\/17/)).toMatch(/A new session/)
   const names = playlist(false).map(one => one.name)
   expect(SCENES.filter(name => !names.includes(name))).toEqual(['rows', 'lens', 'spend'])
   let at = 0
   for (const name of names) {
     await clock.advance(sceneTime(name, false) - at)
     at = sceneTime(name, false)
-    expect(await text(/^ {2}\d+\/17/)).toBe(`  ${names.indexOf(name) + 1}/17 · ${MESSAGES.en.demo[name]}`)
+    expect(await text(/^ {2}\d+\/\d+ · /)).toBe(`  ${names.indexOf(name) + 1}/${SCENES.length - 3} · ${MESSAGES.en.demo[name]}`)
   }
   // it is over sooner, and asked for again it starts again
   await clock.advance(demoLength(false) - at + 500)
@@ -1494,6 +1497,22 @@ test('a failure of the band never stops, repeats or changes what it listens to',
     ran.push('classic.Stop')
     return {}
   })
+  on('classic.SessionStart', () => {
+    ran.push('classic.SessionStart')
+    return {}
+  })
+  on('turn.start', (_: unknown, e: { turnId: string }) => {
+    ran.push('turn.start')
+    return { turnId: e.turnId }
+  })
+  on('turn.complete', () => {
+    ran.push('turn.complete')
+    return { text: 'as it was' }
+  })
+  on('session.measure', (_: unknown, e: { changed?: string[] }) => {
+    ran.push('session.measure')
+    return { changed: e.changed ?? [] } as never
+  })
   on('turn.step', async function* () {
     ran.push('turn.step')
     yield { kind: 'text', index: 0, text: 'one ' }
@@ -1510,7 +1529,11 @@ test('a failure of the band never stops, repeats or changes what it listens to',
   expect((await $.agent.spawn({ description: 'x', prompt: 'x', subagentType: 'Explore' } as never) as { agentId?: string }).agentId).toBe('a1')
   const { result } = (await $.tool.run({ tool: 'Bash', tool_use_id: 'u1', command: 'sleep 1', description: 'x' } as never)) as { result?: { backgroundTaskId?: string } }
   expect(result?.backgroundTaskId).toBe('b1')
-  await $.classic.Stop({ background_tasks: [] } as never)
+  expect(await $.classic.Stop({ background_tasks: [], session_crons: [{ id: 'c1', schedule: '0 9 * * *', recurring: true, prompt: 'x' }] } as never)).toEqual({})
+  expect(await $.classic.SessionStart({ source: 'resume', context_tokens: 152_000, prompt_cache_likely_expired: true } as never)).toEqual({})
+  expect(await $.turn.start({ turnId: 't0', text: 'hello' } as never)).toEqual({ turnId: 't0' })
+  expect(await $.session.measure({ changed: ['rateLimits'], context: { window: 200_000 }, rateLimits: [{ kind: 'five_hour', percentUsed: 92 }] } as never)).toEqual({ changed: ['rateLimits'] })
+  expect((await $.turn.complete({ turnId: 't0', reason: 'error', answer: '', durationMs: 1 } as never) as { text?: string }).text).toBe('as it was')
   // failing before the response, and in the middle of it
   for (const [agentId, isLate] of [[undefined, false], ['a1', false], [undefined, true], ['a1', true]] as const) {
     isBroken = !isLate
@@ -1521,5 +1544,6 @@ test('a failure of the band never stops, repeats or changes what it listens to',
     }
     expect(text).toBe('one two')
   }
-  expect(ran).toEqual(['prompt.submit', 'config.set', 'session.compact', 'agent.spawn', 'tool.run', 'classic.Stop', 'turn.step', 'turn.step', 'turn.step', 'turn.step'])
+  const once = ['prompt.submit', 'config.set', 'session.compact', 'agent.spawn', 'tool.run', 'classic.Stop', 'classic.SessionStart', 'turn.start', 'session.measure', 'turn.complete']
+  expect(ran).toEqual([...once, 'turn.step', 'turn.step', 'turn.step', 'turn.step'])
 })

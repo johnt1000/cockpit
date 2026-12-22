@@ -3,14 +3,14 @@ import { modelName } from './band'
 import type { Messages } from './i18n'
 import type { Pulse } from './work'
 
-// A minute of made-up figures on the band, to show what it says and when. Nothing here is read from the session,
+// A minute and a half of made-up figures on the band, to show what it says and when. Nothing here is read from the session,
 // and nothing is written anywhere: the band draws a scene in place of what it holds, and goes back to it.
 export type Scene = {
   data: Reading
   state: Activity
   effects: Effect[]
   jobs: Work
-  waiting: number
+  waiters: string[]
   live: number | null
   // the time left of the demo
   left: string
@@ -41,9 +41,11 @@ const LENGTHS = {
   compacting: 3,
   compacted: 3,
   agents: 5,
+  waiting: 4,
   rows: 7,
   lens: 5,
   spend: 5,
+  wake: 4,
   model: 3,
 } as const
 export type SceneName = keyof typeof LENGTHS
@@ -122,6 +124,7 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
     cacheExpiresAt: is('cache', 'cold') ? at('cold') : null,
     recacheTokens: is('cache') ? 152_000 : null,
     coldTokens: is('cold') ? 152_000 : null,
+    wakes: is('wake') ? [{ at: origin + 1.5 * HOUR, isRecurring: true }] : [],
   }
 
   const state: Activity = is('response')
@@ -148,7 +151,7 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
           { id: 'demo-a', kind: 'agent', label: t.demoJobs[0], startedAt: since - 95_000, model: AFTER },
           { id: 'demo-b', kind: 'agent', label: t.demoJobs[1], startedAt: since - 40_000, model: AFTER },
           // one that has said nothing for a long while
-          { id: 'demo-c', kind: 'agent', label: t.demoJobs[2], startedAt: since - 420_000, model: SMALL },
+          { id: 'demo-c', kind: 'agent', label: t.demoJobs[2], startedAt: since - 800_000, model: SMALL },
           { id: 'demo-s', kind: 'shell', label: t.demoJobs[5], startedAt: since - 1_320_000 },
         ],
         failed: [{ id: 'demo-d', kind: 'agent', label: t.demoJobs[3], at: since - 30_000, model: SMALL }],
@@ -163,8 +166,10 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
     const seconds = Math.floor((elapsed + origin - since) / 1_000)
     pulse.set('demo-a', { doing: { tool: 'Read', target: 'checkout.ts' }, since: since + seconds * 1_000, tokens: 48_000 + seconds * 900, out: 0 })
     pulse.set('demo-b', { doing: null, since, tokens: 21_000 + seconds * 400, out: 0 })
-    pulse.set('demo-c', { doing: { tool: 'WebFetch', target: 'docs.example.com' }, since: since - 400_000, tokens: 90_000, out: 0 })
+    pulse.set('demo-c', { doing: { tool: 'WebFetch', target: 'docs.example.com' }, since: since - 722_000, tokens: 90_000, out: 0 })
   }
+  // a wake-up is the first thing a narrow band gives up, and its row shows it on any
+  const isWaking = is('wake') && hasRows
   const other = { at: began, model: BEFORE, doing: null, isInTurn: true, agents: 0 }
   const open: Detail | null = is('rows')
     ? {
@@ -174,6 +179,8 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
           { ...other, name: 'tools', model: AFTER, status: 'busy', since: since - 240_000, doing: { tool: 'Edit', target: 'search.ts' }, agents: 2 },
         ],
       }
+    : isWaking
+      ? { kind: 'work', peers: [] }
     : is('lens')
       ? {
           kind: 'context',
@@ -206,7 +213,7 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
     state,
     effects,
     jobs,
-    waiting: isAtWork ? 1 : 0,
+    waiters: is('waiting', 'rows') ? ['storefront'] : [],
     live: is('response') ? Math.round(72_000 + share * 17_000) : null,
     left: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`,
     caption: `${n + 1}/${list.length} · ${t.demo[name]}`,

@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { MESSAGES } from './i18n'
 import { agent, BAND, doing, MIN, NOW, plain, working } from './testing'
-import { isQuiet, limitOf, NONE, settled, workRows } from './work'
+import { isQuiet, limitOf, NONE, settled, stuckFor, workRows } from './work'
 
 // ---------- what is at work, and what only seems to be stuck ----------
 
@@ -64,6 +64,73 @@ test('an agent that goes on writing for minutes is not drawn as stuck, and one t
   await clock.advance(MIN)
   expect(await step()).toEqual(['Run unit tests · 7m', 'warning'])
   await ui.unmount()
+})
+
+test('the band tells of an agent that has stopped, later than the rows do, and not of one that waits for its own', () => {
+  const crew = { ...NONE, jobs: [agent('parent'), agent('inner', 0, { parentId: 'parent' }), agent('other')] }
+  const at = (inner: number, other: number, more = {}) =>
+    new Map([['parent', doing('Agent inner', NOW - 50 * MIN)], ['inner', doing('Read a.ts', NOW - inner * MIN)], ['other', { ...doing('Bash Run unit tests', NOW - other * MIN), ...more }]])
+  expect(stuckFor(crew, at(1, 9), NOW)).toBe(null)
+  expect(stuckFor(crew, at(1, 12), NOW)).toBe(12 * MIN)
+  // of two, the one that has been there for longest
+  expect(stuckFor(crew, at(14, 12), NOW)).toBe(14 * MIN)
+  expect(stuckFor(crew, at(1, 12, { limit: 15 * MIN }), NOW)).toBe(null)
+  expect(stuckFor(crew, at(1, 12, { heardAt: NOW - 3 * MIN }), NOW)).toBe(null)
+  expect(stuckFor(NONE, new Map(), NOW)).toBe(null)
+})
+
+test('an agent that has stopped shows on the band by itself, with the animations off, until it moves', { options: { animations: false } }, async ($, on) => {
+  on('turn.step', async function* () {
+    return { turnId: 'a1', index: 0, answer: '', toolUses: [{ name: 'WebFetch', input: { url: 'https://docs.example.com/x' } }], stopReason: 'tool_use', usage: null } as never
+  })
+  const { start, clock, end } = await working($, on)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const step = async () => {
+    for await (const _ of $.turn.step({ turnId: 'a1', agentId: 'a1', index: 0, model: 'haiku', messageCount: 1 } as never)) {
+      // just drain the stream
+    }
+  }
+  const count = async () => (await ui.findAll({ type: 'Text', text: /^×\d|^ · \d+m$/ })).map(one => [one.text, one.props.color])
+  await start('a1')
+  await start('a2')
+  await step()
+  expect(await count()).toEqual([['×2', 'claude']])
+  await clock.advance(9 * MIN)
+  expect(await count()).toEqual([['×2', 'claude']])
+  // nobody touches the band; the time alone takes the warning color, since it is not that of the crew
+  await clock.advance(4 * MIN)
+  expect(await count()).toEqual([['×2', 'claude'], [' · 13m', 'warning']])
+  await step()
+  await clock.advance(MIN)
+  expect(await count()).toEqual([['×2', 'claude']])
+  await end('a1')
+  await end('a2')
+  expect(await count()).toEqual([])
+  await ui.unmount()
+})
+
+test('the animations coming back with agents at work leave the band breathing when these are done', async ($, on) => {
+  let isScreenReader = true
+  on('session.info', () => ({ value: { transcriptPath: '', isScreenReader } }) as never)
+  const { start, end, clock, text } = await working($, on)
+  const icons = async () => {
+    const seen = new Set<string | undefined>()
+    for (let i = 0; i < 8; i++) {
+      seen.add(await text(/^[·✢✶✻✽]$/))
+      await clock.advance(120)
+    }
+    return seen.size
+  }
+  await $.turn.start({ turnId: 't0', text: 'hi' } as never)
+  await start('a1')
+  expect(await icons()).toBe(1)
+  await $.turn.complete({ turnId: 't0', reason: 'answer', answer: '', durationMs: 1 } as never)
+  isScreenReader = false
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  await end('a1')
+  // past the minute at which the band would have been drawn for the agent
+  await clock.advance(61_000)
+  expect((await icons()) > 1).toBe(true)
 })
 
 test('a workflow has a row of its own, so that nothing is never said to run while one goes on', () => {

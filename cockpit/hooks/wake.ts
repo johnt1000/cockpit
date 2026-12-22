@@ -1,0 +1,70 @@
+import type { Wake } from '../types'
+
+// Pure logic of the wake-ups a session has scheduled for itself: when each one comes. The prompt it brings is never looked at.
+
+const MINUTE_MS = 60_000
+// one that repeats may start this much after its time
+const LATE_MS = 31 * MINUTE_MS
+// far enough for a 29th of February
+const DAYS_AHEAD = 366 * 8
+
+// minute, hour, day of the month, month, day of the week, with Sunday as 0 or 7
+const FIELDS = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]] as const
+
+// One field of a cron expression: *, a value or a range, with a step or not, or a list of them. Null when it is anything else.
+function readField(text: string, low: number, high: number): number[] | null {
+  const values = new Set<number>()
+  for (const part of text.split(',')) {
+    const m = /^(?:\*|(\d+)(?:-(\d+))?)(?:\/(\d+))?$/.exec(part)
+    if (!m) return null
+    const [, first, last, step] = m
+    const from = first === undefined ? low : Number(first)
+    // a value with a step goes on to the end, as * does
+    const to = last !== undefined ? Number(last) : first === undefined || step !== undefined ? high : from
+    const by = step === undefined ? 1 : Number(step)
+    if (from < low || to > high || from > to || by < 1) return null
+    for (let n = from; n <= to; n += by) values.add(n)
+  }
+  return [...values].sort((a, b) => a - b)
+}
+
+// The next moment a cron expression names, in local time as Claude Code reads it, or null when it cannot be read.
+export function nextMatch(schedule: string, after: number): number | null {
+  const parts = schedule.trim().split(/\s+/)
+  if (parts.length !== FIELDS.length) return null
+  const [minutes, hours, days, months, weekdays] = FIELDS.map(([low, high], i) => readField(parts[i] ?? '', low, high))
+  if (!minutes || !hours || !days || !months || !weekdays) return null
+  // with a day of the month and one of the week both given, either will do
+  const isEither = !parts[2]?.startsWith('*') && !parts[4]?.startsWith('*')
+  const isDay = (one: Date): boolean => {
+    const inMonth = days.includes(one.getDate())
+    const inWeek = weekdays.includes(one.getDay()) || (one.getDay() === 0 && weekdays.includes(7))
+    return isEither ? inMonth || inWeek : inMonth && inWeek
+  }
+  const start = new Date(after)
+  for (let i = 0; i < DAYS_AHEAD; i += 1) {
+    const day = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)
+    if (!months.includes(day.getMonth() + 1) || !isDay(day)) continue
+    for (const hour of hours)
+      for (const minute of minutes) {
+        const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute).getTime()
+        if (at > after) return at
+      }
+  }
+  return null
+}
+
+// The wake-ups Claude Code lists as a turn ends, the next one first.
+export function wakesOf(crons: readonly { schedule: string; recurring: boolean }[], now: number): Wake[] {
+  return crons
+    .flatMap(({ schedule, recurring }): Wake[] => {
+      const at = nextMatch(schedule, now)
+      return at === null ? [] : [recurring ? { at, isRecurring: true } : { at }]
+    })
+    .sort((a, b) => a.at - b.at)
+}
+
+// When one leaves the band if no turn came of it: nothing tells a mod that a wake-up was cancelled.
+export const goneAt = (one: Wake): number => one.at + (one.isRecurring ? LATE_MS : MINUTE_MS)
+
+export const comingWakes = (wakes: readonly Wake[] | undefined, now: number): Wake[] => (wakes ?? []).filter(one => goneAt(one) > now)

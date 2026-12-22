@@ -1,7 +1,9 @@
 import type { EngineInterface } from 'claude-code'
 
+import type { Wake } from '../../types'
 import { CACHE_COUNTDOWN_MS, coldCache, emptied, isExpired, knownFor, READING_OLD_MS, RISE_VISIBLE_MS } from '../band'
 import { forecast } from '../pace'
+import { comingWakes, goneAt } from '../wake'
 import { playLevels } from './changes'
 import { aside, changeTick, chosen, mainTurn, readReading, readRhythm, save } from './state'
 import type { Timer } from './state'
@@ -16,9 +18,11 @@ let expiryTimer: Timer | null = null
 let cacheTimer: Timer | null = null
 let riseTimer: Timer | null = null
 let paceTimer: Timer | null = null
+let wakeTimer: Timer | null = null
 
 export function stopWaits(): void {
-  for (const one of [expiryTimer, cacheTimer, riseTimer, paceTimer]) one?.cancel()
+  for (const one of [expiryTimer, cacheTimer, riseTimer, paceTimer, wakeTimer]) one?.cancel()
+  wakeTimer = null
   expiryTimer = null
   cacheTimer = null
   riseTimer = null
@@ -66,6 +70,29 @@ export async function armExpiry($: EngineInterface): Promise<void> {
   if (resets.length === 0) return
   expiryTimer = $.clock.after(Math.min(...resets) - now + 1_000, () => {
     aside(armExpiry($))
+  })
+}
+
+// The wake-ups the session has scheduled for itself, as Claude Code lists them when a turn ends.
+export async function noteWakes($: EngineInterface, change: (previous: Wake[]) => Wake[]): Promise<void> {
+  const before = (await readReading($))?.wakes ?? []
+  const after = change(before)
+  if (JSON.stringify(after) !== JSON.stringify(before)) await save($, previous => ({ ...previous, wakes: after }))
+  await armWakes($)
+}
+
+// One that passes with no turn leaves the band: at rest nothing else draws it again.
+export async function armWakes($: EngineInterface): Promise<void> {
+  const now = await $.clock.now()
+  const left = comingWakes((await readReading($))?.wakes, now).map(one => goneAt(one))
+  wakeTimer?.cancel()
+  wakeTimer = null
+  if (left.length === 0) return
+  wakeTimer = $.clock.after(Math.min(...left) - now + 1_000, () => {
+    aside((async () => {
+      await changeTick($, n => (n + 1) % 1_000_000)
+      await armWakes($)
+    })())
   })
 }
 
