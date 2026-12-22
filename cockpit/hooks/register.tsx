@@ -1,7 +1,7 @@
 import type { Register } from 'claude-code'
 
 import type { ContextUsage, UsageWindow } from '../types'
-import { COLD_MIN_TOKENS, compactedContext, estimateTokens, fullerModel, isPlanRule, laterOf, loadedContext, toContextUsage, toWindows } from './band'
+import { answeredAt, COLD_MIN_TOKENS, compactedContext, estimateTokens, fullerModel, isPlanRule, lastRead, loadedContext, toContextUsage, toWindows } from './band'
 import { MESSAGES } from './i18n'
 import type { Locale } from './i18n'
 import { wakesOf } from './wake'
@@ -46,6 +46,8 @@ const HEARD_TOKENS = 200
 
 export const register: Register = (on, options) => {
   const canMove = options.animations !== false
+  // the quota as Claude Code reported it last. It does so again with the same figures, when something else has moved
+  let reported: readonly { kind: string; percentUsed: number; resetsAt?: string }[] = []
   chosen.isAnimated = canMove
   chosen.hasAlerts = options.alerts !== false
 
@@ -66,27 +68,27 @@ export const register: Register = (on, options) => {
       // never turned off
     }
     const now = await $.clock.now()
-    let windows: UsageWindow[] = []
+    let held: { windows: UsageWindow[]; readAt?: number } = { windows: [] }
     let context: ContextUsage | null = null
     try {
       const u = await $.session.usage()
-      // it does not say when they were read, so they tell nothing of the last minutes
-      windows = toWindows(u.rateLimits, [], now).map(w => ({ ...w, recent: undefined }))
+      reported = u.rateLimits
+      // one reading tells nothing of the last minutes
+      held = { windows: toWindows(u.rateLimits, [], now).map(w => ({ ...w, recent: undefined })), readAt: answeredAt(u.promptCache, now) }
       context = toContextUsage(u.context)
     } catch {
-      windows = []
+      // as the mod had it
     }
     const isWithout = await recallNoQuota($)
     await save($, previous => ({
-      windows: windows.length ? laterOf(windows, previous.windows) : previous.windows,
-      readAt: previous.readAt ?? (windows.length ? now : undefined),
+      ...lastRead(held, previous),
       model: isPlanRule(model) ? (previous.model ?? model) : fullerModel(model, previous.model),
       effort: effort ?? previous.effort ?? null,
       context: context ?? (previous.context?.isEstimate ? previous.context : null),
       contextLimit: previous.contextLimit ?? null,
       endedAt: previous.endedAt,
       growth: previous.growth,
-      hasNoQuota: previous.hasNoQuota ?? (isWithout && windows.length === 0),
+      hasNoQuota: previous.hasNoQuota ?? (isWithout && held.windows.length === 0),
       resumedTokens: previous.resumedTokens ?? back.tokens,
       wakes: previous.wakes ?? [],
       locale,
@@ -350,8 +352,11 @@ export const register: Register = (on, options) => {
     const now = await $.clock.now()
     const before = await readReading($)
     const context = toContextUsage(e.context)
-    // with no response since, the figures are those of an older one, and another session may have read later ones
-    const isRead = e.rateLimits.length > 0 && (gauge.hasAnswer || e.changed?.includes('rateLimits') === true)
+    // with no response since, they are those of an older one, and another session may have read later ones. One that nobody saw come moves
+    // a figure: a window that has only left the list says nothing of the others.
+    const isMoved = e.rateLimits.some(w => !reported.some(one => one.kind === w.kind && one.percentUsed === w.percentUsed && one.resetsAt === w.resetsAt))
+    const isRead = e.rateLimits.length > 0 && (gauge.hasAnswer || (isMoved && e.changed?.includes('rateLimits') === true))
+    reported = e.rateLimits
     if (isRead) gauge.hasAnswer = false
     await save($, previous => ({
       ...previous,

@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { MESSAGES } from './i18n'
 import { grownLens, lensOf, lensTotal } from './lens'
-import { at, BAND, breakdown, FULL, HOUR, limits, NOW, open, ROOM, SLOW_MS, storing, usageOf } from './testing'
+import { at, BAND, bandAt, breakdown, FULL, HOUR, limits, NOW, open, ROOM, screenOf, SLOW_MS, storing, usageOf } from './testing'
 
 // ---------- the context, request by request ----------
 
@@ -183,6 +183,10 @@ test('a compaction shows with the animations off, and nothing that belongs to a 
   const compaction = $.session.compact({ trigger: 'manual', messages: kept } as never)
   await clock.advance(1_000)
   expect([await text(/^compacting$/), await text(/◷/), await text(/^[·✢✶✻✽]$/)]).toEqual(['compacting', undefined, '✻'])
+  // on a narrow band too, where nothing else would say so
+  const narrow = await $.ui.mount(bandAt(75))
+  expect((await screenOf(narrow)).at(-1)).toMatch(/ compacting$/)
+  await narrow.unmount()
   finish()
   await compaction
   expect(await text(/^compacting$/)).toBe(undefined)

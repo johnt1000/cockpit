@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Rhythm, UsageWindow } from '../types'
-import { bar, emptied, isOldReading, isSameAccount, laterOf, PACED, quotaLevel, stillKnown, timeLabel, toShared, toWindows, windowName } from './band'
+import { answeredAt, bar, emptied, isOldReading, isSameAccount, lastRead, laterOf, PACED, quotaLevel, stillKnown, timeLabel, toShared, toWindows, windowName } from './band'
 import { MESSAGES } from './i18n'
 import { burstEta, forecast, isOnCourse, paceEta, paceStaleAt, unusedShare, withReading } from './pace'
 import { answering, at, BAND, bandAt, five, HOUR, MIN, NOW, open, reading, ROOM, screenOf, slotsOf, SLOW_MS, storing, week } from './testing'
@@ -282,6 +282,9 @@ test('one account is known by its weekly reset, before and after it passes', () 
   expect(isSameAccount([over], [week(9, 334)])).toBe(true)
   expect(isSameAccount([over], [week(9, 160)])).toBe(false)
   expect(isSameAccount([emptied(five(70, -1))], [five(3, 4)])).toBe(false)
+  // behind a gateway there is a limit alone
+  const limit = (hours?: number) => ({ kind: 'spend_limit', percentUsed: 9, resetsAt: hours === undefined ? undefined : at(hours * HOUR) })
+  expect([isSameAccount([limit(20)], [limit(20)]), isSameAccount([limit(20)], [limit(21)]), isSameAccount([limit()], [limit()])]).toEqual([true, false, false])
   // what the clock assumed is shared as such, and what is read later is taken for a reading
   const shared = toShared([over, five(3, 4)], NOW)
   expect(shared.windows[0]).toEqual({ kind: 'seven_day', percentUsed: 0, resetsAt: undefined, isAssumed: true, resetWas: at(-2 * HOUR) })
@@ -315,24 +318,77 @@ test('the mod loaded into an open session takes the later figure of another one,
   expect(await text(/^4\d%$/)).toBe('40%')
 })
 
+// The figures of a response say when they came by the prompt cache it left behind.
+const answeredBefore = (minutes: number) => ({ isWarm: true, expiresAt: NOW - minutes * MIN + HOUR, ttl: '1h' })
+
+test('the mod loaded into an open session goes by the date of its last response, whichever way the quota moved', { options: { animations: false } }, async ($, on) => {
+  const held = storing(on, { quota: { at: NOW - 10 * MIN, windows: [five(6, 2), week(7)] } })
+  const { text, session } = await open($, on, { context: ROOM, rateLimits: [five(60, 2), week(70)], promptCache: answeredBefore(30) })
+  const figures = async () => [await text(/^\d$|^~?\d?\d%$/), await text(/^(7|70|71)%$/)]
+  // another session has read it since, with more room than there was
+  expect(await figures()).toEqual(['6%', '7%'])
+  // and a reload keeps it so
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(await figures()).toEqual(['6%', '7%'])
+  // off for a while, with a response meanwhile
+  await $.session.end({ reason: 'unload', sessionId: 's1' } as never)
+  held.quota = { at: NOW - 10 * MIN, windows: [five(60, 2), week(70)] }
+  Object.assign(session, { rateLimits: [five(4, 2), week(7)], promptCache: answeredBefore(1) })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(await figures()).toEqual(['4%', '7%'])
+})
+
+test('a reading dated by a clock that was set back since does not hold the later ones', { options: { animations: false } }, async ($, on) => {
+  const held = storing(on, { told: [], quota: { at: NOW + 9 * HOUR, windows: [five(30), week(40)] } })
+  const { text, clock } = await open($, on, { context: ROOM })
+  await reading($, [five(50), week(44)])
+  await clock.advance(31_000)
+  expect(await text(/^[35]0%$/)).toBe('50%')
+  expect(held.quota).toEqual(toShared(toWindows([five(50), week(44)], [], NOW), NOW))
+})
+
+test('what was read last is told by the date, and with none it is what the mod had followed', () => {
+  const read = (percent: number, readAt?: number) => ({ windows: [five(percent)], readAt })
+  const last = (held: ReturnType<typeof read>, known: ReturnType<typeof read>) => lastRead(held, known).windows.map(w => w.percentUsed).join()
+  expect([last(read(60, 1), read(6, 2)), last(read(6, 2), read(60, 1)), last(read(60), read(6, 2)), last(read(60, 1), read(6))]).toEqual(['6', '6', '6', '60'])
+  expect(lastRead({ windows: [] }, { windows: [] })).toEqual({ windows: [], readAt: undefined })
+  expect([last({ windows: [], readAt: 9 }, read(6, 2)), last(read(6), { windows: [], readAt: undefined })]).toEqual(['6', '6'])
+  // the date itself
+  expect(answeredAt({ expiresAt: NOW + 50 * MIN, ttl: '1h' }, NOW)).toBe(NOW - 10 * MIN)
+  expect(answeredAt({ expiresAt: NOW - 5 * MIN, ttl: '5m' }, NOW)).toBe(NOW - 10 * MIN)
+  expect([answeredAt(undefined, NOW), answeredAt({ ttl: '1h' }, NOW)]).toEqual([undefined, undefined])
+})
+
 test('a turn that dies with no response does not bring back the figures of an older one', { options: { animations: false } }, async ($, on) => {
   const held = storing(on, { told: [] })
+  let stopReason: string | null = 'end_turn'
   on('turn.step', async function* (_: unknown, e: { turnId: string; index: number }) {
-    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: null, usage: null } as never
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason, usage: null } as never
   })
   const { text, clock, step, complete } = await open($, on, { context: ROOM })
-  const old = [five(20, 4), week(40)]
-  await reading($, old)
+  const figures = async () => [await text(/^5\d%$/), await text(/^4\d%$/), (held.quota as { windows: { percentUsed: number }[] }).windows.map(w => w.percentUsed).join()]
+  await reading($, [five(20, 4), week(40)])
+  // an agent answers, and moves no window by a whole point: nobody says so
+  for await (const _ of $.turn.step({ turnId: 'a1', agentId: 'a1', index: 0, model: 'claude-haiku-5-5', messageCount: 1 } as never)) {
+    // just drain the stream
+  }
+  const old = [five(20.4, 4), week(40.1)]
   await clock.advance(30 * MIN)
   held.quota = { at: await clock.now(), windows: [five(50, 4), week(44)] }
   await clock.advance(31_000)
-  expect(await text(/^5\d%$/)).toBe('50%')
+  expect(await figures()).toEqual(['50%', '44%', '50,44'])
+  stopReason = null
   await $.turn.start({ turnId: 't1', text: 'hi' } as never)
   await step()
   await $.session.measure({ changed: ['cost'], context: ROOM, rateLimits: old } as never)
   await complete('error')
-  expect(await text(/^5\d%$/)).toBe('50%')
-  expect((held.quota as { windows: { percentUsed: number }[] }).windows.map(w => w.percentUsed)).toEqual([50, 44])
+  expect(await figures()).toEqual(['50%', '44%', '50,44'])
+  // a window that has left the list says nothing of the other
+  await $.session.measure({ changed: ['rateLimits', 'cost'], context: ROOM, rateLimits: old.slice(1) } as never)
+  expect(await figures()).toEqual(['50%', '44%', '50,44'])
+  // a response that no turn told of moves a figure, and is read
+  await $.session.measure({ changed: ['rateLimits'], context: ROOM, rateLimits: [five(52, 4), week(45)] } as never)
+  expect(await figures()).toEqual(['52%', '45%', '52,45'])
 })
 
 test('a response that moves no window still says that the figures are of now', { options: { animations: false } }, async ($, on) => {

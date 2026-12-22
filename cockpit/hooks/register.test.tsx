@@ -1023,7 +1023,8 @@ test('a shared reading is taken only when it is whole and of the same account', 
   expect(isSameAccount([w('five_hour', HOUR), w('seven_day', 9 * HOUR)], [w('five_hour', HOUR), w('seven_day', 30 * HOUR)])).toBe(false)
   expect(isSameAccount([w('five_hour')], [w('five_hour', HOUR)])).toBe(false)
   expect(isSameAccount([], [w('five_hour', HOUR)])).toBe(false)
-  for (const bad of [undefined, null, 'x', {}, { at: 1 }, { at: 1, windows: [null] }, { at: 1, windows: [{ kind: 'five_hour' }] }]) expect(readShared(bad)).toBe(null)
+  for (const bad of [undefined, null, 'x', {}, { at: 1 }, { at: 1, windows: [null] }, { at: 1, windows: [{ kind: 'five_hour' }] }]) expect(readShared(bad, NOW)).toBe(null)
+  expect([0, 30_000, HOUR].map(ahead => readShared({ at: NOW + ahead, windows: [w('five_hour', HOUR)] }, NOW) !== null)).toEqual([true, true, false])
 })
 
 // ---------- the weight of a cold cache ----------

@@ -81,6 +81,32 @@ test('a warning that cooled down while it waited to be told is left for when it 
   expect(toasts[0]).toMatch(/^5h runs out /)
 })
 
+test('a pace nobody was told of, held at its edge, does not swallow the notice of 70%', async ($, on) => {
+  const held = storing(on, { told: [] })
+  focusing(on, () => 'blurred')
+  const { toasts, clock } = await open($, on, { context: ROOM })
+  await reading($, [five(10, 4), week(40)])
+  await reading($, [five(21.4, 4), week(40)])
+  await clock.advance(2 * MIN)
+  // from here on just ahead of time: enough to hold the level, and not to warn
+  for (const hours of [2, 3, 3.5]) {
+    await clock.advance(NOW + (hours - 1) * HOUR - (await clock.now()))
+    await reading($, [five(hours * 20.4, 4), week(40)])
+    await clock.advance(1.5 * MIN)
+  }
+  expect(toasts.length).toBe(1)
+  expect(toasts[0]).toMatch(/^5h at 71%, resets /)
+  expect(held.told).toEqual([mark(70, 4)])
+})
+
+test('a quota that goes down in the middle of a window, with another plan, is warned of again as it climbs', async ($, on) => {
+  const held = storing(on, { told: [] })
+  const { toasts } = await open($, on, { context: ROOM })
+  for (const percent of [60, 72, 91, 9, 40, 72, 91]) await reading($, [five(percent), week(40)])
+  expect(toasts).toEqual([notice(72), notice(91), notice(72), notice(91)])
+  expect(held.told).toEqual([mark(90)])
+})
+
 test('the week on course to run out is not told: Claude Code itself does', async ($, on) => {
   storing(on, { told: [] })
   const { toasts, text } = await open($, on, { context: ROOM })
@@ -199,5 +225,8 @@ test('what was told belongs to a window of one account', () => {
   expect(isTold(told, { ...w(LEFT), resetsAt: at(LEFT * HOUR + 2_000) }, 90)).toBe(true)
   expect(isTold(told, { ...w(LEFT), resetsAt: at(LEFT * HOUR + 10 * MIN) }, 90)).toBe(false)
   expect(isTold([mark(70)], w(LEFT), PACED)).toBe(false)
+  // the slack of the levels, below which the quota has gone down
+  expect([85, 84].map(percent => isTold(told, w(LEFT, percent), 90))).toEqual([true, false])
+  expect(isTold([mark(PACED)], w(LEFT, 3), PACED)).toBe(true)
   expect(withTold([mark(70), mark(90, 5)], [w(LEFT)], () => 90)).toEqual([mark(90, 5), mark(90)])
 })

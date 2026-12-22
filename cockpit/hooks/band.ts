@@ -191,8 +191,22 @@ export function toWindows(limits: SharedQuota['windows'], previous: UsageWindow[
     .sort((a, b) => sortKey(a).localeCompare(sortKey(b)))
 }
 
-// The figures do not always come with the moment they were read. Of two readings of one window the higher is the later, since usage only
-// rises, and of two windows the one that resets last.
+// The figures Claude Code holds came with the last response, and it does not say when that was. Each response moves the moment its prompt
+// cache expires, which tells.
+const TTL_MS = { '5m': 5 * 60_000, '1h': HOUR_MS }
+export const answeredAt = (cache: { expiresAt?: number; ttl?: keyof typeof TTL_MS } | undefined, now: number): number | undefined =>
+  cache?.expiresAt === undefined || cache.ttl === undefined ? undefined : Math.min(now, cache.expiresAt - TTL_MS[cache.ttl])
+
+// As the mod is loaded into an open session: what Claude Code holds or what the mod had followed until then, whichever was read last. It
+// goes by the date, since a quota can go down as well, with another plan.
+type Read = { windows: UsageWindow[]; readAt?: number }
+export function lastRead(held: Read, known: Read): Read {
+  const isKnownLater = known.windows.length > 0 && (known.readAt ?? 0) >= (held.readAt ?? 0)
+  return held.windows.length === 0 || isKnownLater ? { windows: known.windows, readAt: known.readAt } : held
+}
+
+// With no date to go by, of two readings of one window the higher is the later, since usage hardly ever goes down, and of two windows the
+// one that resets last.
 type Figure = Pick<UsageWindow, 'percentUsed' | 'resetsAt'>
 const isLater = (a: Figure, b: Figure): boolean => (isSameWindow(a, b) ? a.percentUsed > b.percentUsed : (resetTime(a) || 0) > (resetTime(b) || 0))
 
@@ -220,7 +234,8 @@ export function isSameAccount(a: SharedQuota['windows'], b: SharedQuota['windows
   })
   const apart = Math.abs((weekly[0] ?? Number.NaN) - (weekly[1] ?? Number.NaN))
   if (!Number.isNaN(apart)) return Math.min(apart % WEEK_MS, WEEK_MS - (apart % WEEK_MS)) < SAME_RESET_MS
-  const [x, y] = [a, b].map(list => resetTime(list.find(one => one.kind === 'five_hour') ?? {}))
+  // behind a gateway an account has neither, and a limit of its own
+  const [x, y] = [a, b].map(list => resetTime(list.find(one => one.kind === 'five_hour') ?? list.find(one => one.kind === 'spend_limit') ?? {}))
   return Math.abs((x ?? Number.NaN) - (y ?? Number.NaN)) < SAME_RESET_MS
 }
 
@@ -232,10 +247,12 @@ export function isSameQuota(a: SharedQuota | null, b: SharedQuota): boolean {
   return a !== null && JSON.stringify(a.windows) === JSON.stringify(b.windows)
 }
 
-// What the store holds was written by some version of this mod, not necessarily this one.
-export function readShared(value: unknown): SharedQuota | null {
+// What the store holds was written by some version of this mod, not necessarily this one. A date still to come is that of a clock set back
+// since: until it came, no other reading would pass for a later one.
+export function readShared(value: unknown, now: number): SharedQuota | null {
   const one = value as Partial<SharedQuota> | null | undefined
   if (typeof one !== 'object' || one === null || typeof one.at !== 'number' || !Array.isArray(one.windows)) return null
+  if (one.at > now + 60_000) return null
   return one.windows.every(w => typeof w?.kind === 'string' && typeof w.percentUsed === 'number') ? (one as SharedQuota) : null
 }
 
@@ -250,7 +267,10 @@ export function readTold(value: unknown, now: number): Told[] {
 // Two accounts on one machine reset at different times, and each has its own notices.
 const isOf = (one: Told, w: UsageWindow): boolean => one.kind === w.kind && Math.abs(Date.parse(one.resetsAt) - resetTime(w)) < SAME_RESET_MS
 
-export const isTold = (told: readonly Told[], w: UsageWindow, level: number): boolean => told.some(one => isOf(one, w) && one.level >= level)
+// A quota can go down in the middle of a window, with another plan: what was told of a figure well above the one that stands is no longer
+// told. The slack is that of the levels.
+export const isTold = (told: readonly Told[], w: UsageWindow, level: number): boolean =>
+  told.some(one => isOf(one, w) && one.level >= level && (one.level === PACED || Math.round(w.percentUsed) >= one.level - SLACK))
 
 export function withTold(told: readonly Told[], news: readonly UsageWindow[], levelOf: (w: UsageWindow) => number): Told[] {
   const more = news.flatMap(w => (w.resetsAt ? [{ kind: w.kind, resetsAt: w.resetsAt, level: levelOf(w) }] : []))
@@ -350,12 +370,13 @@ export function levels(data: Reading | null): Level[] {
   return list
 }
 
-// The alert level an item stands at. Five points of slack keep a figure hovering around 70 from alerting twice.
+// The alert level an item stands at. A few points of slack keep a figure hovering around 70 from alerting twice.
+const SLACK = 5
 // `top` is the percentage the second level stands at. It goes by the figure as the band writes it.
 export function alertLevel(exact: number, before = 0, top = 90): number {
   const percent = Math.round(exact)
   const reached = percent >= top ? 90 : percent >= 70 ? 70 : 0
-  return before > reached && percent >= (before === 90 ? top : before) - 5 ? before : reached
+  return before > reached && percent >= (before === 90 ? top : before) - SLACK ? before : reached
 }
 
 // A window of the quota is news at 70% only when it is used faster than it passes; whoever uses most of a week spends its last days up there.

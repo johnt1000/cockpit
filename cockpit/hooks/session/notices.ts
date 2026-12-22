@@ -92,7 +92,7 @@ async function tellQuota($: EngineInterface, now: number, isReader: boolean, ris
   // one that waited to be told may have cooled down meanwhile: it is no news then, and is left for when it is
   const levelOf = (w: UsageWindow): number => {
     const level = data.alerted?.[w.kind] ?? 0
-    return level === PACED && forecast(w, now, rhythm).out === null ? 0 : level
+    return level === PACED ? quotaLevel(w, forecast(w, now, rhythm)) : level
   }
   const say = async (w: UsageWindow): Promise<void> => {
     if (!isLoud) return

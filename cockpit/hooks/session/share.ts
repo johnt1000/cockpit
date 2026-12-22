@@ -8,7 +8,7 @@ import { followRhythm } from './ledger'
 import { syncAlerts, tellLate } from './notices'
 import { arrive, tellOthers, WATCH_MS, watchPeers } from './others'
 import { closeDetail } from './rows'
-import { aside, changeIsOff, chosen, readIsOff, readReading, save } from './state'
+import { aside, changeIsOff, chosen, gauge, readIsOff, readReading, save } from './state'
 import type { Timer } from './state'
 import { armExpiry, armPace, armRise } from './waits'
 
@@ -20,7 +20,7 @@ let shareTimer: Timer | null = null
 let watchTimer: Timer | null = null
 
 async function storedQuota($: EngineInterface): Promise<SharedQuota | null> {
-  return readShared(await $.store.get('quota'))
+  return readShared(await $.store.get('quota'), await $.clock.now())
 }
 
 // This session has a fresh reading: leave it for the others.
@@ -29,7 +29,7 @@ export async function shareQuota($: EngineInterface, now: number): Promise<void>
     const mine = toShared((await readReading($))?.windows ?? [], now)
     if (mine.windows.length === 0) return
     const held = await $.store.get('quota', { isVersioned: true })
-    const stored = readShared(held.value)
+    const stored = readShared(held.value, now)
     // an older reading never takes the place of a newer one, and neither does one that came while this was read
     if (isSameQuota(stored, mine) || (stored && stored.at >= mine.at)) return
     await $.store.set('quota', mine, { ifVersion: held.version })
@@ -50,12 +50,15 @@ async function adoptQuota($: EngineInterface): Promise<void> {
     return armPace($)
   }
   const now = await $.clock.now()
-  // what this one holds may be dated later than it was read, as the mod is loaded into an open session
-  const isNewer = shared.at > (before.readAt ?? 0)
-  if ((!isNewer && !hasLater(shared.windows, before.windows, now)) || !isSameAccount(before.windows, shared.windows)) return
+  // what this one holds may have no date, as the mod is loaded into an open session
+  const isDated = before.readAt !== undefined
+  const isNewer = isDated ? shared.at > (before.readAt ?? 0) : hasLater(shared.windows, before.windows, now)
+  if (!isNewer || !isSameAccount(before.windows, shared.windows)) return
+  // a response of before is no longer the last word
+  gauge.hasAnswer = false
   await save($, previous => {
     const windows = toWindows(shared.windows, previous.windows, now, shared.at)
-    return { ...previous, windows: isNewer ? windows : laterOf(windows, previous.windows), readAt: shared.at }
+    return { ...previous, windows: isDated ? windows : laterOf(windows, previous.windows), readAt: shared.at }
   })
   const after = await readReading($)
   if (!after) return

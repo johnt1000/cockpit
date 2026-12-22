@@ -15,6 +15,7 @@ What changed in each version of cockpit, newest first. Versions follow [semantic
 - What moves on the band, the blinking cells and the figures on their way up, takes the color of the model, as the icon does.
 - The countdown of the prompt cache leaves when you choose another model.
 - A turn that dies with no response no longer brings an older figure of the quota back, here and in the other sessions.
+- A clock that is set back no longer leaves every session with an old figure of the quota until its hour comes again.
 - `↑` leaves a minute after its own window rose, when two of them rise at different moments.
 - The site of an address is told without the name and password that may stand before it, whatever these hold. With an `@` in the password, a part of it was shown, and told to the other sessions.
 - The tokens by model that are older than a week leave the storage as a session starts.
@@ -35,7 +36,7 @@ What changed in each version of cockpit, newest first. Versions follow [semantic
 - `~` marks a quota figure nobody has read in the last hour, and a `~0%` that came by the clock. `◌` leaves with it, since the quota may have been spent elsewhere.
 - A session you have just opened shows the last quota another one read, dimmed, as long as it is recent, in place of the sentence that promised it. An account with no plan quota is promised none.
 - A session left idle over the reset of both windows follows the others again.
-- The spend limit of a Claude gateway has a name in each language, a `⚠` and a notice, and is told in the README.
+- The spend limit of a Claude gateway has a name in each language, a `⚠` and a notice, goes from one session to the others, and is told in the README.
 
 ### New
 

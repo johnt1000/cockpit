@@ -91,6 +91,8 @@ type Item = {
   isSpent?: boolean
   count?: string
   isTight?: boolean
+  // told on any band: with nothing that moves, the word is all there is
+  isKept?: boolean
   // the count says so with its ~; with no room for it, the percentage does
   isEstimate?: boolean
 }
@@ -208,7 +210,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   if (context) {
     const count = contextCount(context, data, t)
     const base = item('context', t.context, context.percent, { isLive: true })
-    items.push(isCompacting ? { ...base, bar: chosen.isAnimated ? squeezedBar(context.percent, state, now) : base.bar, count: t.compacting } : { ...base, count: count.text, isTight: count.isWarning, isEstimate: data.context?.isEstimate })
+    items.push(isCompacting ? { ...base, bar: chosen.isAnimated ? squeezedBar(context.percent, state, now) : base.bar, count: t.compacting, isKept: !chosen.isAnimated } : { ...base, count: count.text, isTight: count.isWarning, isEstimate: data.context?.isEstimate })
   } else if (running.some(one => one.kind === 'level' && one.id === 'context')) {
     // draining after a compaction
     items.push(item('context', t.context, 0))
@@ -233,7 +235,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     else if (one.reset && one.isSpent) pieces.push([{ key: 'reset', text: `↺ ${one.reset}`, color: 'error' }])
     else if (one.reset && d.resets) pieces.push([{ key: 'reset', text: `↺ ${one.reset}`, isDim: true }])
     if (one.count && one.isTight) pieces.push([{ key: 'tokens', text: one.count, color: 'warning' }])
-    else if (one.count && d.words) pieces.push([{ key: 'tokens', text: one.count, isDim: true }])
+    else if (one.count && (d.words || one.isKept)) pieces.push([{ key: 'tokens', text: one.count, isDim: true }])
     return pieces.filter(piece => piece.length > 0)
   }
 
