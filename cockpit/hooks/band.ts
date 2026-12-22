@@ -1,5 +1,7 @@
 import type { Activity, ContextUsage, Effect, Reading, SharedQuota, Told, UsageWindow } from '../types'
 import type { Messages } from './i18n'
+import { canBurst, isOnCourse, resetTime, WEEK_MS, withReading } from './pace'
+import type { Forecast } from './pace'
 
 // Pure logic of the band: names, figures and animation frames. Nothing here touches the session.
 
@@ -10,12 +12,6 @@ export const CACHE_COUNTDOWN_MS = 60_000
 const HOUR_MS = 3_600_000
 const MORPH_STEPS = 10
 const PARTICLES = ['·', '✦', '⋆', '✧', ' ']
-// When a pace is worth a warning: how much of the window must have passed, and how long before the reset it must run out,
-// both as a share of the window. Nobody works around the clock, so a week needs a whole day first and a wider margin.
-// The margin is never more than a third of the time left: near the reset, running out is worth a word at any distance from it.
-const PACE = { hours: { minElapsed: 0.1, margin: 0.05 }, week: { minElapsed: 1 / 7, margin: 0.2 } }
-const MARGIN_OF_REST = 1 / 3
-
 // ---------- names and labels ----------
 
 // "claude-opus-5-5" becomes "Opus 5.5"; an alias ("opus") becomes "Opus"; anything else stays as is.
@@ -63,10 +59,11 @@ export function isPlanRule(id: string | null): boolean {
   return id === 'opusplan'
 }
 
-// five_hour is "5h"; seven_day is "7d"; seven_day_<model> is "<Model>"; anything else stays as is.
+// five_hour is "5h"; seven_day is "7d"; seven_day_<model> is "<Model>"; a gateway's spend_limit has a name in each language.
 export function windowName(kind: string, t: Messages): string {
   if (kind === 'five_hour') return '5h'
   if (kind === 'seven_day') return '7d'
+  if (kind === 'spend_limit') return t.spendLimit
   const m = /^seven_day_(.+)$/.exec(kind)
   if (m) return modelName(m[1] ?? '', t)
   return kind.replace(/_/g, ' ')
@@ -132,16 +129,23 @@ export function isModelWindow(kind: string): boolean {
   return /^seven_day_.+$/.test(kind)
 }
 
-export function windowDuration(kind: string): number | null {
-  if (kind === 'five_hour') return 5 * HOUR_MS
-  if (/^seven_day/.test(kind)) return 168 * HOUR_MS
-  return null
-}
-
-const resetTime = (w: { resetsAt?: string }) => (w.resetsAt ? Date.parse(w.resetsAt) : Number.NaN)
-
 export function isExpired(w: UsageWindow, now: number): boolean {
   return resetTime(w) <= now
+}
+
+// What stands after a reset nobody read: nothing used, as far as the clock can tell.
+export const emptied = (w: Pick<UsageWindow, 'kind' | 'resetsAt' | 'resetWas'>): UsageWindow => ({ kind: w.kind, percentUsed: 0, isAssumed: true, resetWas: w.resetsAt ?? w.resetWas })
+
+// The quota is the whole account's: with no reading for this long, it may have been spent elsewhere meanwhile.
+export const READING_OLD_MS = HOUR_MS
+export const isOldReading = (data: Pick<Reading, 'readAt'>, now: number): boolean => data.readAt !== undefined && now - data.readAt >= READING_OLD_MS
+
+// Of what another session read last, the figures still worth showing to one that has none: within their window, and not long ago.
+// A figure only rises within its window, so one of the week says something for a day.
+export const KNOWN_FOR_MS = { week: 24 * HOUR_MS, other: HOUR_MS }
+export const knownFor = (kind: string): number => (kind === 'seven_day' ? KNOWN_FOR_MS.week : KNOWN_FOR_MS.other)
+export function stillKnown(shared: SharedQuota | null | undefined, now: number): SharedQuota['windows'] {
+  return (shared?.windows ?? []).filter(w => !w.isAssumed && !isModelWindow(w.kind) && resetTime(w) > now && now - (shared?.at ?? 0) < knownFor(w.kind))
 }
 
 // Two readings of one window, as opposed to the window before a reset and the one after it.
@@ -156,46 +160,6 @@ export function freedLast(windows: readonly UsageWindow[]): UsageWindow | null {
   return full.sort((a, b) => resetTime(b) - resetTime(a))[0] ?? null
 }
 
-const paceRule = (kind: string) => (kind === 'five_hour' ? PACE.hours : PACE.week)
-
-// When the window runs out if usage keeps its pace, or null when it lasts until the reset.
-export function paceEta(w: UsageWindow, now: number): number | null {
-  const duration = windowDuration(w.kind)
-  const reset = resetTime(w)
-  if (duration === null || Number.isNaN(reset) || w.percentUsed <= 0 || w.percentUsed >= 100 || now >= reset) return null
-  const { minElapsed, margin } = paceRule(w.kind)
-  const startedAt = reset - duration
-  const elapsed = now - startedAt
-  if (elapsed < duration * minElapsed) return null
-  const eta = startedAt + (elapsed * 100) / w.percentUsed
-  return eta < reset - Math.min(duration * margin, (reset - now) * MARGIN_OF_REST) ? eta : null
-}
-
-// Near its reset, the share of the week that will go unused at this pace, when it is worth a word. To the nearest 5 below:
-// it is a projection. The 5-hour window always leaves some, so it says nothing.
-const UNUSED = { ahead: 36 * HOUR_MS, min: 25 }
-export function unusedShare(w: UsageWindow, now: number): number | null {
-  const left = resetTime(w) - now
-  if (w.kind !== 'seven_day' || !(left > 0 && left <= UNUSED.ahead)) return null
-  const duration = 168 * HOUR_MS
-  const share = 100 - (w.percentUsed * duration) / (duration - left)
-  return share >= UNUSED.min ? Math.floor(share / 5) * 5 : null
-}
-
-// With no more usage the projection moves away by itself. This is when the warning on screen stops being true:
-// the moment it names has come, or the window now lasts until the reset.
-export function paceStaleAt(w: UsageWindow, now: number): number | null {
-  const eta = paceEta(w, now)
-  const duration = windowDuration(w.kind)
-  if (eta === null || duration === null) return null
-  const startedAt = resetTime(w) - duration
-  const margin = duration * paceRule(w.kind).margin
-  // the time that must have passed for the projection to meet the margin, while it is a share of the window, and then of the time left
-  const whole = ((duration - margin) * w.percentUsed) / 100
-  const near = (duration * (1 - MARGIN_OF_REST) * w.percentUsed) / (100 - MARGIN_OF_REST * w.percentUsed)
-  return Math.min(eta, startedAt + (margin <= (duration - whole) * MARGIN_OF_REST ? whole : near))
-}
-
 // 5-hour first, then weekly, then the per-model weekly ones in alphabetical order.
 function sortKey(w: UsageWindow): string {
   if (w.kind === 'five_hour') return '0'
@@ -203,18 +167,17 @@ function sortKey(w: UsageWindow): string {
   return `2${w.kind}`
 }
 
-export function toWindows(
-  limits: readonly { kind: string; percentUsed: number; resetsAt?: string }[],
-  previous: UsageWindow[],
-  now: number,
-): UsageWindow[] {
+// `at`: when these figures were read, by this session or by another one.
+export function toWindows(limits: SharedQuota['windows'], previous: UsageWindow[], now: number, at = now): UsageWindow[] {
   return limits
-    .map(l => {
-      const read: UsageWindow = { kind: l.kind, percentUsed: l.percentUsed, resetsAt: l.resetsAt }
+    .map(({ kind, percentUsed, resetsAt, isAssumed, resetWas }) => {
+      const read: UsageWindow = { kind, percentUsed, resetsAt, ...(isAssumed ? { isAssumed, resetWas } : {}) }
       // the last response can predate the reset: its figure belongs to a window that is over
-      const base: UsageWindow = isExpired(read, now) ? { kind: l.kind, percentUsed: 0 } : read
-      const old = previous.find(w => w.kind === l.kind)
-      if (!old || !isSameWindow(old, base)) return base
+      const base = isExpired(read, now) ? emptied(read) : read
+      const found = previous.find(w => w.kind === kind)
+      const old = found && isSameWindow(found, base) ? found : undefined
+      if (canBurst(kind) && !base.isAssumed) base.recent = withReading(old?.recent, { at, percent: base.percentUsed })
+      if (!old) return base
       const delta = Math.round((base.percentUsed - old.percentUsed) * 10) / 10
       return delta > 0 ? { ...base, rise: delta, roseAt: now } : { ...base, rise: old.rise, roseAt: old.roseAt }
     })
@@ -224,18 +187,22 @@ export function toWindows(
 // ---------- quota shared between sessions ----------
 
 // The quota belongs to the account, and a mod is not told which one a session uses. Two sessions on one account
-// see the same reset: the weekly one tells accounts apart best, the 5-hour one stands in for it.
+// see the same reset: the weekly one tells accounts apart best, the 5-hour one stands in for it. A week follows another at the same
+// hour, so its reset is known again after it has passed: a session left idle over it goes on following the others.
 const SAME_RESET_MS = 5 * 60_000
 export function isSameAccount(a: SharedQuota['windows'], b: SharedQuota['windows']): boolean {
-  for (const kind of ['seven_day', 'five_hour']) {
-    const [x, y] = [a, b].map(list => resetTime(list.find(w => w.kind === kind) ?? {}))
-    if (x !== undefined && y !== undefined && !Number.isNaN(x) && !Number.isNaN(y)) return Math.abs(x - y) < SAME_RESET_MS
-  }
-  return false
+  const weekly = [a, b].map(list => {
+    const w = list.find(one => one.kind === 'seven_day')
+    return resetTime({ resetsAt: w?.resetsAt ?? w?.resetWas })
+  })
+  const apart = Math.abs((weekly[0] ?? Number.NaN) - (weekly[1] ?? Number.NaN))
+  if (!Number.isNaN(apart)) return Math.min(apart % WEEK_MS, WEEK_MS - (apart % WEEK_MS)) < SAME_RESET_MS
+  const [x, y] = [a, b].map(list => resetTime(list.find(one => one.kind === 'five_hour') ?? {}))
+  return Math.abs((x ?? Number.NaN) - (y ?? Number.NaN)) < SAME_RESET_MS
 }
 
 export function toShared(windows: readonly UsageWindow[], at: number): SharedQuota {
-  return { at, windows: windows.map(({ kind, percentUsed, resetsAt }) => ({ kind, percentUsed, resetsAt })) }
+  return { at, windows: windows.map(({ kind, percentUsed, resetsAt, isAssumed, resetWas }) => ({ kind, percentUsed, resetsAt, ...(isAssumed ? { isAssumed, resetWas } : {}) })) }
 }
 
 export function isSameQuota(a: SharedQuota | null, b: SharedQuota): boolean {
@@ -365,6 +332,16 @@ export function levels(data: Reading | null): Level[] {
 export function alertLevel(percent: number, before = 0, top = 90): number {
   const reached = percent >= top ? 90 : percent >= 70 ? 70 : 0
   return before > reached && percent >= (before === 90 ? top : before) - 5 ? before : reached
+}
+
+// A window of the quota is news at 70% only when it is used faster than it passes; whoever uses most of a week spends its last days up there.
+// One on course to run out stands above that at any percentage, but for the week, of which Claude Code itself warns. Near the end it always is.
+export const PACED = 80
+export function quotaLevel(w: UsageWindow, ahead: Forecast, before = 0): number {
+  const reached = alertLevel(w.percentUsed, before)
+  if (reached === 90) return 90
+  if (ahead.out !== null && canBurst(w.kind)) return PACED
+  return reached === 70 && !isOnCourse(ahead) ? 70 : 0
 }
 
 // The context is compacted before it is full, on a small window well before 90%: its second level comes ahead of that.

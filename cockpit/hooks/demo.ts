@@ -25,6 +25,7 @@ const HOUR = 3_600_000
 
 // The scenes in the order they play, and how many seconds each one stands.
 const LENGTHS = {
+  opening: 4,
   rest: 4,
   response: 6,
   rise: 4,
@@ -76,7 +77,7 @@ export function sceneTime(name: SceneName, hasRows = true): number {
 }
 
 // the 5-hour window climbs through its levels, then resets
-const FIVE: Partial<Record<SceneName, number>> = { rest: 34, response: 34, rise: 48, pace: 62, seventy: 72, ninety: 91, spent: 100 }
+const FIVE: Partial<Record<SceneName, number>> = { opening: 34, rest: 34, response: 34, rise: 48, pace: 62, seventy: 72, ninety: 91, spent: 100 }
 const AFTER_RESET = 3
 const WINDOW = 400_000
 const COMPACT_AT = 340_000
@@ -105,12 +106,15 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
   const week: UsageWindow = { kind: 'seven_day', percentUsed: 45, resetsAt: iso(origin + (is('unused') ? 30 : 72) * HOUR) }
 
   const tokens = from('compacted') ? 56_000 : from('tight') ? 332_000 : from('rise') ? 89_000 : 72_000
+  // before its first response a session has no figure of its own
+  const isNew = is('opening')
   const data: Reading = {
-    windows: [five, week],
+    windows: isNew ? [] : [five, week],
+    lastKnown: isNew ? { at: began, windows: [five, week] } : null,
     model: is('model') ? AFTER : BEFORE,
     effort: 'high',
     locale,
-    context: { tokens, window: WINDOW, percent: Math.round((tokens / WINDOW) * 100), ...(from('compacted') ? { isEstimate: true } : {}) },
+    context: isNew ? null : { tokens, window: WINDOW, percent: Math.round((tokens / WINDOW) * 100), ...(from('compacted') ? { isEstimate: true } : {}) },
     contextLimit: null,
     compactAt: COMPACT_AT,
     endedAt: is('tight') ? tokens : null,

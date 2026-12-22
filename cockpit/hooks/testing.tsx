@@ -74,6 +74,13 @@ function linesDrawn(one: unknown): string[] {
 }
 export const screenOf = async (ui: any): Promise<string[]> => linesDrawn(await ui.drawn())
 
+// How much of the last week went by in the slots of ten minutes the mod counts by, and whether the person worked in each.
+export const slotsOf = (from: number, to: number, isAt: (at: Date) => boolean): number[] => {
+  const slots: number[] = []
+  for (let slot = Math.ceil(from / 600_000); slot * 600_000 < to; slot++) if (isAt(new Date(slot * 600_000))) slots.push(slot)
+  return slots
+}
+
 // A reading of the quota, as a response brings it.
 export const reading = ($: any, rateLimits: object[], context: object = ROOM) => $.session.measure({ changed: ['rateLimits'], context, rateLimits })
 

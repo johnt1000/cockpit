@@ -5,14 +5,22 @@ export type UsageWindow = {
   // how much it went up in the last reading, and when (the "↑" stays for one minute)
   rise?: number
   roseAt?: number
+  // nobody read this figure: the window was over by the clock, at `resetWas`
+  isAssumed?: boolean
+  resetWas?: string
+  // the last readings of a window that can run out in a burst, oldest first
+  recent?: { at: number; percent: number }[]
 }
+
+// the ten-minute slots of the last week in which some session of this machine made a request, and since when they are counted
+export type Rhythm = { since: number; slots: number[] }
 
 // context window usage at the last response: input tokens over the model's window size.
 // Right after a compaction, a rewind or a resume it is an estimate, until the next response measures it.
 export type ContextUsage = { tokens: number; window: number; percent: number; isEstimate?: boolean }
 
 // the last quota reading of any open session, kept in $.store
-export type SharedQuota = { at: number; windows: { kind: string; percentUsed: number; resetsAt?: string }[] }
+export type SharedQuota = { at: number; windows: Pick<UsageWindow, 'kind' | 'percentUsed' | 'resetsAt' | 'isAssumed' | 'resetWas'>[] }
 
 // a level of a quota window that some session already told the person about, kept in $.store until the window resets
 export type Told = { kind: string; resetsAt: string; level: number }
@@ -30,7 +38,7 @@ export type Reading = {
   endedAt?: number | null
   growth?: number | null
   locale?: string
-  // the highest alert level (70 or 90) already announced for each item
+  // the alert level each item stands at: 70, 80 for a window on course to run out, 90
   alerted?: Record<string, number>
   // when the prompt cache expires, in $.clock.now()'s milliseconds
   cacheExpiresAt?: number | null
@@ -41,6 +49,8 @@ export type Reading = {
   readAt?: number
   // a response came with no quota window: this account has none to show
   hasNoQuota?: boolean
+  // what another session read last, shown until this one has a figure of its own. It may be of another account.
+  lastKnown?: SharedQuota | null
 }
 
 // what the main conversation is doing, and since when; it drives the icon
@@ -143,6 +153,8 @@ declare module 'claude-code' {
       isOff: boolean
       // context tokens on screen while they climb ahead of the last measurement
       live: number | null
+      // the hours of work of the last week, with enough of them counted
+      rhythm: Rhythm | null
       // bumped to redraw the band
       tick: number
     }

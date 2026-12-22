@@ -22,7 +22,7 @@
     "alerts": {
       "type": "boolean",
       "title": "Alerts",
-      "description": "A notice, and a blinking item, when a quota window or the context crosses 70% or 90%.",
+      "description": "A notice, and a blinking item, when the 5-hour window is on course to run out, and when a quota window or the context gets near its end.",
       "default": true
     }
   }

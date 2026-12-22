@@ -15,6 +15,7 @@ import {
   icon,
   isActive,
   isBlinkOn,
+  isOldReading,
   isRunning,
   isTipOn,
   levelAt,
@@ -25,27 +26,27 @@ import {
   modelName,
   morphFrame,
   morphStep,
-  paceEta,
   pickFit,
   REST_ICON,
   RISE_VISIBLE_MS,
   runsOutLabel,
   shortTokens,
   squeezedBar,
+  stillKnown,
   timeLabel,
   topLevel,
-  unusedShare,
   windowName,
 } from '../band'
 import type { Fit } from '../band'
 import type { Messages } from '../i18n'
 import { fit, grownLens, HEADED, lensRows, rowGaps } from '../lens'
 import type { Span, View } from '../lens'
+import { forecast, isOnCourse, unusedShare } from '../pace'
 import { isSpendWindow, spendRows } from '../spend'
 import { AGENT_ICON, agentsOf, crewRise, shownActivity, workRows } from '../work'
 import { pulse } from './crew'
 import { toggleDetail } from './rows'
-import { chosen, gauge, mainTurn, messagesFor, readActivity, readDetail, readEffects, readIsOff, readLive, readReading, readTick, readWaiting, readWork } from './state'
+import { chosen, gauge, mainTurn, messagesFor, readActivity, readDetail, readEffects, readIsOff, readLive, readReading, readRhythm, readTick, readWaiting, readWork } from './state'
 import { demoScene } from './tour'
 
 // The band, and the rows open under it.
@@ -55,7 +56,8 @@ const CALM = { inverse: false } as const
 const DETAIL_ROWS = 7
 const WORK_ROWS = 10
 
-const usageColor = (p: number, top = 90) => (p >= top ? 'error' : p >= 70 ? 'warning' : 'success')
+// `isCalm`: a window used no faster than it passes, where a high figure is no warning until it is near the end
+const usageColor = (p: number, top = 90, isCalm = false) => (p >= top ? 'error' : p >= 70 && !isCalm ? 'warning' : 'success')
 
 type Draw = MatchedHook<'ui.render', { component: 'AbovePrompt' }>
 
@@ -73,6 +75,8 @@ type Item = {
   isBlinking: boolean
   // the window has just reset
   isFresh: boolean
+  // read by another session, before this one had anything of its own
+  isFaint?: boolean
   rise?: string
   // when it runs out at the current pace
   out?: string
@@ -143,7 +147,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const effort = effortLabel(data.effort, t)
 
   // ---------- the quota and the context ----------
-  const item = (id: string, label: string, percent: number, isLive = false): Item => {
+  const item = (id: string, label: string, percent: number, { isLive = false, isCalm = false, isGuess = false } = {}): Item => {
     const move = running.find(one => one.kind === 'level' && one.id === id)
     const from = move?.kind === 'level' ? move.from : percent
     const isRising = move?.kind === 'level' && move.to > move.from
@@ -153,10 +157,10 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     return {
       id,
       label,
-      color: usageColor(Math.round(shown), id === 'context' ? topLevel(data) : 90),
+      color: usageColor(Math.round(shown), id === 'context' ? topLevel(data) : 90, isCalm),
       bar: bar(shown, isRising ? from : shown),
       // as wide as the figure it is going to, so nothing shifts on the way from 9 to 10
-      percent: `${String(Math.round(shown)).padStart(String(Math.round(percent)).length, '\u00a0')}%`,
+      percent: `${isGuess ? '~' : ''}${String(Math.round(shown)).padStart(String(Math.round(percent)).length, '\u00a0')}%`,
       isRising,
       isBlinking: blink !== undefined && isBlinkOn(blink, now),
       isFresh: running.some(one => one.kind === 'fresh' && one.id === id),
@@ -165,28 +169,33 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
 
   // of the windows used up, the one that keeps the person waiting
   const lastFull = freedLast(data.windows)
-  const items: Item[] = levels(data).flatMap(({ id, percent, window: w }) => {
-    if (!w) return []
-    const eta = paceEta(w, now)
+  const rhythm = scene ? null : await readRhythm($)
+  const isOld = isOldReading(data, now)
+  // with no reading yet, what another session read last: as an estimate, with no level and no warning, since it may be of another account
+  const known = data.windows.length === 0 && !data.hasNoQuota ? stillKnown(data.lastKnown, now) : []
+  const items: Item[] = known.map(w => ({ ...item(w.kind, windowName(w.kind, t), w.percentUsed, { isGuess: true }), isFaint: true }))
+  for (const { id, percent, window: w } of levels(data)) {
+    if (!w) continue
+    const ahead = forecast(w, now, rhythm)
+    // a figure only rises within its window: one nobody has read for long can be too low, and what it promises to leave too much
+    const isGuess = isOld || w.isAssumed === true
     // while agents work, all they added; otherwise the last step, for a minute
     const rise = crewRise(jobs, w) || (w.roseAt !== undefined && now - w.roseAt < RISE_VISIBLE_MS ? (w.rise ?? 0) : 0)
-    return [
-      {
-        ...item(id, windowName(id, t), percent),
-        rise: rise > 0 ? `↑${localNumber(rise, t)}` : '',
-        out: eta !== null ? runsOutLabel(eta, now, t) : '',
-        unused: unusedShare(w, now) ?? 0,
-        reset: w.resetsAt ? timeLabel(Date.parse(w.resetsAt), now, t) : '',
-        isSpent: w === lastFull,
-      },
-    ]
-  })
+    items.push({
+      ...item(id, windowName(id, t), percent, { isCalm: isOnCourse(ahead), isGuess }),
+      rise: rise > 0 ? `↑${localNumber(rise, t)}` : '',
+      out: ahead.out !== null ? runsOutLabel(ahead.out, now, t) : '',
+      unused: isGuess ? 0 : (unusedShare(w, now, rhythm) ?? 0),
+      reset: w.resetsAt ? timeLabel(Date.parse(w.resetsAt), now, t) : '',
+      isSpent: w === lastFull,
+    })
+  }
   const shownLive = scene ? scene.live : await readLive($)
   // the total a request reported is exact; what is counted from the text coming in is not
   const context = liveContext(data, shownLive, !scene && gauge.isMeasured && gauge.streamed === 0 && shownLive === gauge.anchor)
   if (context) {
     const count = contextCount(context, data, t)
-    const base = item('context', t.context, context.percent, true)
+    const base = item('context', t.context, context.percent, { isLive: true })
     items.push(isCompacting ? { ...base, bar: chosen.isAnimated ? squeezedBar(context.percent, state, now) : base.bar, count: t.compacting } : { ...base, count: count.text, isTight: count.isWarning })
   } else if (running.some(one => one.kind === 'level' && one.id === 'context')) {
     // draining after a compaction
@@ -195,6 +204,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
 
   // What an item says, in as many words as there is room for. What warns stays on the narrowest band.
   const piecesOf = (one: Item, d: Fit): Run[][] => {
+    if (one.isFaint) return [[{ key: 'label', text: one.label, isDim: true }], [{ key: 'percent', text: one.percent, isDim: true }]]
     const pieces: Run[][] = [
       [{ key: 'label', text: one.label, color: one.color, isInverse: one.isBlinking }],
       d.bars
@@ -216,7 +226,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   }
 
   // ---------- the prompt cache ----------
-  const isPending = data.windows.length === 0 && !data.hasNoQuota
+  const isPending = data.windows.length === 0 && !data.hasNoQuota && known.length === 0
   const cacheLeft = data.cacheExpiresAt ? data.cacheExpiresAt - now : 0
   // with the animations off the activity stays idle, and the turn tells by itself
   const isResting = !isWorking && !isCompacting && (scene !== null || !mainTurn.isOpen)
@@ -303,7 +313,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
         ) : null}
         {isPending && shape.words ? <Text dimColor>{t.quotaPending}</Text> : null}
         {items.map(one => {
-          const kind = opens(one.id)
+          const kind = one.isFaint ? null : opens(one.id)
           // the label stands for the whole item: it is underlined while the rows are open, and under the pointer
           const pieces = piecesOf(one, shape).map(piece => piece.map(run => written(run, run.key === 'label' ? { isOpen: open !== null && open.kind === kind, hasHover: kind !== null } : {})))
           return kind ? (

@@ -53,7 +53,7 @@ test('with the animations off a window that has just reset says so for a few sec
   await clock.advance(61_500)
   expect(await text(/^✦$/)).toBe('✦')
   // the figure is there at once: nothing counts down to it
-  expect(await text(/%$/)).toBe('0%')
+  expect(await text(/%$/)).toBe('~0%')
   await clock.advance(4_000)
   expect(await text(/^✦$/)).toBe(undefined)
 })

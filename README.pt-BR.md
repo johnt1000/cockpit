@@ -29,12 +29,14 @@ Depois rode `/cockpit demo` para ver, em cerca de um minuto, tudo o que a faixa 
 | `◔ ◑ ◕ ● ◉` | Nível de esforço, do baixo ao máximo. |
 | `5h` | Uso da janela de cota de 5 horas. |
 | `7d` | Uso da janela de cota semanal. |
+| `Limite` | Uso do limite de gasto que um gateway do Claude define para a conta, pela estimativa do próprio gateway. Só aparece com um deles. |
+| `~37%` | Um número que ninguém leu na última hora, ou um `~0%` depois de uma renovação que chegou sem nenhuma sessão trabalhando. A cota é da conta inteira, então o valor real pode ser maior: o `⚠` pode ficar, e o `◌` some. Em uma sessão recém-aberta, os últimos números que outra leu aparecem apagados até a primeira resposta dela. |
 | `↑1` | A janela subiu 1 ponto percentual na última leitura. Só fica na cor de alerta ao lado de um `⚠`. Aparece por um minuto; enquanto houver agentes trabalhando, soma desde que eles começaram. A cota é da conta inteira, então outras sessões abertas também contam. |
 | `×2` | Agentes trabalhando agora, de um workflow ou da ferramenta Agent. O ícone se move enquanto houver algum. |
 | `✗1` | Agentes que falharam desde a sua última mensagem. Some quando você envia a próxima. |
 | `◆1` | Outras sessões desta máquina paradas até você responder a uma pergunta ou a um pedido de permissão. Leva alguns segundos para aparecer. Abra as linhas de [o que está rodando](#o-que-está-rodando) para ver quais. |
 | `↺` | Quando a janela volta, no seu horário local. Na cor de erro, a cota acabou e só volta nesse horário; com as duas janelas esgotadas, só a que volta por último diz isso. |
-| `⚠ acaba Qua 13:00` | No ritmo atual, a janela acaba nesse horário, antes de renovar. Com o `↺` ao lado, você vê por quanto tempo ficaria sem cota. A mais de um dia de distância, mostra só o dia da semana. A janela semanal avisa mais tarde que a de 5 horas, porque noites e folgas diminuem o ritmo. |
+| `⚠ acaba Qua 13:00` | No ritmo atual, a janela acaba nesse horário, antes de renovar. Com o `↺` ao lado, você vê por quanto tempo ficaria sem cota. A mais de um dia de distância, mostra só o dia da semana. Na janela de 5 horas, o que os últimos vinte minutos gastaram também conta, para um disparo de agentes ser avisado a tempo. A semanal avisa mais tarde, porque noites e folgas diminuem o ritmo, e depois que o mod contou uma semana das suas horas ela também se guia por elas: um fim de semana à frente não é tomado por trabalho, nem um que já passou por um começo lento. |
 | `◌ vão sobrar ~45%` | No ritmo atual, essa parte da cota semanal ainda estará sem uso quando a janela renovar, e ela não acumula. Aparece no último dia e meio, a partir de 25%. |
 | `✦` | A janela acabou de renovar. Aparece por alguns segundos. |
 | `◷ cache 0:45` | O cache do prompt expira em 45 segundos. Aparece só no último minuto: um pedido feito depois que ele expira gasta mais cota. Com 50k tokens ou mais em jogo, mostra quantos: `0:45 · 152k`. |
@@ -42,7 +44,7 @@ Depois rode `/cockpit demo` para ver, em cerca de um minuto, tudo o que a faixa 
 | `Ctx` | Quanto da janela de contexto está ocupado, e a contagem de tokens. Usa a mesma janela que o `/context`, que pode ser menor que a do modelo. Durante a resposta, a contagem sobe ao vivo: é estimada pelo texto que chega (com um `~` enquanto for estimativa) e corrigida com o valor exato ao fim de cada pedido ao modelo, então inclui a última resposta. Logo depois de uma compactação, de um `/rewind` ou de um `/resume`, o `~` também marca uma estimativa, até a próxima resposta trazer a medida. Uma barra só enche a última célula em 100%. |
 | `↓17k` | Tokens que faltam para a compactação automática, que acontece antes de a janela encher. Substitui a contagem de tokens quando resta um décimo da janela. Com um `⚠` antes, a última rodada acrescentou mais do que o que resta. |
 
-As cores passam para alerta em 70% e para erro em 90%; no contexto, o erro vem mais cedo quando a compactação automática aconteceria antes disso. A cota aparece depois da primeira resposta da sessão; uma conta sem cota de plano não mostra nenhuma. Uma janela que renova enquanto você está fora volta a 0% naquele momento.
+Uma janela de cota passa para a cor de alerta em 70% quando é usada mais depressa do que o tempo passa, e para a de erro em 90%. O contexto também muda em 70%, e o erro vem antes de 90% quando a compactação automática aconteceria antes disso. A cota aparece depois da primeira resposta da sessão; uma conta sem cota de plano não mostra nenhuma. Uma janela que renova enquanto você está fora volta a `~0%` naquele momento.
 
 A cota é a mesma para todas as sessões abertas nesta máquina. Quando uma delas recebe um número novo, as outras acompanham em até 30 segundos, desde que estejam na mesma conta.
 
@@ -138,7 +140,7 @@ A cota chega como um número só para a conta inteira, sem dizer qual modelo gas
 | --- | --- | --- |
 | Idioma da faixa | `/plugin configure cockpit@cockpit`, `language` | `auto` |
 | Animações | `/plugin configure cockpit@cockpit`, `animations` | ligadas |
-| Avisos em 70% e no nível de erro | `/plugin configure cockpit@cockpit`, `alerts` | ligados |
+| Avisos sobre a cota e o contexto | `/plugin configure cockpit@cockpit`, `alerts` | ligados |
 | A própria faixa | `/cockpit off`, `/cockpit on` | ligada |
 | Um passeio pela faixa | `/cockpit demo` | |
 
@@ -152,11 +154,17 @@ O padrão, `auto`, segue o idioma configurado no Claude Code, depois o do sistem
 
 `/cockpit off` esconde a faixa, os avisos e os atalhos. `/cockpit on` traz tudo de volta, e `/cockpit` sozinho alterna. A escolha fica guardada para as próximas sessões, e as abertas acompanham em até 30 segundos.
 
-`/cockpit demo` mostra na faixa cerca de um minuto de números de exemplo, com uma linha embaixo dizendo o que cada cena mostra: uma resposta chegando, a cota subindo pelos níveis de alerta até acabar, o aviso de ritmo, uma janela que renova, a cota que sobraria, o cache, o contexto perto da compactação, agentes trabalhando, as linhas do que está rodando, do que enche o contexto e do que cada modelo usou, e uma troca de modelo. `▶ demo 0:42` fica na faixa enquanto isso. Termina sozinho, com `Esc`, com `/cockpit demo` de novo, com `/cockpit off` ou quando você envia uma mensagem. Nada do demo é gravado nem mostrado às outras sessões, e os números da sua sessão continuam guardados e voltam como estavam.
+`/cockpit demo` mostra na faixa cerca de um minuto de números de exemplo, com uma linha embaixo dizendo o que cada cena mostra: uma sessão recém-aberta, uma resposta chegando, a cota subindo pelos níveis de alerta até acabar, o aviso de ritmo, uma janela que renova, a cota que sobraria, o cache, o contexto perto da compactação, agentes trabalhando, as linhas do que está rodando, do que enche o contexto e do que cada modelo usou, e uma troca de modelo. `▶ demo 0:42` fica na faixa enquanto isso. Termina sozinho, com `Esc`, com `/cockpit demo` de novo, com `/cockpit off` ou quando você envia uma mensagem. Nada do demo é gravado nem mostrado às outras sessões, e os números da sua sessão continuam guardados e voltam como estavam.
 
 ## Alertas
 
-Quando uma janela de cota ou o contexto passa de 70% ou do seu nível de erro, o Claude Code mostra um aviso curto e o item pisca por alguns segundos, uma vez por nível. Com várias sessões abertas, um nível da cota é avisado uma vez só para todas: por aquela em que você está, quando o terminal diz qual é, ou pela que recebeu o número. Uma sessão recém-aberta também avisa, se nenhuma outra avisou. Para desligar, rode `/plugin configure cockpit@cockpit` e defina `alerts` como false.
+O Claude Code mostra um aviso curto, e o item pisca por alguns segundos, quando:
+
+- a janela de 5 horas entra em um ritmo que a esgota antes de renovar, com o horário em que isso aconteceria;
+- uma janela de cota passa de 70% mais depressa do que o tempo passa, ou passa de 90%;
+- o contexto passa de 70%, ou do seu nível de erro.
+
+Cada um é dado uma vez. Com várias sessões abertas, um aviso de cota é dado uma vez só para todas: por aquela em que você está, quando o terminal diz qual é, ou pela que recebeu o número. Uma sessão recém-aberta também avisa, se nenhuma outra avisou. Para desligar, rode `/plugin configure cockpit@cockpit` e defina `alerts` como false.
 
 ## Animações
 
@@ -171,7 +179,7 @@ Enquanto o modelo responde, a próxima célula de cada barra pisca na cor do íc
 - Percebe quando você envia uma mensagem e quando uma entra na fila, para apagar o `✗` e saber que uma tarefa em segundo plano terminou. Não guarda nada do texto.
 - Pergunta se a janela do terminal está em foco, para dar um aviso de cota na sessão em que você está.
 - Usa três atalhos no prompt, `ctrl+x j`, `ctrl+x l` e `ctrl+x u`, e o `Esc` só enquanto o demo roda. Não vê as outras teclas nem o seu rascunho.
-- Guarda seis coisas na sua máquina, no espaço que o Claude Code dá a cada plugin: se a faixa está desligada; a última leitura da cota (porcentagens e horários de renovação), para as sessões abertas compartilharem; quais níveis da cota já foram avisados, até a janela renovar; os tokens que cada sessão usou, por modelo e a cada dez minutos, durante uma semana; quando começou a contá-los; e, só enquanto uma sessão trabalha ou espera por você, uma linha para as outras sessões com o nome da pasta do projeto, o modelo, o número de agentes e a ferramenta em uso e, quando houver, o nome do arquivo ou do site em que ela está. Descrições e buscas ficam só na sua tela. As sessões paradas há horas são somadas em um só registro, para esse espaço continuar pequeno.
+- Guarda sete coisas na sua máquina, no espaço que o Claude Code dá a cada plugin: se a faixa está desligada; a última leitura da cota (porcentagens e horários de renovação), para as sessões abertas compartilharem; quais níveis da cota já foram avisados, até a janela renovar; se a conta não tem cota de plano; os tokens que cada sessão usou, por modelo e a cada dez minutos, durante uma semana, que também dizem as horas em que você trabalha; quando começou a contá-los; e, só enquanto uma sessão trabalha ou espera por você, uma linha para as outras sessões com o nome da pasta do projeto, o modelo, o número de agentes e a ferramenta em uso e, quando houver, o nome do arquivo ou do site em que ela está. Descrições e buscas ficam só na sua tela. As sessões paradas há horas são somadas em um só registro, para esse espaço continuar pequeno.
 - Não acessa a rede, não executa comandos e não mexe nos seus arquivos.
 - Não aprova, bloqueia nem altera chamadas de ferramentas.
 
@@ -192,6 +200,7 @@ Cada mudança é testada na 2.1.333 e na 2.1.353. No terminal a faixa abre as li
 | --- | --- |
 | Nenhuma faixa | Confira a versão com `claude --version`: precisa ser a 2.1.333 ou mais recente. Rode `/cockpit on`, caso ela tenha sido desligada em outra sessão, e depois `/reload-plugins`. |
 | A faixa sem `5h` nem `7d` | A cota chega com a primeira resposta da sessão. Uma conta sem cota de plano, como a cobrada pela API, não tem o que mostrar. |
+| Um número com `~` antes | Ninguém o leu na última hora. A próxima resposta de qualquer sessão traz o valor real. |
 | Ainda sem `Ctx` | Também chega com a primeira resposta. |
 | O clique não abre nada | O clique funciona no modo de tela cheia do Claude Code. No modo clássico, que o tmux usa por padrão, use os atalhos. |
 | O atalho não faz nada | Os atalhos precisam da 2.1.337 ou mais recente, e dão a vez ao que você tiver configurado nas mesmas teclas. |

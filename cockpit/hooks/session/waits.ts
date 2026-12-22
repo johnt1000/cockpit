@@ -1,8 +1,9 @@
 import type { EngineInterface } from 'claude-code'
 
-import { CACHE_COUNTDOWN_MS, coldCache, isExpired, paceStaleAt, RISE_VISIBLE_MS } from '../band'
+import { CACHE_COUNTDOWN_MS, coldCache, emptied, isExpired, knownFor, READING_OLD_MS, RISE_VISIBLE_MS } from '../band'
+import { forecast } from '../pace'
 import { playLevels } from './changes'
-import { aside, changeTick, chosen, mainTurn, readReading, save } from './state'
+import { aside, changeTick, chosen, mainTurn, readReading, readRhythm, save } from './state'
 import type { Timer } from './state'
 
 // Long waits: a reset, a pace, a cache, a rise. Each one is replaced in one go, with nothing awaited between the cancel and
@@ -24,10 +25,17 @@ export function stopWaits(): void {
   paceTimer = null
 }
 
-// One redraw when a pace warning stops being true, so an idle band never names a moment already past.
-async function armPace($: EngineInterface): Promise<void> {
+// One redraw when something the band says of the quota stops being true by the clock alone: a pace warning, so that an idle band never
+// names a moment already past; a reading that has grown old; what another session read, once it is too old to show.
+export async function armPace($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
-  const moments = ((await readReading($))?.windows ?? []).map(w => paceStaleAt(w, now)).filter(at => at !== null)
+  const data = await readReading($)
+  const rhythm = await readRhythm($)
+  const known = data?.lastKnown
+  const moments = [
+    ...(data?.windows ?? []).flatMap(w => forecast(w, now, rhythm).staleAt ?? []),
+    ...[data?.readAt === undefined ? 0 : data.readAt + READING_OLD_MS, ...(known?.windows ?? []).flatMap(w => [known ? known.at + knownFor(w.kind) : 0, w.resetsAt ? Date.parse(w.resetsAt) : 0])].filter(at => at > now),
+  ]
   paceTimer?.cancel()
   paceTimer = null
   if (moments.length === 0) return
@@ -46,7 +54,7 @@ export async function armExpiry($: EngineInterface): Promise<void> {
   if (before?.windows.some(w => isExpired(w, now))) {
     await save($, previous => ({
       ...previous,
-      windows: previous.windows.map(w => (isExpired(w, now) ? { kind: w.kind, percentUsed: 0 } : w)),
+      windows: previous.windows.map(w => (isExpired(w, now) ? emptied(w) : w)),
     }))
     const after = await readReading($)
     if (after) await playLevels($, before, after, now)

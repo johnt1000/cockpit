@@ -1,13 +1,17 @@
 import { expect, test } from 'claude-code/testing'
 
-import { isTold, readTold, timeLabel, withTold } from './band'
+import { isTold, PACED, readTold, timeLabel, withTold } from './band'
 import { MESSAGES } from './i18n'
-import { at, BAND, five, focusing, HOUR, MIN, NOW, open, reading, ROOM, storing, week } from './testing'
+import * as kit from './testing'
+import { at, BAND, focusing, HOUR, MIN, NOW, open, reading, ROOM, storing, week } from './testing'
 
 // ---------- a level of the quota is told once, where the person is ----------
 
-const notice = (percent: number, hours = 3) => `5h at ${percent}%, resets ${timeLabel(NOW + hours * HOUR, NOW, MESSAGES.en)}`
-const mark = (level: number, hours = 3) => ({ kind: 'five_hour', resetsAt: at(hours * HOUR), level })
+// with an hour and a half left, 68% lasts until the reset, 72% is ahead of time, and neither is on course to run out before it
+const LEFT = 1.5
+const five = (percentUsed: number, hours = LEFT) => kit.five(percentUsed, hours)
+const notice = (percent: number, hours = LEFT) => `5h at ${percent}%, resets ${timeLabel(NOW + hours * HOUR, NOW, MESSAGES.en)}`
+const mark = (level: number, hours = LEFT) => ({ kind: 'five_hour', resetsAt: at(hours * HOUR), level })
 
 test('a session opened for one task tells a level nobody has told yet, on its first reading', async ($, on) => {
   const held = storing(on, { told: [] })
@@ -22,7 +26,7 @@ test('a session opened for one task tells a level nobody has told yet, on its fi
 test('a level another session told is not told again, and the next one is', async ($, on) => {
   const held = storing(on, { told: [mark(70), { kind: 'seven_day', resetsAt: at(-HOUR), level: 90 }, 'broken'] })
   const { toasts } = await open($, on, { context: ROOM })
-  await reading($, [five(75)])
+  await reading($, [five(72)])
   expect(toasts).toEqual([])
   await reading($, [five(91)])
   expect(toasts).toEqual([notice(91)])
@@ -37,8 +41,56 @@ test('with no word of what was told before, as after an update, the levels are w
   expect(toasts).toEqual([])
   expect(held.told).toEqual([mark(90)])
   // from there on they are told; a new window starts over
-  await reading($, [five(71, 8)])
-  expect(toasts).toEqual([notice(71, 8)])
+  await reading($, [five(91, 6)])
+  expect(toasts).toEqual([notice(91, 6)])
+})
+
+test('a window on course to run out is told as soon as it is, once, and not again at 70%', async ($, on) => {
+  const held = storing(on, { told: [] })
+  const { toasts } = await open($, on, { context: ROOM })
+  // an hour into the window
+  await reading($, [five(15, 4), week(40)])
+  expect(toasts).toEqual([])
+  await reading($, [five(30, 4), week(40)])
+  // 30% in an hour: the other 70 in two and a third more
+  const label = (ms: number) => timeLabel(NOW + ms, NOW, MESSAGES.en)
+  const paced = `5h runs out ${label(HOUR * (1 / 0.3 - 1))} at this pace, before it resets ${label(4 * HOUR)}`
+  expect(toasts).toEqual([paced])
+  expect(held.told).toEqual([mark(PACED, 4)])
+  await reading($, [five(72, 4), week(40)])
+  expect(toasts.length).toBe(1)
+  await reading($, [five(91, 4), week(40)])
+  expect(toasts).toEqual([paced, notice(91, 4)])
+})
+
+test('the week on course to run out is not told: Claude Code itself does', async ($, on) => {
+  storing(on, { told: [] })
+  const { toasts, text } = await open($, on, { context: ROOM })
+  await reading($, [five(10), week(60, 118)])
+  expect(await text(/⚠/)).toMatch(/^⚠ out/)
+  expect(toasts).toEqual([])
+  // at 70% ahead of time it is news, as it always was
+  await reading($, [five(10), week(71, 118)])
+  expect(toasts).toEqual([`7d at 71%, resets ${timeLabel(NOW + 118 * HOUR, NOW, MESSAGES.en)}`])
+})
+
+test('whoever uses most of a window on time is not warned at 70%, in words or in color', async ($, on) => {
+  storing(on, { told: [] })
+  const { toasts, clock } = await open($, on, { context: ROOM })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const colorAt = async (percent: number) => {
+    await reading($, [five(10), week(percent, 25)])
+    await clock.advance(3_000)
+    return (await ui.find({ type: 'Text', text: /^7d$/ }))?.props.color
+  }
+  // 85% of the week has passed
+  expect(await colorAt(78)).toBe('success')
+  expect(toasts).toEqual([])
+  expect(await colorAt(88)).toBe('warning')
+  expect(toasts.length).toBe(1)
+  expect(await colorAt(93)).toBe('error')
+  expect(toasts.length).toBe(2)
+  await ui.unmount()
 })
 
 test('the session the person is at tells what another one read, and that one keeps quiet', async ($, on) => {
@@ -123,10 +175,11 @@ test('what was told belongs to a window of one account', () => {
   const told = readTold([mark(90), null, { kind: 'five_hour' }, mark(90, -1)], NOW)
   expect(told).toEqual([mark(90)])
   expect(readTold({ told }, NOW)).toEqual([])
-  expect(isTold(told, w(3), 90)).toBe(true)
+  expect(isTold(told, w(LEFT), 90)).toBe(true)
+  expect(isTold(told, w(LEFT), PACED)).toBe(true)
   // seconds apart it is the same reset; minutes apart it is another account
-  expect(isTold(told, { ...w(3), resetsAt: at(3 * HOUR + 2_000) }, 90)).toBe(true)
-  expect(isTold(told, { ...w(3), resetsAt: at(3 * HOUR + 10 * MIN) }, 90)).toBe(false)
-  expect(isTold([mark(70)], w(3), 90)).toBe(false)
-  expect(withTold([mark(70), mark(90, 5)], [w(3)], () => 90)).toEqual([mark(90, 5), mark(90)])
+  expect(isTold(told, { ...w(LEFT), resetsAt: at(LEFT * HOUR + 2_000) }, 90)).toBe(true)
+  expect(isTold(told, { ...w(LEFT), resetsAt: at(LEFT * HOUR + 10 * MIN) }, 90)).toBe(false)
+  expect(isTold([mark(70)], w(LEFT), PACED)).toBe(false)
+  expect(withTold([mark(70), mark(90, 5)], [w(LEFT)], () => 90)).toEqual([mark(90, 5), mark(90)])
 })

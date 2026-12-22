@@ -1,11 +1,12 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { ModelSpend, Spend } from '../../types'
+import type { ModelSpend, Reading, Spend } from '../../types'
 import { modelName, RISE_VISIBLE_MS } from '../band'
+import { SLOT_MS, WEEK_MS } from '../pace'
 import { isSilent, PEER_PREFIX, readPeer } from '../peers'
 import { isSpendWindow, readSpent, SPEND_PREFIX, sumSpent, toSpent, windowStart, withSpent } from '../spend'
 import type { Spent } from '../spend'
-import { aside, messagesFor, readReading } from './state'
+import { aside, changeRhythm, messagesFor, readReading, readRhythm } from './state'
 import type { Timer } from './state'
 
 // What each model used. Every session writes to a key of its own, so two of them never add to the same value.
@@ -76,6 +77,28 @@ export function forgetRise(): void {
   spendSeen = null
 }
 
+// What every session of this machine wrote down.
+async function readAll($: EngineInterface): Promise<Spent[]> {
+  const names = (await $.store.keys()).filter(one => one.startsWith(SPEND_PREFIX))
+  return (await Promise.all(names.map(async one => readSpent(await $.store.get(one))))).flat()
+}
+
+// The hours of work of the last week, by which the pace of the weekly window is told. Read again as that window moves, and from the
+// first week on: before that they say nothing.
+export async function followRhythm($: EngineInterface, before: Reading | null, after: Reading | null): Promise<void> {
+  const [was, is] = [before, after].map(one => one?.windows.find(w => w.kind === 'seven_day')?.percentUsed)
+  if (is === undefined || (is === was && (await readRhythm($)) !== null)) return
+  try {
+    const now = await $.clock.now()
+    const since = await $.store.get('spendSince')
+    if (typeof since !== 'number' || since > now - WEEK_MS) return
+    const slots = [...new Set((await readAll($)).map(one => one.at / SLOT_MS))].sort((a, b) => a - b)
+    await changeRhythm($, () => ({ since, slots }))
+  } catch {
+    // the plain average stands in for them
+  }
+}
+
 export async function measureSpend($: EngineInterface): Promise<Spend | null> {
   const data = await readReading($)
   const windows = data?.windows.filter(w => isSpendWindow(w.kind)) ?? []
@@ -84,8 +107,7 @@ export async function measureSpend($: EngineInterface): Promise<Spend | null> {
   try {
     const now = await $.clock.now()
     const starts = windows.map(w => windowStart(w, now))
-    const names = (await $.store.keys()).filter(one => one.startsWith(SPEND_PREFIX))
-    const all = (await Promise.all(names.map(async one => readSpent(await $.store.get(one))))).flat()
+    const all = await readAll($)
     const since = await $.store.get('spendSince')
     const t = messagesFor(data)
     return {

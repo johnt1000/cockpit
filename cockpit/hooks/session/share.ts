@@ -4,12 +4,13 @@ import type { SharedQuota } from '../../types'
 import { isSameAccount, isSameQuota, readShared, toShared, toWindows } from '../band'
 import { playLevels } from './changes'
 import { wake } from './clock'
+import { followRhythm } from './ledger'
 import { syncAlerts, tellLate } from './notices'
 import { arrive, tellOthers, WATCH_MS, watchPeers } from './others'
 import { closeDetail } from './rows'
 import { aside, changeIsOff, chosen, readIsOff, readReading, save } from './state'
 import type { Timer } from './state'
-import { armExpiry, armRise } from './waits'
+import { armExpiry, armPace, armRise } from './waits'
 
 // What the sessions of this machine share: the last quota reading, and whether the band is off. Two values in the mod's own store.
 
@@ -36,19 +37,50 @@ export async function shareQuota($: EngineInterface, now: number): Promise<void>
   }
 }
 
-// Another session may have read the quota since.
+// Another session may have read the quota since. One with no reading of its own cannot tell the account by it: it only shows the figures,
+// as the last ones known.
 async function adoptQuota($: EngineInterface): Promise<void> {
   const shared = await storedQuota($)
   const before = await readReading($)
-  if (!shared || !before || shared.at <= (before.readAt ?? 0) || !isSameAccount(before.windows, shared.windows)) return
+  if (!shared || !before) return
+  if (before.windows.length === 0) {
+    if (before.lastKnown?.at === shared.at) return
+    await save($, previous => ({ ...previous, lastKnown: shared }))
+    return armPace($)
+  }
+  if (shared.at <= (before.readAt ?? 0) || !isSameAccount(before.windows, shared.windows)) return
   const now = await $.clock.now()
-  await save($, previous => ({ ...previous, windows: toWindows(shared.windows, previous.windows, now), readAt: shared.at }))
+  await save($, previous => ({ ...previous, windows: toWindows(shared.windows, previous.windows, now, shared.at), readAt: shared.at }))
   const after = await readReading($)
   if (!after) return
   if (after.windows.some(w => w.roseAt === now)) armRise($)
   await playLevels($, before, after, now)
+  await followRhythm($, before, after)
   await syncAlerts($, before, after, now, 'follower')
   await armExpiry($)
+}
+
+// An account with no plan quota has none to promise: remembered for the next sessions, until a reading says otherwise.
+const NO_QUOTA_KEY = 'hasNoQuota'
+let isWithout = false
+
+export async function recallNoQuota($: EngineInterface): Promise<boolean> {
+  try {
+    isWithout = (await $.store.get(NO_QUOTA_KEY)) === true
+  } catch {
+    isWithout = false
+  }
+  return isWithout
+}
+
+export async function rememberNoQuota($: EngineInterface, hasNone: boolean): Promise<void> {
+  if (hasNone === isWithout) return
+  isWithout = hasNone
+  try {
+    await (hasNone ? $.store.set(NO_QUOTA_KEY, true) : $.store.delete(NO_QUOTA_KEY))
+  } catch {
+    // the next session finds out by itself
+  }
 }
 
 export async function applyOff($: EngineInterface, next: boolean): Promise<void> {

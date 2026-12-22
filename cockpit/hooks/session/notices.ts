@@ -1,11 +1,12 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Reading, UsageWindow } from '../../types'
-import { alertLevel, isSameWindow, isTold, levels, readTold, timeLabel, topLevel, windowName, withTold } from '../band'
+import { alertLevel, isSameWindow, isTold, levels, PACED, quotaLevel, readTold, runsOutLabel, timeLabel, topLevel, windowName, withTold } from '../band'
 import type { Messages } from '../i18n'
+import { forecast } from '../pace'
 import { play } from './clock'
 import { isPresent } from './others'
-import { chosen, gauge, messagesFor, readIsOff, readReading, save } from './state'
+import { chosen, gauge, messagesFor, readIsOff, readReading, readRhythm, save } from './state'
 
 // Notices. That of the context is this session's own. A level of the quota belongs to a window of the account, whichever session reads it:
 // it is told once, by the session the person is at or, where no terminal says, by the one that read it.
@@ -25,20 +26,19 @@ async function mayTell($: EngineInterface): Promise<boolean> {
   return chosen.hasAlerts && !(await readIsOff($))
 }
 
-function wordsOf(label: string, percent: number, reset: string, t: Messages): string {
-  return (reset ? t.alertReset : t.alert).replace('{label}', label).replace('{percent}', String(Math.round(percent))).replace('{time}', reset)
-}
+const wordsOf = (text: string, words: Record<string, string>): string => Object.entries(words).reduce((said, [name, word]) => said.replace(`{${name}}`, word), text)
 
 // Records the level each item stands at, and returns those that rose meanwhile. One seen for the first time did not rise.
-async function recordLevels($: EngineInterface, before: Reading | null, after: Reading): Promise<Risen[]> {
+async function recordLevels($: EngineInterface, before: Reading | null, after: Reading, now: number): Promise<Risen[]> {
   const known = levels(before)
+  const rhythm = await readRhythm($)
   const alerted: Record<string, number> = {}
   const risen: Risen[] = []
   for (const { id, percent, window } of levels(after)) {
     const past = known.find(one => one.id === id)
     const isRenewed = Boolean(past?.window && window && !isSameWindow(past.window, window))
     const announced = isRenewed ? 0 : (after.alerted?.[id] ?? 0)
-    const reached = alertLevel(percent, announced, window ? 90 : topLevel(after))
+    const reached = window ? quotaLevel(window, forecast(window, now, rhythm), announced) : alertLevel(percent, announced, topLevel(after))
     alerted[id] = reached
     if (past && reached > announced) risen.push({ id, percent, window })
   }
@@ -49,14 +49,14 @@ async function recordLevels($: EngineInterface, before: Reading | null, after: R
 async function announceRisen($: EngineInterface, risen: readonly Risen[], now: number, t: Messages): Promise<void> {
   if (!(await mayTell($))) return
   for (const { id, percent, window } of risen) {
-    if (!window) $.ui.toast(wordsOf(t.contextName, percent, '', t), { timeoutMs: NOTICE_MS })
+    if (!window) $.ui.toast(wordsOf(t.alert, { label: t.contextName, percent: String(Math.round(percent)) }), { timeoutMs: NOTICE_MS })
     if (chosen.isAnimated) await play($, { kind: 'blink', id, startedAt: now })
   }
 }
 
 // An item that crosses its first level or its second blinks in every session, and is told once.
 export async function syncAlerts($: EngineInterface, before: Reading | null, after: Reading, now: number, role: Role): Promise<void> {
-  const risen = await recordLevels($, before, after)
+  const risen = await recordLevels($, before, after, now)
   if (role === 'opening') return
   await announceRisen($, risen, now, messagesFor(after))
   await tellQuota($, now, role === 'reader', risen.flatMap(one => (one.window ? [one.window] : [])))
@@ -69,7 +69,8 @@ export async function alertContext($: EngineInterface): Promise<void> {
   if (!data?.context || tokens === null) return
   const { window } = data.context
   const context = { tokens, window, percent: Math.round((tokens / window) * 100) }
-  await announceRisen($, await recordLevels($, data, { ...data, context }), await $.clock.now(), messagesFor(data))
+  const now = await $.clock.now()
+  await announceRisen($, await recordLevels($, data, { ...data, context }, now), now, messagesFor(data))
 }
 
 // Whether the person is at this terminal. Not every one says.
@@ -87,9 +88,15 @@ async function tellQuota($: EngineInterface, now: number, isReader: boolean, ris
   if (!data) return
   const t = messagesFor(data)
   const isLoud = await mayTell($)
+  const rhythm = await readRhythm($)
+  const levelOf = (w: UsageWindow): number => data.alerted?.[w.kind] ?? 0
   const say = async (w: UsageWindow): Promise<void> => {
     if (!isLoud) return
-    $.ui.toast(wordsOf(windowName(w.kind, t), w.percentUsed, w.resetsAt ? timeLabel(Date.parse(w.resetsAt), now, t) : '', t), { timeoutMs: NOTICE_MS })
+    const words = { label: windowName(w.kind, t), percent: String(Math.round(w.percentUsed)), time: w.resetsAt ? timeLabel(Date.parse(w.resetsAt), now, t) : '' }
+    const { out } = forecast(w, now, rhythm)
+    // on course to run out: when, and the reset it does not reach
+    const isPaced = levelOf(w) === PACED && out !== null && words.time !== ''
+    $.ui.toast(isPaced ? wordsOf(t.alertPace, { ...words, out: runsOutLabel(out, now, t) }) : wordsOf(words.time ? t.alertReset : t.alert, words), { timeoutMs: NOTICE_MS })
     if (chosen.isAnimated) await play($, { kind: 'blink', id: w.kind, startedAt: now })
   }
   const sayAlone = async (list: readonly UsageWindow[]): Promise<void> => {
@@ -99,7 +106,6 @@ async function tellQuota($: EngineInterface, now: number, isReader: boolean, ris
   if (!isPresent) return sayAlone(risen)
   // with no reset there is nothing to know the window by in another session
   await sayAlone(risen.filter(w => !w.resetsAt))
-  const levelOf = (w: UsageWindow): number => data.alerted?.[w.kind] ?? 0
   try {
     for (let i = 0; i < TOLD_TRIES; i += 1) {
       const held = await $.store.get(TOLD_KEY, { isVersioned: true })

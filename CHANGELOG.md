@@ -21,7 +21,17 @@ What changed in each version of cockpit, newest first. Versions follow [semantic
 - `↺` stands beside `⚠`, and no longer gives way to it. When the quota is used up it takes the error color and no band is too narrow for it.
 - A level of the quota is told once for all the open sessions, in the one you are at where the terminal says so. A session you have just opened tells it on its first reading, when no other one has.
 - `⚠` stands before `↓` when the next turn may not fit, and marks the agent that may be stuck. Both were told by color alone.
-- `/cockpit demo` fits a terminal of 80 columns, shows a quota that is used up, and teaches `▪` and `▸`. Off the terminal it leaves out the scenes about the rows, which are not there.
+- `/cockpit demo` fits a terminal of 80 columns, opens on a new session, shows a quota that is used up, and teaches `▪` and `▸`. Off the terminal it leaves out the scenes about the rows, which are not there.
+
+### Forecasts that hold
+
+- `⚠` tells a burst: what the last twenty minutes used counts beside the average of the 5-hour window, which hid agents started late in a quiet one.
+- The weekly `⚠` and `◌` go by the hours you worked in the last week as well as by the clock, once a week of them is counted. A weekend ahead no longer lights `⚠`, nor does one behind keep it silent.
+- The notice comes as the 5-hour window gets on course to run out, with the time at which it would. At 70% a window that is on time no longer gives a notice nor turns yellow.
+- `~` marks a quota figure nobody has read in the last hour, and a `~0%` that came by the clock. `◌` leaves with it, since the quota may have been spent elsewhere.
+- A session you have just opened shows the last quota another one read, dimmed, in place of the sentence that promised it. An account with no plan quota is promised none.
+- A session left idle over the reset of both windows follows the others again.
+- The spend limit of a Claude gateway has a name in each language, a `⚠` and a notice, and is told in the README.
 
 ## 0.14.2 (2026-12-22)
 

@@ -29,12 +29,14 @@ Then run `/cockpit demo` to see, in about a minute, everything the band can say.
 | `◔ ◑ ◕ ● ◉` | Effort level, from low to max. |
 | `5h` | Usage of the 5-hour quota window. |
 | `7d` | Usage of the weekly quota window. |
+| `Limit` | Usage of the spend limit a Claude gateway sets on an account, by the gateway's own estimate. Only behind one. |
+| `~37%` | A figure nobody has read in the last hour, or a `~0%` after a reset that came with no session at work. The quota is the whole account's, so the real one may be higher: `⚠` can stay, and `◌` leaves. In a session you have just opened, the last figures another one read stand dimmed until its first response. |
 | `↑1` | The window went up 1 percentage point in the last reading. It takes the warning color only beside a `⚠`. Shown for one minute; while agents work, it adds up from when they started. The quota is the whole account's, so other open sessions count too. |
 | `×2` | Agents working now, from a workflow or the Agent tool. The icon moves while there are any. |
 | `✗1` | Agents that failed since your last message. It goes away when you send the next one. |
 | `◆1` | Other sessions of this machine stopped until you answer a question or a permission. It takes a few seconds to show. Open the rows of [what is at work](#what-is-at-work) to see which. |
 | `↺` | When the window resets, in your local time. In the error color, the quota is used up until then; with both windows used up, only the one that comes back last says so. |
-| `⚠ out Wed 13:00` | At the current pace, the window runs out at that time, before it resets. With `↺` beside it, you see for how long you would be without quota. More than a day ahead it gives only the weekday. The weekly window warns later than the 5-hour one, since nights and days off slow the pace down. |
+| `⚠ out Wed 13:00` | At the current pace, the window runs out at that time, before it resets. With `↺` beside it, you see for how long you would be without quota. More than a day ahead it gives only the weekday. In the 5-hour window, what the last twenty minutes used counts as well, so that a burst of agents is told in time. The weekly one warns later, since nights and days off slow the pace down, and once the mod has counted a week of your hours it goes by them too: a weekend ahead is not taken for work, nor one behind for a slow start. |
 | `◌ ~45% will go unused` | At the current pace, that much of the weekly quota will still be unused when the window resets, and it does not carry over. Shown in the last day and a half, from 25% up. |
 | `✦` | The window has just reset. Shown for a few seconds. |
 | `◷ cache 0:45` | The prompt cache expires in 45 seconds. Shown in its last minute only: a request after it expires costs more quota. With 50k tokens or more at stake, it says how many: `0:45 · 152k`. |
@@ -42,7 +44,7 @@ Then run `/cockpit demo` to see, in about a minute, everything the band can say.
 | `Ctx` | How full the context window is, and the token count. It measures against the same window as `/context`, which can be smaller than the model's. During a response the count climbs live: it is estimated from the text coming in, and carries a `~` while it is, then set to the exact figure at the end of each model request, so it includes the latest reply. Right after a compaction, a rewind or a resume, `~` also marks an estimate, until the next response measures it. A bar fills its last cell only at 100%. |
 | `↓17k` | Tokens left before automatic compaction, which runs before the window is full. It replaces the token count when the room is down to a tenth of the window. With a `⚠` before it, the last turn added more than what is left. |
 
-Colors turn to warning at 70% and to error at 90%; the context turns to error earlier when automatic compaction would come before that. Quota figures appear after the first response of a session; an account without a plan quota shows none. A window that resets while you are away goes back to 0% at that moment.
+A quota window turns to the warning color at 70% when it is used faster than it passes, and to the error color at 90%. The context turns at 70% as well, and to the error color earlier than 90% when automatic compaction would come before that. Quota figures appear after the first response of a session; an account without a plan quota shows none. A window that resets while you are away goes back to `~0%` at that moment.
 
 The quota is the same for every session you have open on this machine. When one of them gets a new figure, the others follow within 30 seconds, as long as they are on the same account.
 
@@ -138,7 +140,7 @@ The quota comes as one figure for the whole account, with no word on which model
 | --- | --- | --- |
 | Language of the band | `/plugin configure cockpit@cockpit`, `language` | `auto` |
 | Animations | `/plugin configure cockpit@cockpit`, `animations` | on |
-| Notices at 70% and at the error level | `/plugin configure cockpit@cockpit`, `alerts` | on |
+| Notices about the quota and the context | `/plugin configure cockpit@cockpit`, `alerts` | on |
 | The band itself | `/cockpit off`, `/cockpit on` | on |
 | A tour of the band | `/cockpit demo` | |
 
@@ -152,11 +154,17 @@ The default, `auto`, follows the Claude Code language setting, then your system 
 
 `/cockpit off` hides the band, its notices and its shortcuts. `/cockpit on` brings it back, and `/cockpit` alone switches. The choice is kept for your next sessions, and the open ones follow within 30 seconds.
 
-`/cockpit demo` plays about a minute of made-up figures on the band, with a line under it saying what each scene shows: a response streaming, the quota climbing through its levels until it is used up, the pace warning, a window that resets, the quota that would go unused, the cache, the context near compaction, agents at work, the rows of what is at work, of what fills the context and of what each model used, and a model change. `▶ demo 0:42` stays on the band meanwhile. It ends by itself, with `Esc`, with `/cockpit demo` again, with `/cockpit off`, or when you send a message. Nothing of it is saved or told to other sessions, and the session's own figures are kept and come back as they are.
+`/cockpit demo` plays about a minute of made-up figures on the band, with a line under it saying what each scene shows: a session just opened, a response streaming, the quota climbing through its levels until it is used up, the pace warning, a window that resets, the quota that would go unused, the cache, the context near compaction, agents at work, the rows of what is at work, of what fills the context and of what each model used, and a model change. `▶ demo 0:42` stays on the band meanwhile. It ends by itself, with `Esc`, with `/cockpit demo` again, with `/cockpit off`, or when you send a message. Nothing of it is saved or told to other sessions, and the session's own figures are kept and come back as they are.
 
 ## Alerts
 
-When a quota window or the context crosses 70% or its error level, Claude Code shows a short notice and the item blinks for a few seconds, once per level. With several sessions open, a level of the quota is told once for all of them: by the one you are at, where the terminal says which one that is, or by the one that got the figure. A session you have just opened tells it too, when no other one has. To turn this off, run `/plugin configure cockpit@cockpit` and set `alerts` to false.
+Claude Code shows a short notice, and the item blinks for a few seconds, when:
+
+- the 5-hour window gets on course to run out before its reset, with the time at which it would;
+- a quota window passes 70% faster than time does, or passes 90%;
+- the context passes 70%, or its error level.
+
+Each is told once. With several sessions open, a notice about the quota is given once for all of them: by the one you are at, where the terminal says which one that is, or by the one that got the figure. A session you have just opened tells it too, when no other one has. To turn this off, run `/plugin configure cockpit@cockpit` and set `alerts` to false.
 
 ## Animations
 
@@ -171,7 +179,7 @@ While the model is responding, the next cell of each bar blinks in the icon's co
 - Hears when you send a message and when one is queued, to clear `✗` and to know that a background task is over. It keeps nothing of the text.
 - Asks whether its terminal window has the focus, to give a notice about the quota in the session you are at.
 - Takes three shortcuts at the prompt, `ctrl+x j`, `ctrl+x l` and `ctrl+x u`, and `Esc` only while the demo plays. It does not see your other keys or your draft.
-- Keeps six things on your machine, in the storage Claude Code gives each plugin: whether the band is off; the last quota reading (percentages and reset times), so that open sessions can share it; which levels of the quota were already told, until their window resets; the tokens each session used, by model and ten minutes, for a week; when it began to count them; and, only while a session works or waits for you, a line for the other sessions with its project folder's name, model, number of agents, and the tool in use and, when there is one, the name of the file or of the site it is on. Descriptions and searches stay on your own screen. Sessions that have been silent for hours are added up into one entry, so this storage stays small.
+- Keeps seven things on your machine, in the storage Claude Code gives each plugin: whether the band is off; the last quota reading (percentages and reset times), so that open sessions can share it; which levels of the quota were already told, until their window resets; whether the account has no plan quota; the tokens each session used, by model and ten minutes, for a week, which also tell the hours you work; when it began to count them; and, only while a session works or waits for you, a line for the other sessions with its project folder's name, model, number of agents, and the tool in use and, when there is one, the name of the file or of the site it is on. Descriptions and searches stay on your own screen. Sessions that have been silent for hours are added up into one entry, so this storage stays small.
 - Makes no network requests, runs no commands, and touches none of your files.
 - Does not approve, block or change tool calls.
 
@@ -192,6 +200,7 @@ Every change is tested on 2.1.333 and on 2.1.353. In the terminal the band opens
 | --- | --- |
 | No band at all | Check the version with `claude --version`: it needs 2.1.333 or later. Run `/cockpit on`, in case it was turned off in another session, then `/reload-plugins`. |
 | The band has no `5h` or `7d` | The quota comes with the first response of a session. An account without a plan quota, such as one billed by the API, has none to show. |
+| A figure has a `~` before it | Nobody has read it in the last hour. The next response of any session brings the real one. |
 | No `Ctx` yet | It comes with the first response as well. |
 | A click opens nothing | Clicks work in Claude Code's full-screen mode. In the classic one, which tmux uses by default, use the shortcuts. |
 | A shortcut does nothing | The shortcuts need 2.1.337 or later, and give way to anything else you have bound to the same keys. |

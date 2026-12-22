@@ -11,11 +11,11 @@ import { detectLocale, fromConfig, isReadAloud, refreshContextLimit } from './se
 import { dropContext, measureFixed, measureRequest, saveGrowth, settleLive } from './session/context'
 import { agentStarted, begun, carryOver, jobEnded, pulse, restoreCarried, restWork, resumeWork, spawned, SPAWNED_MAX, taskStarted } from './session/crew'
 import { drawBand } from './session/draw'
-import { recordSpent, saveSpent, tidySpent } from './session/ledger'
+import { followRhythm, recordSpent, saveSpent, tidySpent } from './session/ledger'
 import { alertContext, syncAlerts } from './session/notices'
 import { announce, isPresent, leaveOthers, setPresence, toStatus, watchPeers } from './session/others'
 import { closeDetail, followCompaction, followSpend, lensOnShow, refreshDetail, toggleDetail } from './session/rows'
-import { applyOff, followOthers, shareQuota, startFollowing, stopFollowing } from './session/share'
+import { applyOff, followOthers, recallNoQuota, rememberNoQuota, shareQuota, startFollowing, stopFollowing } from './session/share'
 import {
   aside,
   changeActivity,
@@ -73,18 +73,22 @@ export const register: Register = (on, options) => {
     } catch {
       windows = []
     }
+    const isWithout = await recallNoQuota($)
     await save($, previous => ({
       windows: windows.length ? windows : previous.windows,
+      // Claude Code does not say how old the figures are that it holds as the mod is loaded into an open session
+      readAt: previous.readAt ?? (windows.length ? now : undefined),
       model: isPlanRule(model) ? (previous.model ?? model) : fullerModel(model, previous.model),
       effort: effort ?? previous.effort ?? null,
       context: context ?? (previous.context?.isEstimate ? previous.context : null),
       contextLimit: previous.contextLimit ?? null,
-      hasNoQuota: previous.hasNoQuota,
+      hasNoQuota: previous.hasNoQuota ?? (isWithout && windows.length === 0),
       locale,
     }))
     if (!context) await changeLive($, () => null)
     await refreshContextLimit($)
     const loaded = await readReading($)
+    await followRhythm($, null, loaded)
     if (loaded) await syncAlerts($, null, loaded, now, 'opening')
     await armExpiry($)
     await armCache($)
@@ -319,6 +323,7 @@ export const register: Register = (on, options) => {
       ...previous,
       windows: e.rateLimits.length ? toWindows(e.rateLimits, previous.windows, now) : previous.windows,
       readAt: e.rateLimits.length ? now : previous.readAt,
+      lastKnown: e.rateLimits.length ? null : previous.lastKnown,
       context: context ?? (gauge.compactions > 0 || previous.context?.isEstimate ? previous.context : null),
     }))
     // a figure is back: stop the fall to the estimate
@@ -327,6 +332,7 @@ export const register: Register = (on, options) => {
     if (after) {
       if (after.windows.some(w => w.roseAt === now)) armRise($)
       await playLevels($, before, after, now)
+      await followRhythm($, before, after)
       await syncAlerts($, before, after, now, 'reader')
       await armExpiry($)
     }
@@ -376,7 +382,11 @@ export const register: Register = (on, options) => {
       await settleLive($)
       await saveGrowth($)
       aside(refreshDetail($))
-      if (e.reason === 'answer') await save($, previous => ({ ...previous, hasNoQuota: previous.windows.length === 0 }))
+      if (e.reason === 'answer') {
+        const hasNoQuota = ((await readReading($))?.windows.length ?? 0) === 0
+        await save($, previous => ({ ...previous, hasNoQuota }))
+        await rememberNoQuota($, hasNoQuota)
+      }
       const hasFailed = e.reason === 'error' || e.reason === 'refusal'
       if (hasFailed) await enter($, 'failed')
       else if (chosen.isAnimated) await enter($, e.reason === 'aborted' ? 'idle' : 'done')

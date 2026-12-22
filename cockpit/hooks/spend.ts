@@ -1,8 +1,9 @@
 import type { ModelSpend, Spend, UsageWindow } from '../types'
-import { CELLS, RISE_VISIBLE_MS, cellWidth, cellsOf, modelColor, shortTokens, timeLabel, windowDuration, windowName } from './band'
+import { CELLS, RISE_VISIBLE_MS, cellWidth, cellsOf, modelColor, shortTokens, timeLabel, windowName } from './band'
 import type { Messages } from './i18n'
 import { fit } from './lens'
 import type { Span } from './lens'
+import { SLOT_MS, WEEK_MS, windowDuration } from './pace'
 
 // Pure logic of what each model used. Claude Code gives a mod the quota as a whole, so every session
 // writes down the tokens of its own requests, and the rows add up what the sessions of this machine wrote.
@@ -13,9 +14,8 @@ export type Spent = { at: number; model: string; fresh: number }
 type Usage = { model?: string; input_tokens?: number | null; output_tokens?: number | null; cache_creation_input_tokens?: number | null }
 
 // Requests are added up in slots of ten minutes, and forgotten once the longest window is past them.
-const SLOT_MS = 600_000
 const slotOf = (at: number) => at - (at % SLOT_MS)
-const KEEP_MS = 7 * 24 * 3_600_000 + SLOT_MS
+const KEEP_MS = WEEK_MS + SLOT_MS
 export const SPEND_PREFIX = 'spend:'
 
 export function toSpent(usage: Usage | null | undefined, model: string, now: number): Spent | null {

@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { Activity, Detail, Doing, Effect, Reading, Work } from '../../types'
+import type { Activity, Detail, Doing, Effect, Reading, Rhythm, Work } from '../../types'
 import { MESSAGES } from '../i18n'
 import type { Locale, Messages } from '../i18n'
 import { NONE } from '../work'
@@ -18,6 +18,7 @@ const work = atom({ plugin: 'cockpit', key: 'work' } as const, NONE)
 const detail = atom({ plugin: 'cockpit', key: 'detail' } as const, null)
 const waiting = atom({ plugin: 'cockpit', key: 'waiting' } as const, 0)
 const live = atom({ plugin: 'cockpit', key: 'live' } as const, null)
+const rhythm = atom({ plugin: 'cockpit', key: 'rhythm' } as const, null)
 const isOff = atom({ plugin: 'cockpit', key: 'isOff' } as const, false)
 const tick = atom({ plugin: 'cockpit', key: 'tick' } as const, 0)
 
@@ -75,6 +76,14 @@ export function readLive($: EngineInterface): Promise<number | null> {
 
 export function changeLive($: EngineInterface, change: (previous: number | null) => number | null): Promise<unknown> {
   return update($, live, change)
+}
+
+export function readRhythm($: EngineInterface): Promise<Rhythm | null> {
+  return read($, rhythm)
+}
+
+export function changeRhythm($: EngineInterface, change: (previous: Rhythm | null) => Rhythm | null): Promise<unknown> {
+  return update($, rhythm, change)
 }
 
 export function readIsOff($: EngineInterface): Promise<boolean> {

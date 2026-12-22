@@ -1,12 +1,14 @@
 import { expect, test } from 'claude-code/testing'
 
-import type { UsageWindow } from '../types'
-import { paceEta, paceStaleAt } from './band'
-import { HOUR, MIN, NOW } from './testing'
-
-// ---------- the pace of a window ----------
+import type { Rhythm, UsageWindow } from '../types'
+import { emptied, isOldReading, isSameAccount, PACED, quotaLevel, stillKnown, timeLabel, toShared, toWindows, windowName } from './band'
+import { MESSAGES } from './i18n'
+import { burstEta, forecast, isOnCourse, paceEta, paceStaleAt, unusedShare, withReading } from './pace'
+import { at, bandAt, five, HOUR, MIN, NOW, open, reading, ROOM, screenOf, slotsOf, storing, week } from './testing'
 
 const windowOf = (kind: string, percentUsed: number, hoursLeft: number): UsageWindow => ({ kind, percentUsed, resetsAt: new Date(NOW + hoursLeft * HOUR).toISOString() })
+
+// ---------- the pace of a window ----------
 
 test('the pace warning speaks up to the last hours of a window, when running out is certain', () => {
   const isLit = (percent: number, hoursLeft: number) => paceEta(windowOf('seven_day', percent, hoursLeft), NOW) !== null
@@ -40,4 +42,288 @@ test('the moment a warning stops being true is the one at which it leaves the ba
         if (Math.abs(at - staleAt) > minute * MIN) wrong.push(`${kind} ${percent}% ${share}: ${(at - staleAt) / MIN} min`)
       }
   expect(wrong).toEqual([])
+})
+
+// ---------- the week, by the hours worked ----------
+
+// weekdays from 9 to 18, with noon off, in the time zone of whoever runs the test
+const isOffice = (at: Date) => at.getDay() >= 1 && at.getDay() <= 5 && at.getHours() >= 9 && at.getHours() < 18 && at.getHours() !== 12
+const local = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime()
+const rhythmAt = (now: number, isAt = isOffice): Rhythm => ({ since: 0, slots: slotsOf(now - 168 * HOUR, now, isAt) })
+const weekUntil = (reset: number, percentUsed: number): UsageWindow => ({ kind: 'seven_day', percentUsed, resetsAt: new Date(reset).toISOString() })
+
+test('a weekend ahead is not taken for time in which the quota goes on being used', () => {
+  // the week resets on Monday the 21st at 9: on Friday at 17 it is all but over for whoever rests on the weekend
+  const now = local(18, 17)
+  const w = weekUntil(local(21, 9), 82)
+  expect(paceEta(w, now) === null).toBe(false)
+  const ahead = forecast(w, now, rhythmAt(now))
+  expect(ahead.out).toBe(null)
+  expect(isOnCourse(ahead)).toBe(false)
+  // the plain average is what is left with no hours to go by, or too few of them
+  expect(forecast(w, now).out).toBe(paceEta(w, now))
+  expect(forecast(w, now, { since: now - 100 * HOUR, slots: rhythmAt(now).slots }).out).toBe(paceEta(w, now))
+  expect(forecast(w, now, rhythmAt(now, one => one.getDay() === 5 && one.getHours() === 9)).out).toBe(paceEta(w, now))
+  // someone who works the weekend through is warned
+  expect(forecast(w, now, rhythmAt(now, one => one.getHours() >= 9)).out === null).toBe(false)
+})
+
+test('a weekend behind is not taken for a slow start, and the hour named is one of work', () => {
+  // the week opened on Thursday the 17th at 21; by Tuesday at noon a good part of it was a weekend
+  const now = local(22, 12)
+  const w = weekUntil(local(24, 21), 73)
+  expect(paceEta(w, now)).toBe(null)
+  const { out, staleAt } = forecast(w, now, rhythmAt(now))
+  expect(out === null).toBe(false)
+  expect(isOffice(new Date((out ?? 0) - 1)) && (out ?? 0) < local(24, 21)).toBe(true)
+  // with no more use the hours of last week go by unused, and the warning with them
+  expect((staleAt ?? 0) > now && (staleAt ?? 0) <= (out ?? 0)).toBe(true)
+  expect(forecast(w, (staleAt ?? 0) + 11 * MIN, rhythmAt(now)).out === null || (staleAt ?? 0) === out).toBe(true)
+})
+
+test('what will go unused is told only when the clock and the hours both say so', () => {
+  // the reset is on Friday at 21, a day and a half away on Thursday at 10, with most of two days of work still to come
+  const now = local(17, 10)
+  const w = weekUntil(local(18, 21), 55)
+  expect(unusedShare(w, now)).toBe(30)
+  expect(unusedShare(w, now, rhythmAt(now))).toBe(null)
+  // the clock leaves 74 of it, and the hours 68: the lesser is told
+  expect(unusedShare(weekUntil(local(18, 21), 20), now)).toBe(70)
+  expect(unusedShare(weekUntil(local(18, 21), 20), now, rhythmAt(now))).toBe(65)
+  // by the hours alone it would speak on Friday of a week that ends on Monday; by the clock it does not
+  expect(unusedShare(weekUntil(local(21, 9), 40), local(18, 17), rhythmAt(local(18, 17)))).toBe(null)
+})
+
+test('the band goes by the hours of work once there is a week of them, over every session of the machine', { options: { animations: false } }, async ($, on) => {
+  // NOW is a Saturday night, and the week resets on Monday morning
+  const reset = 34.9
+  const hours = slotsOf(NOW - 168 * HOUR, NOW, isOffice).map(slot => ({ at: slot * 600_000, model: 'claude-opus-5-5', fresh: 1_000 }))
+  const half = Math.floor(hours.length / 2)
+  storing(on, { 'spend:a': hours.slice(0, half), 'spend:b': hours.slice(half), spendSince: NOW - 200 * HOUR })
+  on('session.id', () => ({ value: 'mine' }))
+  const { text } = await open($, on, { context: ROOM })
+  await reading($, [five(10), week(88, reset)])
+  // the plain average has it run out on Sunday, when nobody works
+  expect(paceEta(windowOf('seven_day', 88, reset), NOW) === null).toBe(false)
+  expect(await text(/⚠/)).toBe(undefined)
+})
+
+test('the hours of work counted for less than a week say nothing yet', { options: { animations: false } }, async ($, on) => {
+  const hours = slotsOf(NOW - 168 * HOUR, NOW, isOffice).map(slot => ({ at: slot * 600_000, model: 'claude-opus-5-5', fresh: 1_000 }))
+  storing(on, { 'spend:a': hours, spendSince: NOW - 100 * HOUR })
+  on('session.id', () => ({ value: 'mine' }))
+  const { text } = await open($, on, { context: ROOM })
+  await reading($, [five(10), week(88, 34.9)])
+  expect(await text(/⚠/)).toMatch(/^⚠ out /)
+})
+
+// ---------- a burst ----------
+
+const seen = (...list: [minutesAgo: number, percent: number][]) => list.map(([ago, percent]) => ({ at: NOW - ago * MIN, percent }))
+const bursting = (recent: { at: number; percent: number }[], hoursLeft = 2, kind = 'five_hour'): UsageWindow => ({ ...windowOf(kind, recent.at(-1)?.percent ?? 0, hoursLeft), recent })
+
+test('work that starts late in a quiet window is warned of while there is time to stop cleanly', () => {
+  // three quiet hours to 20%, then a point a minute
+  const w = bursting(seen([25, 20], [18, 22], [12, 28], [6, 34], [0, 60]))
+  expect(paceEta({ ...w, recent: undefined }, NOW) === null || (paceEta(w, NOW) ?? 0) > NOW + HOUR).toBe(true)
+  // 40 points in twenty minutes: the other 40 in twenty more
+  expect(burstEta(w, NOW)).toBe(NOW + 20 * MIN)
+  expect(forecast(w, NOW).out).toBe(NOW + 20 * MIN)
+  // it leaves by itself once the burst is over
+  const { staleAt } = forecast(w, NOW)
+  expect((staleAt ?? 0) > NOW && (staleAt ?? 0) <= NOW + 20 * MIN).toBe(true)
+  expect(burstEta(w, NOW + 21 * MIN)).toBe(null)
+})
+
+test('a burst takes three readings, eight points and a window about to run out', () => {
+  // two jumps are not enough, nor a rise of seven, nor one that ends an hour away
+  expect(burstEta(bursting(seen([10, 40], [0, 80])), NOW)).toBe(null)
+  expect(burstEta(bursting(seen([19, 80], [10, 83], [0, 87])), NOW)).toBe(null)
+  expect(burstEta(bursting(seen([19, 20], [10, 28], [0, 36])), NOW)).toBe(null)
+  expect(burstEta(bursting(seen([19, 60], [10, 70], [0, 80])), NOW) === null).toBe(false)
+  // a rise read all at once, after an hour with no reading, says nothing of the last minutes
+  expect(burstEta(bursting(seen([70, 20], [3, 70], [2, 71], [0, 72])), NOW)).toBe(null)
+  // it runs out after the reset, or so close to it that it makes no difference
+  expect(burstEta(bursting(seen([19, 60], [10, 70], [0, 80]), 0.3), NOW)).toBe(null)
+  expect(burstEta(bursting(seen([19, 80], [10, 90], [0, 100])), NOW)).toBe(null)
+  expect(burstEta({ kind: 'five_hour', percentUsed: 80 }, NOW)).toBe(null)
+})
+
+test('the readings of a burst are kept for its span, and one figure counts once', () => {
+  let list = withReading(undefined, { at: 0, percent: 10 })
+  for (let minute = 1; minute <= 60; minute++) list = withReading(list, { at: minute * MIN, percent: 10 + Math.floor(minute / 10) })
+  expect(list).toEqual([{ at: 40 * MIN, percent: 14 }, { at: 50 * MIN, percent: 15 }, { at: 60 * MIN, percent: 16 }])
+  // one that comes late from another session is not put out of order
+  expect(withReading(list, { at: 55 * MIN, percent: 15 }).map(one => one.at / MIN)).toEqual([40, 50])
+})
+
+test('the band warns of a burst by its own readings and by those of the others', async ($, on) => {
+  const held = storing(on, { told: [] })
+  const { text, clock, toasts } = await open($, on, { context: ROOM })
+  await reading($, [five(20, 2), week(40)])
+  await clock.advance(25 * MIN)
+  for (const [percent, how] of [[26, 'own'], [34, 'shared'], [44, 'own'], [56, 'shared']] as const) {
+    const now = await clock.now()
+    if (how === 'own') await reading($, [five(percent, 2), week(40)])
+    else held.quota = { at: now + 1, windows: [five(percent, 2), week(40)] }
+    await clock.advance(5 * MIN)
+  }
+  expect(await text(/⚠/)).toMatch(/^⚠ out /)
+  expect(toasts.length).toBe(1)
+  expect(toasts[0]).toMatch(/^5h runs out .* at this pace, before it resets /)
+  // what is shared with the others is the figure alone
+  expect(Object.keys((held.quota as { windows: object[] }).windows[0] ?? {}).sort()).toEqual(['kind', 'percentUsed', 'resetsAt'])
+  // the work stops, and nobody touches the band
+  await clock.advance(25 * MIN)
+  expect(await text(/⚠/)).toBe(undefined)
+})
+
+// ---------- levels, by the pace ----------
+
+test('a window stands at a level by what it is on course for, and near its end by what it has', () => {
+  const level = (w: UsageWindow, before = 0) => quotaLevel(w, forecast(w, NOW), before)
+  expect(level(windowOf('five_hour', 78, 0.75))).toBe(0)
+  expect(level(windowOf('five_hour', 71, 1.55))).toBe(70)
+  expect(level(windowOf('five_hour', 40, 3.5))).toBe(PACED)
+  expect(level(windowOf('five_hour', 92, 0.1))).toBe(90)
+  // Claude Code itself warns of a week on course to run out
+  expect(level(windowOf('seven_day', 60, 118))).toBe(0)
+  expect(level(windowOf('seven_day', 71, 118))).toBe(70)
+  // with no length to measure the pace by, the figure alone
+  expect(level({ kind: 'spend_limit', percentUsed: 72 })).toBe(70)
+  // it holds near the end, as it did
+  expect(level(windowOf('five_hour', 87, 0.1), 90)).toBe(90)
+})
+
+// ---------- a figure nobody has just read ----------
+
+test('a reading that has grown old says so by itself, and no longer invites to spend', { options: { animations: false } }, async ($, on) => {
+  const { text, clock } = await open($, on, { context: ROOM })
+  await reading($, [five(37, 4), week(45, 30)])
+  expect([await text(/37%$/), await text(/45%$/), await text(/◌/)]).toEqual(['37%', '45%', '◌ ~45% will go unused'])
+  await clock.advance(59 * MIN)
+  expect(await text(/37%$/)).toBe('37%')
+  // nobody touches the band
+  await clock.advance(2 * MIN)
+  expect([await text(/37%$/), await text(/45%$/), await text(/◌/)]).toEqual(['~37%', '~45%', undefined])
+  await reading($, [five(50, 4), week(46, 30)])
+  expect([await text(/50%$/), await text(/46%$/)]).toEqual(['50%', '46%'])
+  expect(isOldReading({}, NOW)).toBe(false)
+})
+
+test('a session left idle over both resets follows the others again', { options: { animations: false } }, async ($, on) => {
+  const held = storing(on)
+  const { text, clock } = await open($, on, { context: ROOM })
+  await reading($, [five(80, 1), week(70, 2)])
+  await clock.advance(2.5 * HOUR)
+  expect([await text(/^5h$/), await text(/%$/), await text(/↺/)]).toEqual(['5h', '~0%', undefined])
+  // the next week resets at the same hour, seven days later
+  held.quota = { at: await clock.now(), windows: [five(62, 7), week(9, 170)] }
+  await clock.advance(31_000)
+  expect([await text(/62%$/), await text(/^9%$/)]).toEqual(['62%', '9%'])
+  // that of another account does not come in
+  held.quota = { at: (await clock.now()) + 1, windows: [five(5, 7.5), week(3, 190)] }
+  await clock.advance(31_000)
+  expect(await text(/^9%$/)).toBe('9%')
+})
+
+test('one account is known by its weekly reset, before and after it passes', () => {
+  const over = emptied(week(70, -2))
+  expect(over).toEqual({ kind: 'seven_day', percentUsed: 0, isAssumed: true, resetWas: at(-2 * HOUR) })
+  expect(isSameAccount([over], [week(9, 166)])).toBe(true)
+  expect(isSameAccount([week(9, 166)], [over])).toBe(true)
+  expect(isSameAccount([over], [week(9, 334)])).toBe(true)
+  expect(isSameAccount([over], [week(9, 160)])).toBe(false)
+  expect(isSameAccount([emptied(five(70, -1))], [five(3, 4)])).toBe(false)
+  // what the clock assumed is shared as such, and what is read later is taken for a reading
+  const shared = toShared([over, five(3, 4)], NOW)
+  expect(shared.windows[0]).toEqual({ kind: 'seven_day', percentUsed: 0, resetsAt: undefined, isAssumed: true, resetWas: at(-2 * HOUR) })
+  expect(toWindows(shared.windows, [], NOW).map(w => w.isAssumed)).toEqual([undefined, true])
+})
+
+// ---------- a session that has no figure of its own yet ----------
+
+test('a new session shows the last quota read, as an estimate, until its first response', async ($, on) => {
+  const held = storing(on, { quota: { at: NOW - 20 * MIN, windows: [five(92, 2), week(42)] } })
+  const { text, clock, toasts } = await open($, on, { context: ROOM })
+  const ui = await $.ui.mount(bandAt(75))
+  const screen = async () => (await screenOf(ui)).at(-1)
+  expect(await screen()).toBe('✻ Opus 5.5  ◕ High  5h ~92%  7d ~42%  Ctx ▰▱▱▱▱ 25% 100.0k/400k')
+  // no level, no warning and no notice: it may be of another account
+  const figure = await ui.find({ type: 'Text', text: /92%/ })
+  expect([figure?.props.dimColor, figure?.props.color]).toEqual([true, undefined])
+  expect(await text(/⚠|↺/)).toBe(undefined)
+  expect(await ui.find({ type: 'Button', key: 'five_hour' })).toBeFalsy()
+  // it follows what the others read
+  held.quota = { at: NOW + 1_000, windows: [five(93, 2), week(42)] }
+  await clock.advance(31_000)
+  expect(await screen()).toMatch(/5h ~93% {2}7d ~42%/)
+  // an hour later that of the 5-hour window says nothing any more, by itself
+  await clock.advance(61 * MIN)
+  expect(await screen()).toMatch(/High {2}7d ~42% {2}Ctx/)
+  expect(toasts).toEqual([])
+  expect(held.quota).toEqual({ at: NOW + 1_000, windows: [five(93, 2), week(42)] })
+
+  await reading($, [five(5, 3), week(43)])
+  await clock.advance(2_000)
+  expect(await screen()).toMatch(/5h ▰▱▱▱▱ 5% {2}7d ▰▰▱▱▱ 43%/)
+  await ui.unmount()
+})
+
+test('only what still says something is shown of the last quota read', () => {
+  const shared = (ago: number, ...windows: object[]) => ({ at: NOW - ago * HOUR, windows }) as never
+  const kinds = (one: unknown) => stillKnown(one as never, NOW).map(w => w.kind)
+  expect(kinds(shared(0.5, five(37), week(42)))).toEqual(['five_hour', 'seven_day'])
+  expect(kinds(shared(2, five(37), week(42)))).toEqual(['seven_day'])
+  expect(kinds(shared(25, five(37), week(42)))).toEqual([])
+  expect(kinds(shared(0.5, five(37, -0.1), week(42)))).toEqual(['seven_day'])
+  expect(kinds(shared(0.5, { ...five(0), isAssumed: true }, { ...week(42), kind: 'seven_day_fable' }))).toEqual([])
+  expect(kinds(null)).toEqual([])
+})
+
+test('an account with no quota is promised none in its next sessions, until one arrives', async ($, on) => {
+  const held = storing(on, { hasNoQuota: true })
+  const { text, complete } = await open($, on, { context: ROOM })
+  expect(await text(/^Quota/)).toBe(undefined)
+  await reading($, [five(3)])
+  await complete('answer')
+  expect(held.hasNoQuota).toBe(undefined)
+  expect(await text(/^5h$/)).toBe('5h')
+})
+
+test('the first session of an account with no quota leaves word of it', async ($, on) => {
+  const held = storing(on)
+  const { text, complete } = await open($, on, { context: ROOM })
+  expect(await text(/^Quota/)).toMatch(/^Quota/)
+  await complete('answer')
+  expect(held.hasNoQuota).toBe(true)
+  expect(await text(/^Quota/)).toBe(undefined)
+})
+
+// ---------- the limit of a gateway ----------
+
+test('the spend limit of a gateway has a name in every language, and is warned of as the others are', async ($, on) => {
+  const names = Object.values(MESSAGES).map(t => windowName('spend_limit', t))
+  expect(names.filter(name => /spend|_/.test(name) || name === '')).toEqual([])
+  storing(on, { told: [] })
+  const { text, clock, toasts } = await open($, on, { context: ROOM })
+  const limit = (percentUsed: number) => ({ kind: 'spend_limit', percentUsed, resetsAt: at(20 * HOUR) })
+  await reading($, [limit(40)])
+  for (const percent of [48, 56, 66]) {
+    await clock.advance(5 * MIN)
+    await reading($, [limit(percent)])
+  }
+  expect(await text(/^Limit$/)).toBe('Limit')
+  expect(await text(/⚠/)).toMatch(/^⚠ out /)
+  expect(toasts[0]).toMatch(/^Limit runs out /)
+  // past the end, which this one can be: until when is all there is to say
+  await reading($, [limit(112)])
+  await clock.advance(2_000)
+  expect(await text(/%$/)).toBe('112%')
+  expect(await text(/↺/)).toBe(`↺ ${timeLabel(NOW + 20 * HOUR, NOW, MESSAGES.en)}`)
+  expect(await text(/⚠/)).toBe(undefined)
+})
+
+test('the notice of a window on course to run out has its place for each word in every language', () => {
+  for (const [locale, t] of Object.entries(MESSAGES)) expect(`${locale} ${['{label}', '{out}', '{time}'].every(word => t.alertPace.includes(word))}`).toBe(`${locale} true`)
 })

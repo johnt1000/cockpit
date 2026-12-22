@@ -1,10 +1,11 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { Peer } from '../types'
-import { alertLevel, bar, barParts, modelColor, cellWidth, coldCache, contextCount, estimateTokens, fullerModel, icon, isSameAccount, isTipOn, loadedContext, morphFrame, paceEta, readShared, runsOutLabel, shortTokens, timeLabel, topLevel, unusedShare } from './band'
+import { alertLevel, bar, barParts, modelColor, cellWidth, coldCache, contextCount, estimateTokens, fullerModel, icon, isSameAccount, isTipOn, loadedContext, morphFrame, readShared, runsOutLabel, shortTokens, timeLabel, topLevel } from './band'
 import { demoLength, playlist, SCENES, sceneAt, sceneTime } from './demo'
 import type { SceneName } from './demo'
 import { MESSAGES, resolveLocale } from './i18n'
+import { paceEta, unusedShare } from './pace'
 import { readSpent, spendRows, sumSpent, toSpent, windowStart, withSpent } from './spend'
 import type { Spent } from './spend'
 import { answering, at, BAND, bandAt, CONFIG_ROWS, HOUR, limits, MIN, NOW, open, peer, ROOM, SLOW_MS, spent, storing, usageOf, WEEK_RESET, working } from './testing'
@@ -363,13 +364,14 @@ test('a window that resets while idle goes to zero, and a used-up model window l
   expect((await ui.find({ type: 'Text', text: /^✦$/ }))?.text).toBe('✦')
   await clock.advance(5_000)
   expect(await ui.find({ type: 'Text', text: /^✦$/ })).toBeFalsy()
-  expect((await ui.find({ type: 'Text', text: /^0%$/ }))?.text).toBe('0%')
+  // nobody read it: the clock says so
+  expect((await ui.find({ type: 'Text', text: /^~0%$/ }))?.text).toBe('~0%')
   expect(await ui.find({ type: 'Text', text: /^Fable$/ })).toBeFalsy()
   await ui.unmount()
 })
 
 for (const alerts of [true, false]) {
-  test(`crossing 70% and 90% ${alerts ? 'is announced once per level' : 'is silent with alerts off'}`, { options: { alerts, language: 'pt-BR' } }, async ($, on) => {
+  test(`passing 70% ahead of time, and 90%, ${alerts ? 'is announced once per level' : 'is silent with alerts off'}`, { options: { alerts, language: 'pt-BR' } }, async ($, on) => {
     const toasts: string[] = []
     mock.clock(on, { now: NOW })
     on('ui.toast', (_, e) => {
@@ -393,14 +395,16 @@ for (const alerts of [true, false]) {
       } as never)
 
     await measure(69)
-    expect(toasts).toEqual([])
+    // 72% of the window has passed: at 71% it lasts until its reset
     await measure(71)
+    expect(toasts).toEqual([])
     await measure(75)
+    await measure(75.2)
     await measure(91)
     await measure(95)
     // the notice gives the reset in the time zone of whoever runs the test
     const reset = timeLabel(Date.parse('2026-12-19T23:30:00-03:00'), NOW, MESSAGES['pt-BR'])
-    expect(toasts).toEqual(alerts ? [`5h em 71%, renova ${reset}`, `5h em 91%, renova ${reset}`] : [])
+    expect(toasts).toEqual(alerts ? [`5h em 75%, renova ${reset}`, `5h em 91%, renova ${reset}`] : [])
   })
 }
 
@@ -623,7 +627,7 @@ test('a window already past its reset when the session opens reads zero, and ale
   on('session.measure', (_, e) => ({ changed: e.changed ?? [] }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /%$/ }))?.text).toBe('0%')
+  expect((await ui.find({ type: 'Text', text: /%$/ }))?.text).toBe('~0%')
 
   // first reading of the new window, already past 70%: announced, and no false "↑"
   await $.session.measure({
@@ -700,10 +704,10 @@ test('a reading from before the reset does not bring the old window back, nor al
   const limits = [{ kind: 'five_hour', percentUsed: 92, resetsAt: at(60_000) }]
   const { text, clock, toasts } = await open($, on, { rateLimits: limits })
   await clock.advance(70_000)
-  expect(await text(/%$/)).toBe('0%')
+  expect(await text(/%$/)).toBe('~0%')
   await $.session.measure({ changed: ['cost'], context: { window: 400_000 }, rateLimits: limits } as never)
   await clock.advance(2_000)
-  expect(await text(/%$/)).toBe('0%')
+  expect(await text(/%$/)).toBe('~0%')
   expect(toasts).toEqual([])
 })
 
@@ -733,7 +737,7 @@ test('after a /resume an idle window still resets on time', async ($, on) => {
   await $.session.end({ reason: 'resume', sessionId: 's1', resume: { id: 's1' } } as never)
   expect(await text(/%$/)).toBe('85%')
   await clock.advance(660_000)
-  expect(await text(/%$/)).toBe('0%')
+  expect(await text(/%$/)).toBe('~0%')
 })
 
 test('a model without effort levels shows none', async ($, on) => {
@@ -1325,7 +1329,8 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
 
   expect(await run('demo')).toBe(MESSAGES.en.command.demo)
   const shows: Record<SceneName, RegExp[]> = {
-    rest: [/^▶ demo 1:\d\d$/, /^34%$/, /^45%$/, /^ {2}1\/19 · At rest/],
+    opening: [/^▶ demo 1:\d\d$/, /^~34%$/, /^~45%$/, /^ {2}1\/20 · A new session/],
+    rest: [/^34%$/, /^45%$/, /^ {2}2\/20 · At rest/],
     response: [/^~\d\d\.\dk\/400k$/],
     rise: [/^48%$/, /^↑14$/],
     pace: [/^62%$/, /^⚠ out/, /^↺ /],
@@ -1339,10 +1344,10 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
     tight: [/^⚠ ↓8k$/, /^83%$/],
     compacting: [new RegExp(`^${MESSAGES.en.compacting}$`)],
     compacted: [/^~56\.0k\/400k$/],
-    agents: [/^×3$/, /^✗1$/, /^◆1$/, /^  15\/19 · ×3 agents at work/],
-    rows: [/^  16\/19 · ctrl\+x j/, /3 agents · 1 shell/, /^⚠$/, /^▪$/, /^◆$/, /^▸$/, /Review the change/, /Dev server/, /storefront/, /^tools/],
-    lens: [/^  17\/19 · ctrl\+x l/, /System tools ~14k/, /^┆$/],
-    spend: [/^  18\/19 · ctrl\+x u/, /Opus 5\.5/, /6\.1M/],
+    agents: [/^×3$/, /^✗1$/, /^◆1$/, /^  16\/20 · ×3 agents at work/],
+    rows: [/^  17\/20 · ctrl\+x j/, /3 agents · 1 shell/, /^⚠$/, /^▪$/, /^◆$/, /^▸$/, /Review the change/, /Dev server/, /storefront/, /^tools/],
+    lens: [/^  18\/20 · ctrl\+x l/, /System tools ~14k/, /^┆$/],
+    spend: [/^  19\/20 · ctrl\+x u/, /Opus 5\.5/, /6\.1M/],
     model: [/^Sonnet 5\.5$/],
   }
   let at = 0
@@ -1362,7 +1367,7 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
 
   // asked for again, a message of the person or a turn ends it at once
   await run('demo')
-  expect(await text(/^34%$/)).toBe('34%')
+  expect(await text(/^~34%$/)).toBe('~34%')
   expect(await run('demo')).toBe(MESSAGES.en.command.demoOver)
   expect(await text(/^50%$/)).toBe('50%')
   await run('demo')
@@ -1371,9 +1376,9 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
   // and it plays over a band that is off
   await run('off')
   await run('demo')
-  expect(await text(/^34%$/)).toBe('34%')
+  expect(await text(/^~34%$/)).toBe('~34%')
   await run('demo')
-  expect(await text(/^34%$/)).toBe(undefined)
+  expect(await text(/^~34%$/)).toBe(undefined)
 })
 
 test('off the terminal the demo leaves out the scenes about the rows, and counts the others', async ($, on) => {
@@ -1384,14 +1389,14 @@ test('off the terminal the demo leaves out the scenes about the rows, and counts
   const text = async (pattern: RegExp) => (await ui.find({ type: 'Text', text: pattern }))?.text
   const run = async () => (await $.command.run({ command: 'cockpit', args: 'demo' } as never)).text
   await run()
-  expect(await text(/^ {2}1\/16/)).toMatch(/At rest/)
+  expect(await text(/^ {2}1\/17/)).toMatch(/A new session/)
   const names = playlist(false).map(one => one.name)
   expect(SCENES.filter(name => !names.includes(name))).toEqual(['rows', 'lens', 'spend'])
   let at = 0
   for (const name of names) {
     await clock.advance(sceneTime(name, false) - at)
     at = sceneTime(name, false)
-    expect(await text(/^ {2}\d+\/16/)).toBe(`  ${names.indexOf(name) + 1}/16 · ${MESSAGES.en.demo[name]}`)
+    expect(await text(/^ {2}\d+\/17/)).toBe(`  ${names.indexOf(name) + 1}/17 · ${MESSAGES.en.demo[name]}`)
   }
   // it is over sooner, and asked for again it starts again
   await clock.advance(demoLength(false) - at + 500)
