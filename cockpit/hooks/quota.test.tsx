@@ -484,7 +484,8 @@ test('an account with no quota is promised none in its next sessions, until one 
 })
 
 test('the first session of an account with no quota leaves word of it', async ($, on) => {
-  const held = storing(on)
+  let writes = 0
+  const held = storing(on, new Proxy<Record<string, unknown>>({}, { set: (all, name, value) => Reflect.set(all, name, value) && (writes += name === 'hasNoQuota' ? 1 : 0) >= 0 }))
   on('turn.step', answering(() => 1_000))
   const { text, step, complete } = await open($, on, { context: ROOM })
   expect(await text(/^Quota/)).toMatch(/^Quota/)
@@ -495,6 +496,10 @@ test('the first session of an account with no quota leaves word of it', async ($
   await $.session.measure({ changed: ['context', 'cost'], context: ROOM, rateLimits: [] } as never)
   expect(held.hasNoQuota).toBe(true)
   expect(await text(/^Quota/)).toBe(undefined)
+  // and says it once
+  await step()
+  await $.session.measure({ changed: ['context', 'cost'], context: ROOM, rateLimits: [] } as never)
+  expect(writes).toBe(1)
 })
 
 test('on a machine with an account of each kind, a figure read not long ago speaks louder than the word that there is none', { options: { animations: false } }, async ($, on) => {

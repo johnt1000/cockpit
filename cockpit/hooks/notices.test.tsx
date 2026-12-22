@@ -120,6 +120,32 @@ for (const [perHour, from, to, what] of [[21.5, 0.6, 2.2, 'on the edge of runnin
       expect(toasts.length).toBe(1)
     })
 
+test('the end of a request leaves the level of the quota to the readings, one that comes at the same moment included', { options: { animations: false } }, async ($, on) => {
+  on('turn.step', answering(() => 100_000))
+  // what the end of the request has to read is held back, so that a reading comes in between
+  let held: Promise<void> | null = null
+  let release: () => void = () => {}
+  on('state.get', { plugin: 'cockpit', key: 'rhythm' }, async (_: unknown, e: unknown, next: any) => {
+    const wait = held
+    held = null
+    await wait
+    return next(e)
+  })
+  storing(on, { told: [] })
+  const { toasts, clock, step } = await open($, on, { context: ROOM }, false)
+  await reading($, [five(68), week(40)])
+  held = new Promise<void>(resolve => {
+    release = resolve
+  })
+  const stepping = step()
+  await clock.settle()
+  await reading($, [five(92), week(40)])
+  release()
+  await stepping
+  await reading($, [five(93), week(40)])
+  expect(toasts).toEqual([notice(92)])
+})
+
 test('a quota that goes down in the middle of a window, with another plan, is warned of again as it climbs', async ($, on) => {
   const held = storing(on, { told: [] })
   const { toasts } = await open($, on, { context: ROOM })
