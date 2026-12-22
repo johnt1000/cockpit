@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Activity, Effect } from '../../types'
-import { isActive, isRunning, liveContext, TICK_MS } from '../band'
+import { EFFECT_MS, isActive, isRunning, liveContext, TICK_MS } from '../band'
 import { agentsOf } from '../work'
 import {
   aside,
@@ -89,6 +89,20 @@ async function advance($: EngineInterface): Promise<void> {
 export async function play($: EngineInterface, effect: Effect): Promise<void> {
   await changeEffects($, list => [...list.filter(one => one.kind !== effect.kind || one.id !== effect.id), effect])
   wake($)
+}
+
+// A sign that stays for a few seconds is news, and not a movement: with the animations off one timer takes it away.
+export async function show($: EngineInterface, effect: Effect, isAnimated: boolean): Promise<void> {
+  if (isAnimated) return play($, effect)
+  await changeEffects($, list => [...list.filter(one => one.kind !== effect.kind || one.id !== effect.id), effect])
+  $.clock.after(EFFECT_MS[effect.kind], () => {
+    aside(dropOver($))
+  })
+}
+
+async function dropOver($: EngineInterface): Promise<void> {
+  const now = await $.clock.now()
+  await changeEffects($, list => list.filter(one => isRunning(one, now)))
 }
 
 export async function enter($: EngineInterface, phase: Activity['phase']): Promise<void> {

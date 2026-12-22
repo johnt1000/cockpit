@@ -15,6 +15,15 @@ export async function fromConfig($: EngineInterface, keys: string[]): Promise<st
   }
 }
 
+// A screen reader reads every frame out. It can be turned on and off while the session is open.
+export async function isReadAloud($: EngineInterface): Promise<boolean> {
+  try {
+    return (await $.session.info()).isScreenReader === true
+  } catch {
+    return false
+  }
+}
+
 export async function detectLocale($: EngineInterface, option: unknown): Promise<Locale> {
   const claudeLanguage = await fromConfig($, ['language'])
   let system: string | undefined

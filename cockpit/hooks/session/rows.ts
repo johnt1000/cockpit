@@ -1,11 +1,12 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Detail, Lens } from '../../types'
-import { imageExcess, lensOf } from '../lens'
+import { isCut } from '../band'
+import { imageExcess, lensOf, lensTotal } from '../lens'
 import { doneOf } from '../work'
 import { forgetRise, measureSpend, SPEND_MS } from './ledger'
 import { PEERS_EVERY, readPeers } from './others'
-import { aside, changeDetail, changeTick, gauge, readDetail, readReading, readWork } from './state'
+import { aside, changeDetail, changeTick, gauge, liveTarget, readDetail, readReading, readWork } from './state'
 import type { Timer } from './state'
 
 // The rows under the band: opening them, keeping them up with what happens, and closing them.
@@ -38,9 +39,12 @@ async function measureImages($: EngineInterface): Promise<Map<string, number>> {
 
 async function measureLens($: EngineInterface): Promise<Lens | null> {
   try {
-    const open = lensOf((await $.session.usage({ breakdown: 'summary' })).context.breakdown, await measureImages($))
+    const lens = lensOf((await $.session.usage({ breakdown: 'summary' })).context.breakdown, await measureImages($))
     const data = await readReading($)
-    return open && data?.context && gauge.compactions === 0 ? { ...open, compactAt: data.compactAt ?? null } : null
+    if (!lens || !data?.context || gauge.compactions > 0) return null
+    // what the band counts and the breakdown does not have yet is the last reply
+    const missing = Math.max(0, (liveTarget() ?? data.context.tokens) - lensTotal(lens))
+    return { ...lens, compactAt: data.compactAt ?? null, said: gauge.said - missing }
   } catch {
     return null
   }
@@ -111,6 +115,34 @@ export async function refreshDetail($: EngineInterface): Promise<void> {
   const next = await measureDetail($, kind)
   // of two measurements under way, the one asked for last is the one to keep
   if (next && turn === detailTurn && mine === refreshTurn) await changeDetail($, () => next)
+}
+
+// The tokens the open rows add up to, or null with those of the context closed.
+export async function lensOnShow($: EngineInterface): Promise<number | null> {
+  const open = await readDetail($)
+  return open?.kind === 'context' ? lensTotal(open.lens) : null
+}
+
+// After a compaction the rows stay open, on what is left. Claude Code puts the shorter conversation in place once the hook has returned,
+// so a measurement that still finds the one of `before` is tried again.
+const SHORTER_MS = 500
+const SHORTER_TRIES = 10
+export function followCompaction($: EngineInterface, before: number, tries = 1): void {
+  $.clock.after(SHORTER_MS, () => {
+    aside((async () => {
+      const open = await readDetail($)
+      // closed by the person, or measured by the reading that came meanwhile
+      if (open?.kind !== 'context' || gauge.compactions > 0 || isCut(lensTotal(open.lens), before)) return
+      const turn = detailTurn
+      const lens = await measureLens($)
+      if (turn !== detailTurn) return
+      const isLast = tries >= SHORTER_TRIES
+      if (lens && (isLast || isCut(lensTotal(lens), before))) await changeDetail($, () => ({ kind: 'context', lens }))
+      else if (!isLast) followCompaction($, before, tries + 1)
+      // with no figure on the band the rows wait for one, as it does
+      else if ((await readReading($))?.context) await closeDetail($, 'context')
+    })())
+  })
 }
 
 // The rows of what each model used follow each request as it ends, of the conversation or of an agent.

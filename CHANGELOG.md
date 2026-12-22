@@ -2,6 +2,19 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.15.0 (unreleased)
+
+### What was told and was not so
+
+- An agent that goes on writing for minutes, or runs a long command within the time limit it was given, is no longer drawn as stuck.
+- The weekly `⚠` speaks up to the reset. In the last day and a half it could not show, at any percentage.
+- With `animations` off, or a screen reader on, the context follows each model request, and not each turn; `✦` shows when a window resets; and the countdown of the prompt cache changes every 15 seconds. A screen reader turned on with the session open is noticed at the next turn.
+- The notice that the context is filling up comes in the middle of a long turn, and not after it.
+- In the middle of a turn, the rows of what fills the context file under tools what the tools brought, and add up to the count on the band when opened there. They stay open through a compaction, and then show what is left.
+- A workflow has its row in what is at work, so "nothing running" is no longer said between two of its phases.
+- What moves on the band, the blinking cells and the figures on their way up, takes the color of the model, as the icon does.
+- The countdown of the prompt cache leaves when you choose another model.
+
 ## 0.14.2 (2026-12-22)
 
 - With `animations` off, or a screen reader on, the icon and the bars hold still while agents work, the prompt cache countdown waits for the end of the turn, and the tokens by model mark the model of the conversation while it responds.

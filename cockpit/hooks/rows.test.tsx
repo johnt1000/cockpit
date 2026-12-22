@@ -77,8 +77,8 @@ test('the list of background tasks has the last word, but for what it does not n
     { id: 'unheard', type: 'shell', description: 'a  server' },
     { id: 'unknown', type: 'subagent', description: 'x' },
   ]
-  expect(settled(w, list, 100_000).jobs.map(j => j.id)).toEqual(['listed', 'ofRun', 'child', 'new', 'unheard'])
-  expect(settled(w, list, 100_000).jobs[4]).toEqual({ id: 'unheard', kind: 'shell', label: 'a server', startedAt: null })
+  expect(settled(w, list, 100_000).jobs.map(j => j.id)).toEqual(['listed', 'ofRun', 'child', 'new', 'run', 'unheard'])
+  expect(settled(w, list, 100_000).jobs[5]).toEqual({ id: 'unheard', kind: 'shell', label: 'a server', startedAt: null })
   expect(settled(w, [], 100_000).jobs.map(j => j.id)).toEqual(['new'])
 })
 

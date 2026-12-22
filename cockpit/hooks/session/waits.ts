@@ -8,6 +8,9 @@ import type { Timer } from './state'
 // Long waits: a reset, a pace, a cache, a rise. Each one is replaced in one go, with nothing awaited between the cancel and
 // the new timer: two calls cannot leave a stray.
 
+// how often the countdown of the cache is drawn, in its last minute
+const COUNT_MS = { moving: 1_000, still: 15_000 }
+
 let expiryTimer: Timer | null = null
 let cacheTimer: Timer | null = null
 let riseTimer: Timer | null = null
@@ -46,7 +49,7 @@ export async function armExpiry($: EngineInterface, isAnimated: boolean): Promis
       windows: previous.windows.map(w => (isExpired(w, now) ? { kind: w.kind, percentUsed: 0 } : w)),
     }))
     const after = await readReading($)
-    if (after && isAnimated) await playLevels($, before, after, now)
+    if (after) await playLevels($, before, after, now, isAnimated)
   }
   await armPace($)
   const resets = ((await readReading($))?.windows ?? []).map(w => (w.resetsAt ? Date.parse(w.resetsAt) : Number.NaN)).filter(at => at > now)
@@ -58,8 +61,15 @@ export async function armExpiry($: EngineInterface, isAnimated: boolean): Promis
   })
 }
 
-// Follows the prompt cache: asleep until its last minute, then a redraw a second for the countdown.
-export async function armCache($: EngineInterface): Promise<void> {
+// Another model was chosen: the cache belongs to the one that wrote it, and hurrying would save nothing.
+export async function dropCountdown($: EngineInterface): Promise<void> {
+  cacheTimer?.cancel()
+  cacheTimer = null
+  await save($, previous => ({ ...previous, cacheExpiresAt: null }))
+}
+
+// Follows the prompt cache: asleep until its last minute, then a redraw a second for the countdown, or a few in all with the animations off.
+export async function armCache($: EngineInterface, isAnimated: boolean): Promise<void> {
   let expiresAt: number | null = null
   let recacheTokens: number | null = null
   let coldTokens: number | null = null
@@ -81,13 +91,13 @@ export async function armCache($: EngineInterface): Promise<void> {
   const left = until - now
   if (left > CACHE_COUNTDOWN_MS) {
     cacheTimer = $.clock.after(left - CACHE_COUNTDOWN_MS, () => {
-      aside(armCache($))
+      aside(armCache($, isAnimated))
     })
     return
   }
-  cacheTimer = $.clock.every(1_000, () => {
+  cacheTimer = $.clock.every(isAnimated ? COUNT_MS.moving : COUNT_MS.still, () => {
     aside((async () => {
-      if ((await $.clock.now()) >= until) return armCache($)
+      if ((await $.clock.now()) >= until) return armCache($, isAnimated)
       await changeTick($, n => (n + 1) % 1_000_000)
     })())
   })

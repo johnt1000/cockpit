@@ -1,6 +1,6 @@
 import type { EngineInterface, MatchedHook } from 'claude-code'
 
-import type { Detail, Lens, Reading, Work } from '../../types'
+import type { Detail, Reading, Work } from '../../types'
 import {
   bar,
   barParts,
@@ -38,7 +38,7 @@ import {
   windowName,
 } from '../band'
 import type { Messages } from '../i18n'
-import { fit, HEADED, lensRows, rowGaps } from '../lens'
+import { fit, grownLens, HEADED, lensRows, rowGaps } from '../lens'
 import type { View } from '../lens'
 import { isSpendWindow, spendRows } from '../spend'
 import { AGENT_ICON, agentsOf, crewRise, shownActivity, workRows } from '../work'
@@ -57,9 +57,6 @@ const WORK_ROWS = 10
 const usageColor = (p: number, top = 90) => (p >= top ? 'error' : p >= 70 ? 'warning' : 'success')
 
 type Draw = MatchedHook<'ui.render', { component: 'AbovePrompt' }>
-
-// What came in since the rows were measured is conversation: the rows add up to the count on the band.
-const aheadLens = (lens: Lens, ahead: number): Lens => (ahead > 0 ? { ...lens, parts: { ...lens.parts, messages: lens.parts.messages + ahead } } : lens)
 
 // The models at work right now: the conversation's while it responds, and those of the agents running.
 function workingModels(isAtWork: boolean, jobs: Work, data: Reading, t: Messages): Set<string> {
@@ -83,7 +80,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const isClickable = e.surface === 'terminal' && !scene
   const now = await $.clock.now()
   const state = scene ? scene.state : await readActivity($)
-  // with the animations off a demo keeps the ✦, which is a sign and not a movement
+  // with the animations off the ✦ stays, which is a sign and not a movement
   const running = (scene ? scene.effects.filter(one => isAnimated || one.kind === 'fresh') : await readEffects($)).filter(one => isRunning(one, now))
   const t = messagesFor(data)
   const isWorking = state.phase === 'working'
@@ -221,14 +218,14 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
                 {part.text}
               </Text>
             ) : (
-              <Text key={part.tone} color={part.tone === 'filled' ? one.color : 'claude'} dimColor={part.tone === 'tip'}>
+              <Text key={part.tone} color={part.tone === 'filled' ? one.color : tone} dimColor={part.tone === 'tip'}>
                 {part.text}
               </Text>
             ),
           )
         : [],
       [
-        <Text key="percent" color={one.isRising ? 'claude' : one.color} bold>
+        <Text key="percent" color={one.isRising ? tone : one.color} bold>
           {one.percent}
         </Text>,
       ],
@@ -268,7 +265,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const under = (): View => {
     if (open?.kind === 'work') return workRows(jobs, scene ? scene.pulse : pulse, open.peers, t, now, columns, room, isAnimated ? breath(now) : AGENT_ICON)
     if (open?.kind === 'spend') return { rows: spendRows(open.spend, t, now, columns, room, modelName(data.model, t), workingModels(!isResting, jobs, data, t), isAnimated ? breath(now) : AGENT_ICON), breaks: HEADED }
-    return { rows: open?.kind === 'context' && context ? lensRows(aheadLens(open.lens, context.tokens - (data.context?.tokens ?? context.tokens)), t, columns, room) : [], breaks: HEADED }
+    return { rows: open?.kind === 'context' && context ? lensRows(grownLens(open.lens, context.tokens, gauge.said), t, columns, room) : [], breaks: HEADED }
   }
   const view = under()
   const { rows } = view

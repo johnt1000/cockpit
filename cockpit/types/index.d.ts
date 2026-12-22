@@ -44,9 +44,9 @@ export type Reading = {
 export type Activity = { phase: 'idle' | 'working' | 'compacting' | 'done' | 'failed'; since: number }
 
 // work that goes on beside the conversation
-export type JobKind = 'agent' | 'shell' | 'monitor'
+export type JobKind = 'agent' | 'shell' | 'monitor' | 'workflow'
 export type Job = {
-  // the agent's id, or the task id of a shell or a monitor
+  // the agent's id, or the task id of a shell, a monitor or a workflow
   id: string
   kind: JobKind
   label: string
@@ -82,6 +82,8 @@ export type Lens = {
   tops: { tools: Named[]; fixed: Named[] }
   window: number
   compactAt: number | null
+  // the words of the conversation these parts already count, on the mod's own count: what is said later is told apart by it
+  said?: number
 }
 
 // the tokens each model used, one figure for each of the windows, as the sessions of this machine wrote them down

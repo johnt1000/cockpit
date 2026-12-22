@@ -1,11 +1,26 @@
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, ModelUsage } from 'claude-code'
 
 import type { ContextUsage } from '../../types'
-import { fixedTokens, liveContext, withLimit } from '../band'
+import { fixedTokens, isCut, liveContext, withLimit } from '../band'
 import { play, wake } from './clock'
 import { changeLive, forgetLive, gauge, liveTarget, readLive, readReading, save } from './state'
 
-// What happens to the context figure: a turn that ends, a conversation that was cut, a compaction.
+// What happens to the context figure: a request or a turn that ends, a conversation that was cut, a compaction.
+
+// A request is over, and the total it reports is exact. `one` is what the text coming in was counted as: what had been said before it,
+// and how much of it went into the tools it calls. What opens a turn is the person's message.
+export async function measureRequest($: EngineInterface, usage: ModelUsage, one: { said: number; calls: number; isFirst: boolean }, isAnimated: boolean): Promise<void> {
+  const before = gauge.anchor
+  const total = usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens + usage.output_tokens
+  gauge.anchor = total
+  gauge.streamed = 0
+  gauge.isMeasured = true
+  const opened = one.isFirst && before !== null ? Math.max(0, total - before - usage.output_tokens) : 0
+  gauge.said = one.said + opened + Math.max(0, usage.output_tokens - one.calls)
+  if (isCut(total, before)) await correctContext($, total)
+  // nothing climbs with the animations off: the figure moves once for each request
+  else if (!isAnimated) await changeLive($, () => total)
+}
 
 // The response is over: what is left to climb still climbs, and an estimate that ran high is corrected.
 export async function settleLive($: EngineInterface, isAnimated: boolean): Promise<void> {

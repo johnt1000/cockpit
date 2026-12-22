@@ -50,7 +50,7 @@ Em terminal estreito, a faixa esconde primeiro os tokens, depois os horários e 
 
 ## Ver mais
 
-Estes itens se abrem em linhas embaixo da faixa. Clique em um deles ou use o atalho no prompt, mesmo no meio de uma frase; repita para fechar. As linhas ficam abertas até você fechar e acompanham o que acontece. O seu rascunho fica como está.
+Estes itens se abrem em linhas embaixo da faixa. Clique em um deles ou use o atalho no prompt, mesmo no meio de uma frase; repita para fechar. As linhas ficam abertas até você fechar e acompanham o que acontece; `/clear`, `/rewind`, `/resume` e `/cockpit off` também as fecham. O seu rascunho fica como está.
 
 | Clique | Atalho | Mostra |
 | --- | --- | --- |
@@ -81,8 +81,8 @@ São até sete linhas, ou dez para o que está rodando, e menos em um terminal b
 
 - A primeira linha soma o que está rodando agora.
 - `✶` um agente trabalhando: o ícone respira junto com o da faixa. Depois, o modelo, na cor da faixa, a ferramenta que ele está usando, há quanto tempo trabalha e os seus tokens. `(+2)` quer dizer que ele pediu mais duas ferramentas de uma vez.
-- `· 6m`: há quanto tempo ele está nesse mesmo passo, a partir de um minuto. Aos cinco, o ícone para de respirar, fica na cor de alerta como `✻` e sobe na lista, porque o agente pode estar travado ou esperando por você.
-- `▪` um shell em segundo plano ou um monitor. O Claude Code passa para segundo plano o comando que estoura o tempo limite, então pode haver um ali sem você ter pedido.
+- `· 6m`: há quanto tempo ele está nesse mesmo passo, a partir de um minuto. Depois de cinco minutos sem escrever nada, ou quando o comando que ele roda passa do tempo limite que recebeu, o ícone para de respirar, fica na cor de alerta como `✻` e sobe na lista, porque o agente pode estar travado ou esperando por você.
+- `▪` um shell em segundo plano, um monitor ou um workflow. O Claude Code passa para segundo plano o comando que estoura o tempo limite, então pode haver um ali sem você ter pedido.
 - `✗` o que falhou desde a sua última mensagem.
 - `✓` o que terminou bem no último minuto.
 - Sem nada para mostrar, as linhas se fecham sozinhas depois de alguns segundos.
@@ -110,7 +110,7 @@ Um terminal estreito deixa de mostrar primeiro o modelo. Os tokens são os do ú
 - **fixo**: já está lá antes de a conversa começar: prompt de sistema, ferramentas, skills, arquivos de memória. A compactação não o diminui. Os nomes são os que o `/context` usa.
 - `┆`: onde a compactação automática acontece, e `↓` quantos tokens faltam para ela.
 
-O total é medido. As partes são estimativas do próprio Claude Code, ajustadas para que juntas formem o total, com cada imagem contada como cerca de 1,5k tokens: o Claude Code as estima pelo tamanho do arquivo, o que pode dar cem vezes mais.
+O total é medido. As partes são estimativas do próprio Claude Code, ajustadas para que juntas formem o total, com cada imagem contada como cerca de 1,5k tokens: o Claude Code as estima pelo tamanho do arquivo, o que pode dar cem vezes mais. Durante uma rodada, o que chega vai sendo somado: o que você e o Claude escreveram nas mensagens, o resto nas ferramentas. O fim da rodada corrige.
 
 ### O que cada modelo usou
 
@@ -160,17 +160,17 @@ Quando uma janela de cota ou o contexto passa de 70% ou do seu nível de erro, o
 
 ## Animações
 
-Enquanto o modelo responde, a próxima célula de cada barra pisca na cor do ícone. As porcentagens e as barras sobem aos poucos, e, durante a compactação da conversa, a barra de contexto se esvazia repetidamente e depois desce para o novo nível. Nada se move enquanto o Claude Code está parado. Para desligar todas as animações, rode `/plugin configure cockpit@cockpit` e defina `animations` como false. Com um leitor de tela ligado, elas já ficam desligadas.
+Enquanto o modelo responde, a próxima célula de cada barra pisca na cor do ícone. As porcentagens e as barras sobem aos poucos, e, durante a compactação da conversa, a barra de contexto se esvazia repetidamente e depois desce para o novo nível. Nada se move enquanto o Claude Code está parado, exceto no último minuto do cache do prompt e nos tempos das linhas que você deixou abertas. Para desligar todas as animações, rode `/plugin configure cockpit@cockpit` e defina `animations` como false. Os números continuam mudando: o contexto uma vez a cada pedido ao modelo, e a contagem do cache a cada 15 segundos. Com um leitor de tela ligado, as animações já ficam desligadas.
 
 ## O que o mod lê e o que não faz
 
-- Lê as configurações de modelo, esforço e idioma, os números de cota, contexto e cache do prompt da sessão e as variáveis de ambiente `LC_ALL`, `LC_MESSAGES`, `LANG` e `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`.
+- Pede ao Claude Code a lista de configurações e guarda três delas: o modelo, o esforço e o idioma. Lê os números de cota, contexto e cache do prompt da sessão e as variáveis de ambiente `LC_ALL`, `LC_MESSAGES`, `LANG` e `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`.
 - Conta os caracteres da resposta enquanto ela chega, para estimar os tokens. Não guarda, altera nem envia o texto.
 - Acompanha o trabalho em segundo plano: o nome e os tokens de cada agente, as ferramentas que ele pede e do que tratam (uma descrição, um nome de arquivo, uma busca), e os shells e monitores em segundo plano. Nunca mostra um comando nem um prompt, exceto a primeira palavra de um shell sem descrição.
 - Percorre a conversa enquanto as linhas do contexto estão abertas, só para saber o tamanho das imagens. Não guarda nada dela.
 - Percebe quando você envia uma mensagem e quando uma entra na fila, para apagar o `✗` e saber que uma tarefa em segundo plano terminou. Não guarda nada do texto.
 - Usa três atalhos no prompt, `ctrl+x j`, `ctrl+x l` e `ctrl+x u`, e o `Esc` só enquanto o demo roda. Não vê as outras teclas nem o seu rascunho.
-- Guarda quatro coisas na sua máquina, no espaço que o Claude Code dá a cada plugin: se a faixa está desligada; a última leitura da cota (porcentagens e horários de renovação), para as sessões abertas compartilharem; e os tokens que cada sessão usou, por modelo e a cada dez minutos, durante uma semana; e, só enquanto uma sessão trabalha ou espera por você, uma linha para as outras sessões com o nome da pasta do projeto, o modelo, o número de agentes e a ferramenta em uso e, quando houver, o nome do arquivo ou do site em que ela está. Descrições e buscas ficam só na sua tela. As sessões paradas há horas são somadas em um só registro, para esse espaço continuar pequeno.
+- Guarda cinco coisas na sua máquina, no espaço que o Claude Code dá a cada plugin: se a faixa está desligada; a última leitura da cota (porcentagens e horários de renovação), para as sessões abertas compartilharem; os tokens que cada sessão usou, por modelo e a cada dez minutos, durante uma semana; quando começou a contá-los; e, só enquanto uma sessão trabalha ou espera por você, uma linha para as outras sessões com o nome da pasta do projeto, o modelo, o número de agentes e a ferramenta em uso e, quando houver, o nome do arquivo ou do site em que ela está. Descrições e buscas ficam só na sua tela. As sessões paradas há horas são somadas em um só registro, para esse espaço continuar pequeno.
 - Não acessa a rede, não executa comandos e não mexe nos seus arquivos.
 - Não aprova, bloqueia nem altera chamadas de ferramentas.
 

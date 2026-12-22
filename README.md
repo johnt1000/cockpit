@@ -50,7 +50,7 @@ When the terminal is narrow, the band drops the token counts first, then the res
 
 ## Seeing more
 
-These items open into rows under the band. Click one, or press its shortcut at the prompt, even in the middle of a sentence; do it again to close. The rows stay open until you close them, and keep up with what happens. Your draft stays as it is.
+These items open into rows under the band. Click one, or press its shortcut at the prompt, even in the middle of a sentence; do it again to close. The rows stay open until you close them, and keep up with what happens; `/clear`, a rewind, a resume and `/cockpit off` close them too. Your draft stays as it is.
 
 | Click | Shortcut | Shows |
 | --- | --- | --- |
@@ -81,8 +81,8 @@ There are up to seven rows, or ten for what is at work, and fewer in a short ter
 
 - The first row adds up what is at work now.
 - `✶` an agent at work: the icon breathes with the one on the band. Then its model, in the color of the band, the tool it is using, how long it has been at work, and its tokens. `(+2)` means it asked for two more tools at once.
-- `· 6m`: how long it has been on that same step, shown from one minute. From five it stops breathing, takes the warning color as `✻`, and moves up, since the agent may be stuck, or waiting for you.
-- `▪` a background shell or a monitor. Claude Code moves a command that runs past its time limit to the background, so one can be there without you asking.
+- `· 6m`: how long it has been on that same step, shown from one minute. After five minutes without writing anything, or once the command it runs is past the time limit it was given, it stops breathing, takes the warning color as `✻`, and moves up, since the agent may be stuck, or waiting for you.
+- `▪` a background shell, a monitor or a workflow. Claude Code moves a command that runs past its time limit to the background, so one can be there without you asking.
 - `✗` what failed since your last message.
 - `✓` what finished well in the last minute.
 - With nothing left to show, the rows close by themselves after a few seconds.
@@ -110,7 +110,7 @@ A narrow terminal drops the model first. The tokens are those of the agent's las
 - **fixed**: there before the conversation starts: system prompt, tools, skills, memory files. A compaction does not shrink it. The names are the ones `/context` uses.
 - `┆`: where automatic compaction runs, and `↓` how many tokens are left before it.
 
-The total is measured. The parts are Claude Code's own estimates, scaled so that together they make the total, with images counted at about 1.5k tokens each: Claude Code estimates them by the size of the file, which can be a hundred times more.
+The total is measured. The parts are Claude Code's own estimates, scaled so that together they make the total, with images counted at about 1.5k tokens each: Claude Code estimates them by the size of the file, which can be a hundred times more. While a turn runs, what comes in is added as it comes: what you and Claude wrote to the messages, the rest to the tools. The end of the turn puts it right.
 
 ### What each model used
 
@@ -160,17 +160,17 @@ When a quota window or the context crosses 70% or its error level, Claude Code s
 
 ## Animations
 
-While the model is responding, the next cell of each bar blinks in the icon's color. Percentages and bars count up when they rise, and while the conversation is compacted the context bar empties over and over, then falls to its new level. Nothing moves while Claude Code is idle. To turn off every animation, run `/plugin configure cockpit@cockpit` and set `animations` to false. With a screen reader on, they are off by themselves.
+While the model is responding, the next cell of each bar blinks in the icon's color. Percentages and bars count up when they rise, and while the conversation is compacted the context bar empties over and over, then falls to its new level. Nothing moves while Claude Code is idle, but for the last minute of the prompt cache and the times in rows you have open. To turn off every animation, run `/plugin configure cockpit@cockpit` and set `animations` to false. The figures still change then: the context once for each model request, and the countdown of the cache every 15 seconds. With a screen reader on, the animations are off by themselves.
 
 ## What it reads, and what it does not do
 
-- Reads the model, effort and language settings, the quota, context and prompt cache figures of the session, and the `LC_ALL`, `LC_MESSAGES`, `LANG` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` environment variables.
+- Asks Claude Code for its list of settings, and keeps three of them: the model, the effort and the language. Reads the quota, context and prompt cache figures of the session, and the `LC_ALL`, `LC_MESSAGES`, `LANG` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` environment variables.
 - Counts the characters of the reply as it streams, to estimate tokens. It does not keep, change or send the text.
 - Follows the work in the background: the name and tokens of each agent, the tools it asks for and what they are about (a description, a file name, a search), and the background shells and monitors. It never shows a command or a prompt, except the first word of a shell with no description.
 - Goes over the conversation while the context rows are open, for the size of its images alone. It keeps nothing of it.
 - Hears when you send a message and when one is queued, to clear `✗` and to know that a background task is over. It keeps nothing of the text.
 - Takes three shortcuts at the prompt, `ctrl+x j`, `ctrl+x l` and `ctrl+x u`, and `Esc` only while the demo plays. It does not see your other keys or your draft.
-- Keeps four things on your machine, in the storage Claude Code gives each plugin: whether the band is off; the last quota reading (percentages and reset times), so that open sessions can share it; and the tokens each session used, by model and ten minutes, for a week; and, only while a session works or waits for you, a line for the other sessions with its project folder's name, model, number of agents, and the tool in use and, when there is one, the name of the file or of the site it is on. Descriptions and searches stay on your own screen. Sessions that have been silent for hours are added up into one entry, so this storage stays small.
+- Keeps five things on your machine, in the storage Claude Code gives each plugin: whether the band is off; the last quota reading (percentages and reset times), so that open sessions can share it; the tokens each session used, by model and ten minutes, for a week; when it began to count them; and, only while a session works or waits for you, a line for the other sessions with its project folder's name, model, number of agents, and the tool in use and, when there is one, the name of the file or of the site it is on. Descriptions and searches stay on your own screen. Sessions that have been silent for hours are added up into one entry, so this storage stays small.
 - Makes no network requests, runs no commands, and touches none of your files.
 - Does not approve, block or change tool calls.
 

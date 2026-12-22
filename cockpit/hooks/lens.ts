@@ -120,6 +120,17 @@ export function lensOf(b: SessionContextBreakdown | undefined, excess: ReadonlyM
   return { ...base, parts: { fixed, attachments, messages: conversation - tools - attachments, tools }, tops: { tools: named, fixed: heaviest } }
 }
 
+export const lensTotal = (lens: Lens): number => PARTS.reduce((n, { id }) => n + lens.parts[id], 0)
+
+// What came in since the rows were measured, so that they add up to the count on the band: the words of the conversation go to the
+// messages, and the rest is what the tools brought. The next measurement puts it right.
+export function grownLens(lens: Lens, total: number, said: number): Lens {
+  const ahead = total - lensTotal(lens)
+  if (ahead <= 0) return lens
+  const words = Math.min(ahead, Math.max(0, Math.round(said - (lens.said ?? said))))
+  return { ...lens, parts: { ...lens.parts, messages: lens.parts.messages + words, tools: lens.parts.tools + ahead - words } }
+}
+
 // Cells of each part, the free room last. Whatever holds tokens gets one; the largest remainders take what is left.
 export function lensCells(lens: Pick<Lens, 'parts' | 'window'>, length: number): number[] {
   const tokens = PARTS.map(({ id }) => lens.parts[id])
@@ -154,7 +165,7 @@ function lensBar(lens: Lens, length: number): Span[] {
 // The bar with the room left before automatic compaction, then one row for each part, its heaviest names beside it.
 // With fewer rows the last parts go; with fewer columns the names go from the end, then the bar shrinks.
 export function lensRows(lens: Lens, t: Messages, columns: number, rows: number): Span[][] {
-  const used = PARTS.reduce((n, { id }) => n + lens.parts[id], 0)
+  const used = lensTotal(lens)
   const room = lens.compactAt === null ? 0 : lens.compactAt - used
   const left = room > 0 ? `  ↓~${shortTokens(room, t)}` : ''
   const length = Math.max(BAR.min, Math.min(BAR.max, columns - 2 - cellWidth(left)))

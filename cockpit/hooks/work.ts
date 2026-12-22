@@ -9,10 +9,19 @@ import type { Span, View } from './lens'
 export const NONE: Work = { jobs: [], failed: [], from: null, since: 0 }
 const GRACE_MS = 2_000
 const QUIET_MS = 300_000
+// a command may take a little longer than the time it was given to say that it is over
+const LATE_MS = 60_000
 const NOTICE = '<task-notification>'
 
 // what an agent does now, and since when; with no tool named, a request is open
-export type Pulse = { doing: Doing | null; since: number; tokens: number; out: number }
+// `heardAt`: when the model last wrote something in it; `limit`: the time the call it waits for was given
+export type Pulse = { doing: Doing | null; since: number; tokens: number; out: number; heardAt?: number; limit?: number }
+
+// Silence, and not a long step: an agent that goes on writing, or waits for a command within the time it was given, is at work.
+export function isQuiet(one: Pulse | undefined, now: number, after = QUIET_MS): boolean {
+  if (!one) return false
+  return now - Math.max(one.since, one.heardAt ?? 0) >= Math.max(after, (one.limit ?? 0) + LATE_MS)
+}
 
 // ---------- what starts and ends ----------
 
@@ -56,7 +65,7 @@ export const forgiven = (w: Work): Work => (w.failed.length ? { ...w, failed: []
 
 // The list of background tasks, drawn up as a turn ends, has the last word: what it leaves out is over.
 // It names a workflow but not its agents, and may miss what began as it was drawn up.
-export function settled(w: Work, tasks: readonly { id: string; type: string; description: string; command?: string }[], now: number): Work {
+export function settled(w: Work, tasks: readonly { id: string; type: string; description: string; command?: string; name?: string }[], now: number): Work {
   const listed = new Set(tasks.map(task => task.id))
   const hasRun = tasks.some(task => task.type === 'workflow')
   const stays = (job: Job | undefined, depth = 0): boolean =>
@@ -67,9 +76,9 @@ export function settled(w: Work, tasks: readonly { id: string; type: string; des
       (job.runId !== undefined && hasRun) ||
       (job.parentId !== undefined && stays(w.jobs.find(j => j.id === job.parentId), depth + 1)))
   const jobs = w.jobs.filter(job => stays(job))
-  for (const { id, type, description, command } of tasks) {
-    if ((type !== 'shell' && type !== 'monitor') || jobs.some(j => j.id === id)) continue
-    jobs.push({ id, kind: type, label: shellLabel(description, command), startedAt: null })
+  for (const { id, type, description, command, name } of tasks) {
+    if ((type !== 'shell' && type !== 'monitor' && type !== 'workflow') || jobs.some(j => j.id === id)) continue
+    jobs.push({ id, kind: type, label: type === 'workflow' ? clean(name || description) : shellLabel(description, command), startedAt: null })
   }
   return { ...w, jobs }
 }
@@ -143,6 +152,12 @@ function targetOf(input: unknown): { text: string; isPrivate: boolean } {
   return { text: clean(isFile ? (value.split(/[\\/]/).pop() ?? '') : value), isPrivate: !isFile }
 }
 
+// The time the calls an agent waits for were given: the longest, since they run together. A server's tool may count in other units.
+export function limitOf(toolUses: readonly { name: string; input?: unknown }[]): number | undefined {
+  const limits = toolUses.map(({ name, input }) => (name.startsWith('mcp__') ? 0 : Number((input as { timeout?: unknown } | null | undefined)?.timeout))).filter(ms => ms > 0 && Number.isFinite(ms))
+  return limits.length ? Math.max(...limits) : undefined
+}
+
 // The tools an agent has just asked for: the first one with its target, and how many more.
 export function doingOf(toolUses: readonly { name: string; input?: unknown }[]): Doing | null {
   // the engine's own, at the end of a run
@@ -167,7 +182,8 @@ const FAILED_MAX = 3
 export const AGENT_ICON = '✶'
 // one that spends this much more than the next one stands out
 const HEAVY = 1.5
-const MARKS: Record<Exclude<JobKind, 'agent'>, Span> = { shell: { text: '▪', color: 'inactive' }, monitor: { text: '▪', color: 'inactive' } }
+// what runs in the background with no agent of its own to follow
+const TASK: Span = { text: '▪', color: 'inactive' }
 
 // `tool` has a column of its own, with `words` beside it; with no tool, the words take both
 // `isName`: a folder's name, written as it is
@@ -190,17 +206,17 @@ function endedRow(one: Ended, hasFailed: boolean, t: Messages, now: number): Row
 }
 
 // An agent at work breathes with the band; one still for long stops, in the warning color.
-function jobRow(job: Job, one: Pulse | undefined, isQuiet: boolean, beat: string, t: Messages, now: number): Row {
-  const still = one ? now - one.since : 0
+function jobRow(job: Job, one: Pulse | undefined, isStuck: boolean, beat: string, t: Messages, now: number): Row {
+  const step = one ? now - one.since : 0
   return {
-    mark: job.kind !== 'agent' ? MARKS[job.kind] : isQuiet ? { text: REST_ICON, color: 'warning' } : { text: beat, color: modelColor(job.model) },
+    mark: job.kind !== 'agent' ? TASK : isStuck ? { text: REST_ICON, color: 'warning' } : { text: beat, color: modelColor(job.model) },
     label: job.label,
     model: job.model ? modelName(job.model, t) : '',
     modelTone: modelColor(job.model),
     tool: one?.doing?.tool ?? '',
     words: job.kind !== 'agent' ? t.work[job.kind] : one ? (one.doing ? one.doing.target : t.work.thinking) : '',
-    suffix: still >= 60_000 ? ` · ${age(still)}` : '',
-    color: isQuiet ? 'warning' : undefined,
+    suffix: step >= 60_000 ? ` · ${age(step)}` : '',
+    color: isStuck ? 'warning' : undefined,
     time: job.startedAt === null ? '' : age(now - job.startedAt),
     tokens: one?.tokens ?? 0,
   }
@@ -275,7 +291,7 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
 function title(w: Work, t: Messages, now: number): string {
   const isOver = w.jobs.length === 0
   const all = isOver ? doneOf(w, now) : w.jobs
-  const counts = (['agent', 'shell', 'monitor'] as const).map(kind => ({ kind, n: all.filter(j => j.kind === kind).length })).filter(one => one.n > 0)
+  const counts = (['agent', 'workflow', 'shell', 'monitor'] as const).map(kind => ({ kind, n: all.filter(j => j.kind === kind).length })).filter(one => one.n > 0)
   if (counts.length === 0) return t.work.empty
   return counts.map(one => `${isOver ? '✓ ' : ''}${countOf(one.kind, one.n, t)}`).join(' · ')
 }
@@ -287,13 +303,14 @@ export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: read
   if (rows < 1) return { rows: [], breaks: [] }
   const dim = (text: string) => fit([{ text: `  ${text}`, isDim: true }], columns)
   const parents = new Set(agentsOf(w).map(j => j.parentId))
-  const isQuiet = (j: Job) => j.kind === 'agent' && !parents.has(j.id) && now - (pulse.get(j.id)?.since ?? now) >= QUIET_MS
-  const rank = (j: Job) => (j.kind !== 'agent' ? 2 : isQuiet(j) ? 0 : 1)
+  // one that waits for an agent of its own is as quiet as it should be
+  const isStuck = (j: Job) => j.kind === 'agent' && !parents.has(j.id) && isQuiet(pulse.get(j.id), now)
+  const rank = (j: Job) => (j.kind !== 'agent' ? 2 : isStuck(j) ? 0 : 1)
   const jobs = [...w.jobs].sort((a, b) => rank(a) - rank(b) || (a.startedAt ?? Number.MAX_VALUE) - (b.startedAt ?? Number.MAX_VALUE))
   const total = w.failed.length + jobs.length
   const own = [
     ...w.failed.slice(0, FAILED_MAX).map(one => endedRow(one, true, t, now)),
-    ...jobs.map(j => jobRow(j, pulse.get(j.id), isQuiet(j), beat, t, now)),
+    ...jobs.map(j => jobRow(j, pulse.get(j.id), isStuck(j), beat, t, now)),
     // news of what is over never takes the place of what goes on
     ...doneOf(w, now).map(one => endedRow(one, false, t, now)),
   ]

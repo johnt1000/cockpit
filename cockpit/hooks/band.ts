@@ -12,7 +12,9 @@ const MORPH_STEPS = 10
 const PARTICLES = ['·', '✦', '⋆', '✧', ' ']
 // When a pace is worth a warning: how much of the window must have passed, and how long before the reset it must run out,
 // both as a share of the window. Nobody works around the clock, so a week needs a whole day first and a wider margin.
+// The margin is never more than a third of the time left: near the reset, running out is worth a word at any distance from it.
 const PACE = { hours: { minElapsed: 0.1, margin: 0.05 }, week: { minElapsed: 1 / 7, margin: 0.2 } }
+const MARGIN_OF_REST = 1 / 3
 
 // ---------- names and labels ----------
 
@@ -160,7 +162,7 @@ export function paceEta(w: UsageWindow, now: number): number | null {
   const elapsed = now - startedAt
   if (elapsed < duration * minElapsed) return null
   const eta = startedAt + (elapsed * 100) / w.percentUsed
-  return eta < reset - duration * margin ? eta : null
+  return eta < reset - Math.min(duration * margin, (reset - now) * MARGIN_OF_REST) ? eta : null
 }
 
 // Near its reset, the share of the week that will go unused at this pace, when it is worth a word. To the nearest 5 below:
@@ -181,7 +183,11 @@ export function paceStaleAt(w: UsageWindow, now: number): number | null {
   const duration = windowDuration(w.kind)
   if (eta === null || duration === null) return null
   const startedAt = resetTime(w) - duration
-  return Math.min(eta, startedAt + (duration * (1 - paceRule(w.kind).margin) * w.percentUsed) / 100)
+  const margin = duration * paceRule(w.kind).margin
+  // the time that must have passed for the projection to meet the margin, while it is a share of the window, and then of the time left
+  const whole = ((duration - margin) * w.percentUsed) / 100
+  const near = (duration * (1 - MARGIN_OF_REST) * w.percentUsed) / (100 - MARGIN_OF_REST * w.percentUsed)
+  return Math.min(eta, startedAt + (margin <= (duration - whole) * MARGIN_OF_REST ? whole : near))
 }
 
 // 5-hour first, then weekly, then the per-model weekly ones in alphabetical order.
@@ -410,7 +416,7 @@ export function isActive(activity: Activity, now: number): boolean {
 }
 
 const COUNT_MS = 720
-const EFFECT_MS: Record<Effect['kind'], number> = { model: MORPH_STEPS * 100, level: COUNT_MS + 360, blink: 2_100, fresh: 4_000 }
+export const EFFECT_MS: Record<Effect['kind'], number> = { model: MORPH_STEPS * 100, level: COUNT_MS + 360, blink: 2_100, fresh: 4_000 }
 export function isRunning(effect: Effect, now: number): boolean {
   return now - effect.startedAt < EFFECT_MS[effect.kind]
 }

@@ -114,7 +114,7 @@ export const mainTurn: { isOpen: boolean; doing: Doing | null } = { isOpen: fals
 // ---------- the context count, live ----------
 // The exact figure comes at the end of each model request. Until then the text streaming in is counted roughly.
 
-export const gauge: { compactions: number; anchor: number | null; streamed: number; isMeasured: boolean } = {
+export const gauge: { compactions: number; anchor: number | null; streamed: number; isMeasured: boolean; said: number } = {
   // compactions under way
   compactions: 0,
   // the last exact total, and the tokens that came in since
@@ -122,6 +122,8 @@ export const gauge: { compactions: number; anchor: number | null; streamed: numb
   streamed: 0,
   // whether the anchor was measured during this turn
   isMeasured: false,
+  // of all that came in since the mod began, what the person and the model wrote. The rest came from the tools.
+  said: 0,
 }
 
 export function liveTarget(): number | null {
