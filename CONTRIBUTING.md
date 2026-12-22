@@ -30,7 +30,9 @@ claude plugin test ./cockpit
 
 Both must pass, on Claude Code 2.1.333 and on the current version: the CI runs them on each.
 
-- `hooks/register.tsx` holds the hooks and draws the band. The other files in `hooks/` are pure functions, and are where most changes belong: `band.ts` (the band's figures), `work.ts`, `lens.ts` and `spend.ts` (the rows), `peers.ts` (what sessions tell each other), `demo.ts` (the scenes of `/cockpit demo`).
+- `hooks/register.tsx` holds the hooks, and `hooks/session/` what they set in motion: `draw.tsx` (the band and its rows), `clock.ts` (the animations), `context.ts`, `crew.ts` (agents, shells and monitors), `rows.ts`, `ledger.ts` (what each model used), `others.ts` and `share.ts` (the other sessions), `waits.ts` (the timers), `changes.ts` (alerts), `tour.ts` (the demo), `config.ts` and `state.ts`.
+- Claude Code reads the source of a mod before it loads it. An `atom` is only read and updated in the file that declares it, which is why the other files go through the functions of `state.ts`; and `$` is only passed to a function called by its name.
+- The other files in `hooks/` are pure functions, and are where most changes belong: `band.ts` (the band's figures), `work.ts`, `lens.ts` and `spend.ts` (the rows), `peers.ts` (what sessions tell each other), `demo.ts` (the scenes of `/cockpit demo`).
 - `types/index.d.ts` is the contract of what the mod keeps.
 - Every change comes with a test in `hooks/register.test.tsx`.
 - Something the band shows needs a scene in `/cockpit demo`, a row in the README's table of symbols, in both languages, and a line in `CHANGELOG.md`.

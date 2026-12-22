@@ -1,0 +1,110 @@
+import type { EngineInterface } from 'claude-code'
+
+import { CACHE_COUNTDOWN_MS, coldCache, isExpired, paceStaleAt, RISE_VISIBLE_MS } from '../band'
+import { playLevels } from './changes'
+import { aside, changeTick, mainTurn, readReading, save } from './state'
+import type { Timer } from './state'
+
+// Long waits: a reset, a pace, a cache, a rise. Each one is replaced in one go, with nothing awaited between the cancel and
+// the new timer: two calls cannot leave a stray.
+
+let expiryTimer: Timer | null = null
+let cacheTimer: Timer | null = null
+let riseTimer: Timer | null = null
+let paceTimer: Timer | null = null
+
+export function stopWaits(): void {
+  for (const one of [expiryTimer, cacheTimer, riseTimer, paceTimer]) one?.cancel()
+  expiryTimer = null
+  cacheTimer = null
+  riseTimer = null
+  paceTimer = null
+}
+
+// One redraw when a pace warning stops being true, so an idle band never names a moment already past.
+async function armPace($: EngineInterface): Promise<void> {
+  const now = await $.clock.now()
+  const moments = ((await readReading($))?.windows ?? []).map(w => paceStaleAt(w, now)).filter(at => at !== null)
+  paceTimer?.cancel()
+  paceTimer = null
+  if (moments.length === 0) return
+  paceTimer = $.clock.after(Math.max(0, Math.min(...moments) - now) + 1_000, () => {
+    aside((async () => {
+      await changeTick($, n => (n + 1) % 1_000_000)
+      await armPace($)
+    })())
+  })
+}
+
+// A window that resets while the band is idle goes to zero at that moment, without waiting for the next response.
+export async function armExpiry($: EngineInterface, isAnimated: boolean): Promise<void> {
+  const now = await $.clock.now()
+  const before = await readReading($)
+  if (before?.windows.some(w => isExpired(w, now))) {
+    await save($, previous => ({
+      ...previous,
+      windows: previous.windows.map(w => (isExpired(w, now) ? { kind: w.kind, percentUsed: 0 } : w)),
+    }))
+    const after = await readReading($)
+    if (after && isAnimated) await playLevels($, before, after, now)
+  }
+  await armPace($)
+  const resets = ((await readReading($))?.windows ?? []).map(w => (w.resetsAt ? Date.parse(w.resetsAt) : Number.NaN)).filter(at => at > now)
+  expiryTimer?.cancel()
+  expiryTimer = null
+  if (resets.length === 0) return
+  expiryTimer = $.clock.after(Math.min(...resets) - now + 1_000, () => {
+    aside(armExpiry($, isAnimated))
+  })
+}
+
+// Follows the prompt cache: asleep until its last minute, then a redraw a second for the countdown.
+export async function armCache($: EngineInterface): Promise<void> {
+  let expiresAt: number | null = null
+  let recacheTokens: number | null = null
+  let coldTokens: number | null = null
+  try {
+    const cache = (await $.session.usage()).promptCache
+    const past = await readReading($)
+    expiresAt = cache?.isWarm ? (cache.expiresAt ?? null) : null
+    recacheTokens = cache?.recacheTokens ?? null
+    coldTokens = mainTurn.isOpen ? null : coldCache(cache, Boolean(past?.cacheExpiresAt || past?.coldTokens))
+  } catch {
+    expiresAt = null
+  }
+  const now = await $.clock.now()
+  const until = expiresAt !== null && expiresAt > now ? expiresAt : null
+  await save($, previous => ({ ...previous, cacheExpiresAt: until, recacheTokens, coldTokens }))
+  cacheTimer?.cancel()
+  cacheTimer = null
+  if (until === null) return
+  const left = until - now
+  if (left > CACHE_COUNTDOWN_MS) {
+    cacheTimer = $.clock.after(left - CACHE_COUNTDOWN_MS, () => {
+      aside(armCache($))
+    })
+    return
+  }
+  cacheTimer = $.clock.every(1_000, () => {
+    aside((async () => {
+      if ((await $.clock.now()) >= until) return armCache($)
+      await changeTick($, n => (n + 1) % 1_000_000)
+    })())
+  })
+}
+
+// Nothing else redraws an idle band, so drop the "↑" from the state once its minute is over.
+export function armRise($: EngineInterface): void {
+  riseTimer?.cancel()
+  riseTimer = $.clock.after(RISE_VISIBLE_MS, () => {
+    aside((async () => {
+      const now = await $.clock.now()
+      await save($, previous => ({
+        ...previous,
+        windows: previous.windows.map(w =>
+          w.roseAt !== undefined && now - w.roseAt >= RISE_VISIBLE_MS ? { ...w, rise: undefined, roseAt: undefined } : w,
+        ),
+      }))
+    })())
+  })
+}

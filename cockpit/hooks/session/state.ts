@@ -1,0 +1,135 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface } from 'claude-code'
+
+import type { Activity, Detail, Doing, Effect, Reading, Work } from '../../types'
+import { MESSAGES } from '../i18n'
+import type { Locale, Messages } from '../i18n'
+import { NONE } from '../work'
+
+// What the band holds: the values of $.state it draws from, and what the parts of the mod share in memory.
+
+export const IDLE: Activity = { phase: 'idle', since: 0 }
+
+// The engine follows an atom only inside the file that declares it, so the other files go through the functions below.
+const reading = atom({ plugin: 'cockpit', key: 'reading' } as const, null)
+const activity = atom({ plugin: 'cockpit', key: 'activity' } as const, IDLE)
+const effects = atom({ plugin: 'cockpit', key: 'effects' } as const, [])
+const work = atom({ plugin: 'cockpit', key: 'work' } as const, NONE)
+const detail = atom({ plugin: 'cockpit', key: 'detail' } as const, null)
+const waiting = atom({ plugin: 'cockpit', key: 'waiting' } as const, 0)
+const live = atom({ plugin: 'cockpit', key: 'live' } as const, null)
+const isOff = atom({ plugin: 'cockpit', key: 'isOff' } as const, false)
+const tick = atom({ plugin: 'cockpit', key: 'tick' } as const, 0)
+
+export function readReading($: EngineInterface): Promise<Reading | null> {
+  return read($, reading)
+}
+
+export function changeReading($: EngineInterface, change: (previous: Reading | null) => Reading | null): Promise<unknown> {
+  return update($, reading, change)
+}
+
+export function readActivity($: EngineInterface): Promise<Activity> {
+  return read($, activity)
+}
+
+export function changeActivity($: EngineInterface, change: (previous: Activity) => Activity): Promise<unknown> {
+  return update($, activity, change)
+}
+
+export function readEffects($: EngineInterface): Promise<Effect[]> {
+  return read($, effects)
+}
+
+export function changeEffects($: EngineInterface, change: (previous: Effect[]) => Effect[]): Promise<unknown> {
+  return update($, effects, change)
+}
+
+export function readWork($: EngineInterface): Promise<Work> {
+  return read($, work)
+}
+
+export function changeWork($: EngineInterface, change: (previous: Work) => Work): Promise<unknown> {
+  return update($, work, change)
+}
+
+export function readDetail($: EngineInterface): Promise<Detail | null> {
+  return read($, detail)
+}
+
+export function changeDetail($: EngineInterface, change: (previous: Detail | null) => Detail | null): Promise<unknown> {
+  return update($, detail, change)
+}
+
+export function readWaiting($: EngineInterface): Promise<number> {
+  return read($, waiting)
+}
+
+export function changeWaiting($: EngineInterface, change: (previous: number) => number): Promise<unknown> {
+  return update($, waiting, change)
+}
+
+export function readLive($: EngineInterface): Promise<number | null> {
+  return read($, live)
+}
+
+export function changeLive($: EngineInterface, change: (previous: number | null) => number | null): Promise<unknown> {
+  return update($, live, change)
+}
+
+export function readIsOff($: EngineInterface): Promise<boolean> {
+  return read($, isOff)
+}
+
+export function changeIsOff($: EngineInterface, change: (previous: boolean) => boolean): Promise<unknown> {
+  return update($, isOff, change)
+}
+
+export function readTick($: EngineInterface): Promise<number> {
+  return read($, tick)
+}
+
+export function changeTick($: EngineInterface, change: (previous: number) => number): Promise<unknown> {
+  return update($, tick, change)
+}
+
+export type Timer = { cancel: () => void }
+
+// Work nothing waits for: when it fails the band stays as it was, and no error is left loose in the session.
+export function aside(work: Promise<unknown>): void {
+  work.catch(() => undefined)
+}
+
+export function messagesFor(data: Reading): Messages {
+  return MESSAGES[(data.locale ?? 'en') as Locale] ?? MESSAGES.en
+}
+
+export async function save($: EngineInterface, change: (previous: Reading) => Reading): Promise<void> {
+  await update($, reading, previous => change(previous ?? { windows: [], model: null, effort: null }))
+}
+
+// The turn of the main conversation: whether one is open (its requests keep the cache warm), and what it is doing.
+export const mainTurn: { isOpen: boolean; doing: Doing | null } = { isOpen: false, doing: null }
+
+// ---------- the context count, live ----------
+// The exact figure comes at the end of each model request. Until then the text streaming in is counted roughly.
+
+export const gauge: { compactions: number; anchor: number | null; streamed: number; isMeasured: boolean } = {
+  // compactions under way
+  compactions: 0,
+  // the last exact total, and the tokens that came in since
+  anchor: null,
+  streamed: 0,
+  // whether the anchor was measured during this turn
+  isMeasured: false,
+}
+
+export function liveTarget(): number | null {
+  return gauge.anchor === null ? null : Math.round(gauge.anchor + gauge.streamed)
+}
+
+export function forgetLive(): void {
+  gauge.anchor = null
+  gauge.streamed = 0
+  gauge.isMeasured = false
+}

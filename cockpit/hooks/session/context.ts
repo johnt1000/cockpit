@@ -1,0 +1,59 @@
+import type { EngineInterface } from 'claude-code'
+
+import type { ContextUsage } from '../../types'
+import { fixedTokens, liveContext, withLimit } from '../band'
+import { play, wake } from './clock'
+import { changeLive, forgetLive, gauge, liveTarget, readLive, readReading, save } from './state'
+
+// What happens to the context figure: a turn that ends, a conversation that was cut, a compaction.
+
+// The response is over: what is left to climb still climbs, and an estimate that ran high is corrected.
+export async function settleLive($: EngineInterface, isAnimated: boolean): Promise<void> {
+  const target = liveTarget()
+  if (target === null) return
+  const shown = await readLive($)
+  if (!isAnimated || shown === null || shown > target) await changeLive($, () => target)
+  else if (shown < target) wake($)
+}
+
+// What the turn added: the difference between two exact totals, or nothing.
+export async function saveGrowth($: EngineInterface): Promise<void> {
+  const total = gauge.isMeasured && gauge.streamed === 0 ? gauge.anchor : null
+  await save($, previous => ({
+    ...previous,
+    endedAt: total,
+    growth: total !== null && previous.endedAt != null ? Math.max(0, total - previous.endedAt) : null,
+  }))
+}
+
+// The size of what a compaction leaves alone, estimated locally.
+export async function measureFixed($: EngineInterface): Promise<number | null> {
+  try {
+    return fixedTokens((await $.session.usage({ breakdown: 'summary' })).context.breakdown)
+  } catch {
+    return null
+  }
+}
+
+// The conversation turned out shorter than the band shows: take the exact figure at once.
+export async function correctContext($: EngineInterface, tokens: number): Promise<void> {
+  await changeLive($, () => null)
+  await save($, previous => {
+    if (!previous.context) return previous
+    const { window } = previous.context
+    return { ...previous, growth: null, endedAt: null, context: { tokens, window, percent: Math.round((tokens / window) * 100) } }
+  })
+}
+
+// After a compaction the bar falls to the estimated new level. With no estimate it drains, and the item leaves until the next response.
+export async function dropContext($: EngineInterface, before: ContextUsage | null, after: ContextUsage | null, isAnimated: boolean): Promise<void> {
+  const data = await readReading($)
+  const shown = data ? liveContext({ ...data, context: before }, await readLive($)) : null
+  forgetLive()
+  gauge.anchor = after?.tokens ?? null
+  await changeLive($, () => null)
+  await save($, previous => ({ ...previous, growth: null, endedAt: null, context: after, recacheTokens: null, coldTokens: null }))
+  if (!shown || !isAnimated) return
+  const to = after ? withLimit(after, data?.contextLimit).percent : 0
+  await play($, { kind: 'level', id: 'context', startedAt: await $.clock.now(), from: shown.percent, to })
+}

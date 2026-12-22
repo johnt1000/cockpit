@@ -1,0 +1,91 @@
+import type { EngineInterface } from 'claude-code'
+
+import type { Job, Reading, Work } from '../../types'
+import { agentsOf, clean, crewRise, ended, rejoined, rested, started } from '../work'
+import type { Outcome, Pulse } from '../work'
+import { wake } from './clock'
+import { announce } from './others'
+import { changeIsOff, changeReading, changeWork, readIsOff, readReading, readWork, save } from './state'
+import { armRise } from './waits'
+
+// Agents, shells and monitors. What the band counts is state. What an agent is doing stays in memory: it changes at every step,
+// and only the open rows read it.
+
+export const spawned = new Map<string, Pick<Job, 'label' | 'model' | 'runId' | 'parentId'>>()
+// when the turn each agent has open started
+export const begun = new Map<string, number>()
+export const pulse = new Map<string, Pulse>()
+// their names are kept, up to this many
+export const SPAWNED_MAX = 200
+
+// An agent counts once it is known and has a turn open. The two are told in either order.
+export async function agentStarted($: EngineInterface, id: string, isAnimated: boolean): Promise<void> {
+  const known = spawned.get(id)
+  const startedAt = begun.get(id)
+  if (!known || startedAt === undefined) return
+  const windows = (await readReading($))?.windows ?? []
+  await changeWork($, one => (begun.has(id) ? started(one, { id, kind: 'agent', ...known, startedAt }, startedAt, windows) : one))
+  announce($)
+  if (isAnimated) wake($)
+}
+
+export async function taskStarted($: EngineInterface, id: string, kind: 'shell' | 'monitor', label: string, parentId?: string): Promise<void> {
+  const now = await $.clock.now()
+  await changeWork($, one => started(one, { id, kind, label: clean(label), startedAt: now, parentId }, now, []))
+}
+
+// The notice that an agent is over can come before its last turn ends: whichever is first takes its tokens along.
+export async function jobEnded($: EngineInterface, id: string, outcome: Outcome): Promise<void> {
+  const tokens = pulse.get(id)?.tokens ?? 0
+  const now = await $.clock.now()
+  await changeWork($, one => ended(one, id, outcome, now, tokens))
+  announce($)
+}
+
+// The session rests: no agent is left. What the quota went up by stays one more minute, as any rise does.
+export async function restWork($: EngineInterface): Promise<void> {
+  const past = await readWork($)
+  begun.clear()
+  pulse.clear()
+  await changeWork($, rested)
+  if (!past.from) return
+  const now = await $.clock.now()
+  await save($, previous => ({
+    ...previous,
+    windows: previous.windows.map(w => {
+      const rise = crewRise(past, w)
+      return rise > 0 ? { ...w, rise, roseAt: now } : w
+    }),
+  }))
+  armRise($)
+}
+
+// The values of $.state belong to a session id, and a /clear or a /resume changes it: what outlives them crosses over in memory.
+let carried: { reading: Reading | null; work: Work; isOff: boolean } | null = null
+
+export async function carryOver($: EngineInterface): Promise<void> {
+  carried = { reading: await readReading($), work: await readWork($), isOff: await readIsOff($) }
+}
+
+export async function restoreCarried($: EngineInterface, isAnimated: boolean): Promise<void> {
+  if (!carried) return
+  const before = carried
+  carried = null
+  await changeReading($, one => one ?? before.reading)
+  await changeIsOff($, one => one || before.isOff)
+  await changeWork($, one => rejoined(one, before.work, job => job.kind !== 'agent' || begun.has(job.id)))
+  if (isAnimated && agentsOf(await readWork($)).length) wake($)
+}
+
+// After a reload the agents of before may still be at work; in a session at rest there are none.
+export async function resumeWork($: EngineInterface, isAnimated: boolean): Promise<void> {
+  if (agentsOf(await readWork($)).length === 0) return
+  let isBusy = false
+  try {
+    isBusy = (await $.session.info()).state?.status !== 'idle'
+  } catch {
+    isBusy = false
+  }
+  if (!isBusy) await changeWork($, rested)
+  else if (isAnimated) wake($)
+}
