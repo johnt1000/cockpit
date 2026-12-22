@@ -1,5 +1,5 @@
 import type { Activity, Doing, Ended, Job, JobKind, Peer, UsageWindow, Wake, Work } from '../types'
-import { cellWidth, isActive, isSameWindow, modelName, shortTokens, timeLabel, modelColor } from './band'
+import { cellWidth, isActive, isSameWindow, modelName, shortTokens, timeLabel, modelColor, wakeLabel } from './band'
 import type { Messages } from './i18n'
 import { fit, toolName } from './lens'
 import type { Span, View } from './lens'
@@ -247,7 +247,7 @@ const countOf = (kind: JobKind, n: number, t: Messages) => t.counts[kind][n === 
 
 // What it brings is the person's own words, and is not told.
 function wakeRow(one: Wake, t: Messages, now: number): Row {
-  return { ...BLANK, mark: { text: '☾', color: 'inactive' }, isName: true, label: timeLabel(one.at, now, t), words: t.work.wake + (one.isRecurring ? ` · ${t.work.repeats}` : '') }
+  return { ...BLANK, mark: { text: '☾', color: 'inactive' }, isName: true, label: `${one.isRecurring ? '~' : ''}${wakeLabel(one.at, now, t)}`, words: t.work.wake + (one.isRecurring ? ` · ${t.work.repeats}` : '') }
 }
 
 function peerRow(one: Peer, t: Messages, now: number): Row {

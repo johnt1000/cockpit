@@ -35,6 +35,7 @@ import {
   stillKnown,
   timeLabel,
   topLevel,
+  wakeLabel,
   windowName,
 } from '../band'
 import type { Fit } from '../band'
@@ -225,7 +226,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
         : [],
       [{ key: 'percent', text: one.isEstimate && !d.words && !one.isTight ? `~${one.percent}` : one.percent, color: one.isRising ? tone : one.color, isBold: true }],
     ]
-    if (one.rise) pieces.push([one.out ? { key: 'rise', text: one.rise, color: 'warning' } : { key: 'rise', text: one.rise, isDim: true }])
+    if (one.rise && d.rises) pieces.push([one.out ? { key: 'rise', text: one.rise, color: 'warning' } : { key: 'rise', text: one.rise, isDim: true }])
     if (one.out) pieces.push([{ key: 'warning', text: `⚠ ${d.words ? `${t.runsOut} ` : ''}${one.out}`, color: 'warning' }])
     if (one.unused) pieces.push([{ key: 'unused', text: `◌ ${d.words ? t.unused.replace('{n}', String(one.unused)) : `~${one.unused}%`}`, color: 'suggestion' }])
     if (one.isFresh) pieces.push([{ key: 'fresh', text: '✦', color: 'success' }])
@@ -258,7 +259,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const wakes = comingWakes(data.wakes, now)
   const [nextWake] = wakes
   // one that repeats can start late
-  const wakeText = (d: Fit): string => (nextWake && isResting && d.wake ? `☾ ${nextWake.isRecurring ? '~' : ''}${timeLabel(nextWake.at, now, t)}` : '')
+  const wakeText = (d: Fit): string => (nextWake && isResting && d.wake ? `☾ ${nextWake.isRecurring ? '~' : ''}${wakeLabel(nextWake.at, now, t)}` : '')
 
   // ---------- what fits ----------
   const markOf = (d: Fit): string => (scene ? `▶ ${d.words ? 'demo ' : ''}${scene.left}` : '')
@@ -310,7 +311,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const gaps = rowGaps(view, maxRows - 2 - rows.length)
 
   return (
-    <Box flexDirection="column" marginTop={rows.length > 0 && rows.length + 2 > maxRows ? 0 : 1}>
+    <Box flexDirection="column" marginTop={rows.length + 2 > maxRows ? 0 : 1}>
       <Box gap="md">
         {mark ? <Text color="suggestion">{mark}</Text> : null}
         <Box gap="xs">

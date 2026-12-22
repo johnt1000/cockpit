@@ -122,8 +122,8 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
     endedAt: is('tight') ? tokens : null,
     growth: is('tight') ? 30_000 : null,
     cacheExpiresAt: is('cache', 'cold') ? at('cold') : null,
-    recacheTokens: is('cache') ? 152_000 : null,
-    coldTokens: is('cold') ? 152_000 : null,
+    recacheTokens: is('cache') ? tokens : null,
+    coldTokens: is('cold') ? tokens : null,
     wakes: is('wake') ? [{ at: origin + 1.5 * HOUR, isRecurring: true }] : [],
   }
 

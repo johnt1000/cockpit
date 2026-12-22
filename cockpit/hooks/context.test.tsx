@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { MESSAGES } from './i18n'
 import { grownLens, lensOf, lensTotal } from './lens'
-import { at, BAND, breakdown, FULL, HOUR, limits, NOW, open, SLOW_MS, storing, usageOf } from './testing'
+import { at, BAND, breakdown, FULL, HOUR, limits, NOW, open, ROOM, SLOW_MS, storing, usageOf } from './testing'
 
 // ---------- the context, request by request ----------
 
@@ -254,6 +254,32 @@ test('the countdown of the cache leaves with the model that wrote it', async ($,
   expect(await text(/◷/)).toBe(undefined)
   await clock.advance(60_000)
   expect(await text(/◷|❄/)).toBe(undefined)
+})
+
+test('with the animations off the countdown ends as the cache does, wherever in its last minute it began', { options: { animations: false } }, async ($, on) => {
+  const { text, clock } = await open($, on, { context: ROOM, promptCache: cacheFor(46_000) } as never)
+  const seen: (string | undefined)[] = [await text(/◷/)]
+  for (const ms of [1_100, 15_000, 15_000]) {
+    await clock.advance(ms)
+    seen.push(await text(/◷/))
+  }
+  expect(seen).toEqual(['◷ cache 0:46 · 90k', '◷ cache 0:45 · 90k', '◷ cache 0:30 · 90k', '◷ cache 0:15 · 90k'])
+  await clock.advance(15_000)
+  expect(await text(/◷/)).toBe(undefined)
+})
+
+test('a reload of the mod keeps the warning of a context with little room', { options: { animations: false } }, async ($, on) => {
+  requests(on, [{ total: 280_000 }, { total: 330_000 }])
+  const { text, complete, session } = await open($, on, { context: { tokens: 250_000, window: 400_000, percent: 63, breakdown: limits(400_000, 340_000) } })
+  for (const index of [0, 1]) {
+    await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+    await stepOf($)(index)
+    await complete('answer')
+  }
+  expect(await text(/↓/)).toBe('⚠ ↓10k')
+  session.context = { tokens: 330_000, window: 400_000, percent: 83, breakdown: limits(400_000, 340_000) }
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(await text(/↓/)).toBe('⚠ ↓10k')
 })
 
 test('a screen reader turned on with the session open stills the band at the next turn, and hears the countdown four times', async ($, on) => {

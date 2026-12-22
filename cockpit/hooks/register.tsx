@@ -84,6 +84,8 @@ export const register: Register = (on, options) => {
       effort: effort ?? previous.effort ?? null,
       context: context ?? (previous.context?.isEstimate ? previous.context : null),
       contextLimit: previous.contextLimit ?? null,
+      endedAt: previous.endedAt,
+      growth: previous.growth,
       hasNoQuota: previous.hasNoQuota ?? (isWithout && windows.length === 0),
       resumedTokens: previous.resumedTokens ?? back.tokens,
       wakes: previous.wakes ?? [],
@@ -293,6 +295,7 @@ export const register: Register = (on, options) => {
         yield chunk
       }
       const r = await stream.result
+      if (r?.stopReason) gauge.hasAnswer = true
       try {
         await recordSpent($, r.usage, e.model)
         followSpend($)
@@ -333,6 +336,7 @@ export const register: Register = (on, options) => {
       yield chunk
     }
     const r = await stream.result
+    if (r?.stopReason) gauge.hasAnswer = true
     mainTurn.doing = doingOf(r?.toolUses ?? [])
     announce($)
     return r
@@ -346,11 +350,14 @@ export const register: Register = (on, options) => {
     const now = await $.clock.now()
     const before = await readReading($)
     const context = toContextUsage(e.context)
+    // with no response since, the figures are those of an older one, and another session may have read later ones
+    const isRead = e.rateLimits.length > 0 && (gauge.hasAnswer || e.changed?.includes('rateLimits') === true)
+    if (isRead) gauge.hasAnswer = false
     await save($, previous => ({
       ...previous,
-      windows: e.rateLimits.length ? toWindows(e.rateLimits, previous.windows, now) : previous.windows,
-      readAt: e.rateLimits.length ? now : previous.readAt,
-      lastKnown: e.rateLimits.length ? null : previous.lastKnown,
+      windows: isRead ? toWindows(e.rateLimits, previous.windows, now) : previous.windows,
+      readAt: isRead ? now : previous.readAt,
+      lastKnown: isRead ? null : previous.lastKnown,
       context: context ?? (gauge.compactions > 0 || previous.context?.isEstimate ? previous.context : null),
     }))
     // a figure is back: stop the fall to the estimate
@@ -364,7 +371,7 @@ export const register: Register = (on, options) => {
       await armExpiry($)
     }
     if (e.changed?.includes('promptCache')) await armCache($)
-    if (e.rateLimits.length) await shareQuota($, now)
+    if (isRead) await shareQuota($, now)
     await refreshDetail($)
     return r
   })

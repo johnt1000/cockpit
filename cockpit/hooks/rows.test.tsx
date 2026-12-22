@@ -398,6 +398,13 @@ test('the rows of the models stand side by side for both windows, and never ask 
   expect(linesOf(spendRows({ ...some, models }, MESSAGES.en, NOW, 100, 7)).at(-1)).toBe('  +5')
 })
 
+test('what a model gained is told whole or not at all', () => {
+  const some = { windows: ['five_hour', 'seven_day'], from: NOW, models: [{ name: 'Opus 5.5', fresh: [310_000, 4_200_000], rise: 12_000, roseAt: NOW }] }
+  const seen = new Set<string>()
+  for (let columns = 20; columns <= 80; columns++) for (const line of linesOf(spendRows(some, MESSAGES.en, NOW, columns, 7))) seen.add(/↑.*/.exec(line)?.[0] ?? '')
+  expect([...seen].sort()).toEqual(['', '↑12k'])
+})
+
 test('the rows breathe only where there is room to spare', () => {
   const view = (rows: number, breaks: number[]) => ({ rows: Array.from({ length: rows }, () => []), breaks })
   expect(rowGaps(view(5, [0, 1]), 9)).toEqual([1, 1, 0, 0, 0])

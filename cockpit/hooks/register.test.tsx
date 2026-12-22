@@ -82,6 +82,8 @@ test('alert levels hold within five points, so a figure hovering around 70 alert
   expect(alertLevel(68, 70)).toBe(70)
   expect(alertLevel(60, 70)).toBe(0)
   expect(alertLevel(92, 70)).toBe(90)
+  // by the figure as the band writes it, so that the color and the level change together
+  expect([69.4, 69.5, 89.4, 89.6].map(percent => alertLevel(percent))).toEqual([0, 70, 70, 90])
 })
 
 test('effort and model come from the request; a quota rise shows as ↑ for one minute', async ($, on) => {
@@ -227,6 +229,12 @@ test('morph frames keep one width, start from the old name and reach the new one
   expect(text(0)).toBe('Sonnet\u00a05.5')
   expect(morphFrame({ from: 'Sonnet 5.5', to: 'Opus 5.5', step: 5 }).every(p => p.isParticle)).toBe(true)
   expect(cellWidth('上下文 5h')).toBe(9)
+  // in cells, and not in letters
+  for (const [from, to] of [['Sonnet 5.5', 'デフォルト'], ['默认', 'Opus 5.5'], ['기본값', '默认']] as const) {
+    const widths = Array.from({ length: 10 }, (_, step) => cellWidth(morphFrame({ from, to, step }).map(p => p.text).join('')))
+    expect(`${from} ${[...new Set(widths)].join()}`).toBe(`${from} ${Math.max(cellWidth(from), cellWidth(to))}`)
+    expect(morphFrame({ from, to, step: 0 }).map(p => p.text).join('').replace(/\u00a0+$/, '')).toBe(from.replace(' ', '\u00a0'))
+  }
 })
 
 for (const animations of [true, false]) {
@@ -1347,8 +1355,8 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
     spent: [/^100%$/, /^▰{5}$/, /^↺ /],
     fresh: [/^✦$/, /^3%$/],
     unused: [/^◌ ~45% will go unused$/],
-    cache: [/^◷ cache 0:0\d · 152k$/],
-    cold: [/^❄ cache 152k$/],
+    cache: [/^◷ cache 0:0\d · 89k$/],
+    cold: [/^❄ cache 89k$/],
     tight: [/^⚠ ↓8k$/, /^83%$/],
     compacting: [new RegExp(`^${MESSAGES.en.compacting}$`)],
     compacted: [/^~56\.0k\/400k$/],

@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { timeLabel } from './band'
+import { timeLabel, wakeLabel } from './band'
 import { MESSAGES } from './i18n'
 import { BAND, bandAt, HOUR, MIN, NOW, plain, ROOM, screenOf, SLOW_MS, storing, working } from './testing'
 import { comingWakes, nextMatch, wakesOf } from './wake'
@@ -45,6 +45,20 @@ test('the wake-ups come in order, and one that repeats is given time to start la
   expect(comingWakes(undefined, SOME)).toEqual([])
 })
 
+test('one that comes once and whose moment has just passed is not taken for that of next year', () => {
+  expect(wakesOf([{ schedule: '30 14 19 12 *', recurring: false }], SOME)).toEqual([])
+  expect(wakesOf([{ schedule: '30 14 3 3 *', recurring: false }], SOME)).toEqual([{ at: local(3, 3, 14, 30, 2027) }])
+  // one that repeats does come again
+  expect(wakesOf([{ schedule: '30 14 19 12 *', recurring: true }], SOME)).toEqual([{ at: local(12, 19, 14, 30, 2027), isRecurring: true }])
+})
+
+test('a wake-up more than a week away is not written as one of this week', () => {
+  const written = (at: number) => wakeLabel(at, SOME, MESSAGES.en)
+  expect(written(local(12, 19, 23, 30))).toBe('23:30')
+  expect(written(local(12, 25, 9))).toBe('Fri 09:00')
+  expect(written(local(1, 15, 9, 0, 2027))).toBe('Fri 15 09:00')
+})
+
 // ---------- on the band and in the rows ----------
 
 const cronAt = (ms: number) => {
@@ -72,7 +86,7 @@ test('a session at rest tells when it will wake by itself, and never what for', 
   // the columns are as wide as what they hold
   const rows = (await screenOf(ui)).map(line => line.trim().replace(/ {2,}/g, ' | '))
   const daily = nextMatch('0 9 * * *', NOW) ?? 0
-  expect(rows.slice(-4)).toEqual(['nothing running', '', `☾ ${label(soon)} | wakes by itself`, `☾ ${label(daily)} | wakes by itself · repeats`])
+  expect(rows.slice(-4)).toEqual(['nothing running', '', `☾ ${label(soon)} | wakes by itself`, `☾ ~${label(daily)} | wakes by itself · repeats`])
   // there is something to tell, so the rows do not close by themselves
   await clock.advance(10_000)
   expect((await screenOf(ui)).length).toBe(rows.length)
@@ -110,7 +124,7 @@ test('the wake-ups of a session outlive a /clear, and not the change to another 
 test('a wake-up takes a row for its time, with nothing else to run', () => {
   const at = NOW + HOUR
   const rows = plain(workRows(NONE, new Map(), [], MESSAGES.en, NOW, 80, 10, '✶', [{ at }, { at: at + HOUR, isRecurring: true }]).rows)
-  expect(rows.map(line => line.trim().replace(/ {2,}/g, ' | '))).toEqual(['nothing running', `☾ ${label(at)} | wakes by itself`, `☾ ${label(at + HOUR)} | wakes by itself · repeats`])
+  expect(rows.map(line => line.trim().replace(/ {2,}/g, ' | '))).toEqual(['nothing running', `☾ ${label(at)} | wakes by itself`, `☾ ~${label(at + HOUR)} | wakes by itself · repeats`])
 })
 
 // ---------- a conversation brought back ----------

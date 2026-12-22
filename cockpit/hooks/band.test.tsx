@@ -75,6 +75,29 @@ test('a context that is an estimate says so with its count or, with no room for 
   expect(await lineAt(50)).toMatch(/ {2}Ctx ▰▱▱▱▱ 15%$/)
 })
 
+test('the narrowest band gives up what each window rose by, and no warning', { options: { animations: false } }, async ($, on) => {
+  await open($, on, { context: ROOM })
+  await reading($, [five(30, 4), week(40)])
+  await reading($, [five(48, 4), week(41)])
+  const lineAt = async (columns: number) => {
+    const ui = await $.ui.mount(bandAt(columns))
+    const line = (await screenOf(ui)).at(-1) ?? ''
+    await ui.unmount()
+    return line
+  }
+  expect(await lineAt(62)).toMatch(/5h 48% ↑18 ⚠ \d\d:\d\d {2}7d 41% ↑1 {2}Ctx 25%$/)
+  expect(await lineAt(50)).toMatch(/5h 48% ⚠ \d\d:\d\d {2}7d 41% {2}Ctx 25%$/)
+})
+
+test('a terminal with room for one row gets one', async ($, on) => {
+  await open($, on, { context: ROOM })
+  for (const [maxRows, lines] of [[1, 1], [2, 2]] as const) {
+    const ui = await $.ui.mount({ ...bandAt(120), props: { hasSurvey: false, bodyColumns: 120, maxRows } as never })
+    expect((await screenOf(ui)).length).toBe(lines)
+    await ui.unmount()
+  }
+})
+
 // ---------- a quota that is used up ----------
 
 test('a quota that is used up tells until when, on the narrowest band', async ($, on) => {

@@ -4,7 +4,7 @@ import type { Rhythm, UsageWindow } from '../types'
 import { bar, emptied, isOldReading, isSameAccount, laterOf, PACED, quotaLevel, stillKnown, timeLabel, toShared, toWindows, windowName } from './band'
 import { MESSAGES } from './i18n'
 import { burstEta, forecast, isOnCourse, paceEta, paceStaleAt, unusedShare, withReading } from './pace'
-import { at, BAND, bandAt, five, HOUR, MIN, NOW, open, reading, ROOM, screenOf, slotsOf, SLOW_MS, storing, week } from './testing'
+import { answering, at, BAND, bandAt, five, HOUR, MIN, NOW, open, reading, ROOM, screenOf, slotsOf, SLOW_MS, storing, week } from './testing'
 
 const windowOf = (kind: string, percentUsed: number, hoursLeft: number): UsageWindow => ({ kind, percentUsed, resetsAt: new Date(NOW + hoursLeft * HOUR).toISOString() })
 
@@ -234,9 +234,12 @@ test('a window stands at a level by what it is on course for, and near its end b
   expect(level(windowOf('seven_day', 71, 118))).toBe(70)
   // with no length to measure the pace by, the figure alone
   expect(level({ kind: 'spend_limit', percentUsed: 72 })).toBe(70)
-  // it holds near the end, as it did, and once the pace is no longer a warning the figure counts again
+  // it holds near the end, as it did, and at the edge of the pace until the window lasts
   expect(level(windowOf('five_hour', 87, 0.1), 90)).toBe(90)
-  expect(level(windowOf('five_hour', 76, 1.23), PACED)).toBe(70)
+  expect([0, PACED].map(before => level(windowOf('five_hour', 76, 1.23), before))).toEqual([70, PACED])
+  expect(level(windowOf('five_hour', 74, 1.2), PACED)).toBe(0)
+  // by the figure as the band writes it
+  expect([level(windowOf('five_hour', 89.6, 0.1)), level(windowOf('five_hour', 89.4, 0.1))]).toEqual([90, 0])
 })
 
 // ---------- a figure nobody has just read ----------
@@ -302,6 +305,47 @@ test('a reload of the mod keeps what was read last, by whichever session', { opt
   // with the age of the reading kept, and not that of the reload
   await clock.advance(26 * MIN)
   expect(await figures()).toEqual(['~75%', false])
+})
+
+test('the mod loaded into an open session takes the later figure of another one, and not that of its own last response', { options: { animations: false } }, async ($, on) => {
+  storing(on, { quota: { at: NOW - 5 * MIN, windows: [five(50, 2), week(39)] } })
+  const { text } = await open($, on, { context: ROOM, rateLimits: [five(20, 2), week(40)] })
+  expect(await text(/^5\d%$/)).toBe('50%')
+  // each window by itself
+  expect(await text(/^4\d%$/)).toBe('40%')
+})
+
+test('a turn that dies with no response does not bring back the figures of an older one', { options: { animations: false } }, async ($, on) => {
+  const held = storing(on, { told: [] })
+  on('turn.step', async function* (_: unknown, e: { turnId: string; index: number }) {
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: null, usage: null } as never
+  })
+  const { text, clock, step, complete } = await open($, on, { context: ROOM })
+  const old = [five(20, 4), week(40)]
+  await reading($, old)
+  await clock.advance(30 * MIN)
+  held.quota = { at: await clock.now(), windows: [five(50, 4), week(44)] }
+  await clock.advance(31_000)
+  expect(await text(/^5\d%$/)).toBe('50%')
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  await step()
+  await $.session.measure({ changed: ['cost'], context: ROOM, rateLimits: old } as never)
+  await complete('error')
+  expect(await text(/^5\d%$/)).toBe('50%')
+  expect((held.quota as { windows: { percentUsed: number }[] }).windows.map(w => w.percentUsed)).toEqual([50, 44])
+})
+
+test('a response that moves no window still says that the figures are of now', { options: { animations: false } }, async ($, on) => {
+  on('turn.step', answering(() => 1_000))
+  const { text, clock, step, complete } = await open($, on, { context: ROOM })
+  await reading($, [five(37, 4)])
+  await clock.advance(61 * MIN)
+  expect(await text(/37%$/)).toBe('~37%')
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  await step()
+  await $.session.measure({ changed: ['context'], context: ROOM, rateLimits: [five(37, 4)] } as never)
+  await complete('answer')
+  expect(await text(/37%$/)).toBe('37%')
 })
 
 test('of two readings the later is told by the figure or, for two windows, by the reset', () => {
@@ -410,6 +454,20 @@ test('the spend limit of a gateway has a name in every language, and is warned o
   expect(await text(/⚠/)).toBe(undefined)
 })
 
+test('a limit that does not say when it resets is told by when it runs out', async ($, on) => {
+  storing(on, { told: [] })
+  const { clock, toasts } = await open($, on, { context: ROOM })
+  for (const percentUsed of [40, 48, 56, 66]) {
+    await reading($, [{ kind: 'spend_limit', percentUsed }])
+    await clock.advance(5 * MIN)
+  }
+  expect(toasts.length).toBe(1)
+  expect(toasts[0]).toMatch(/^Limit runs out \d\d:\d\d at this pace$/)
+})
+
 test('the notice of a window on course to run out has its place for each word in every language', () => {
-  for (const [locale, t] of Object.entries(MESSAGES)) expect(`${locale} ${['{label}', '{out}', '{time}'].every(word => t.alertPace.includes(word))}`).toBe(`${locale} true`)
+  for (const [locale, t] of Object.entries(MESSAGES)) {
+    expect(`${locale} ${['{label}', '{out}', '{time}'].every(word => t.alertPaceReset.includes(word))}`).toBe(`${locale} true`)
+    expect(`${locale} ${['{label}', '{out}'].every(word => t.alertPace.includes(word))} ${t.alertPace.includes('{time}')}`).toBe(`${locale} true false`)
+  }
 })

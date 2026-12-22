@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { SharedQuota } from '../../types'
-import { isSameAccount, isSameQuota, readShared, toShared, toWindows } from '../band'
+import { hasLater, isSameAccount, isSameQuota, laterOf, readShared, toShared, toWindows } from '../band'
 import { playLevels } from './changes'
 import { wake } from './clock'
 import { followRhythm } from './ledger'
@@ -49,9 +49,14 @@ async function adoptQuota($: EngineInterface): Promise<void> {
     await save($, previous => ({ ...previous, lastKnown: shared }))
     return armPace($)
   }
-  if (shared.at <= (before.readAt ?? 0) || !isSameAccount(before.windows, shared.windows)) return
   const now = await $.clock.now()
-  await save($, previous => ({ ...previous, windows: toWindows(shared.windows, previous.windows, now, shared.at), readAt: shared.at }))
+  // what this one holds may be dated later than it was read, as the mod is loaded into an open session
+  const isNewer = shared.at > (before.readAt ?? 0)
+  if ((!isNewer && !hasLater(shared.windows, before.windows, now)) || !isSameAccount(before.windows, shared.windows)) return
+  await save($, previous => {
+    const windows = toWindows(shared.windows, previous.windows, now, shared.at)
+    return { ...previous, windows: isNewer ? windows : laterOf(windows, previous.windows), readAt: shared.at }
+  })
   const after = await readReading($)
   if (!after) return
   if (after.windows.some(w => w.roseAt === now)) armRise($)

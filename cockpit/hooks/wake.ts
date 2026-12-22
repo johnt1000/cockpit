@@ -7,6 +7,8 @@ const MINUTE_MS = 60_000
 const LATE_MS = 31 * MINUTE_MS
 // far enough for a 29th of February
 const DAYS_AHEAD = 366 * 8
+// one that comes once names its day: found this far ahead, its moment has just passed, and it starts as soon as it can
+const PASSED_MS = 360 * 24 * 60 * MINUTE_MS
 
 // minute, hour, day of the month, month, day of the week, with Sunday as 0 or 7
 const FIELDS = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]] as const
@@ -60,7 +62,8 @@ export function wakesOf(crons: readonly { schedule: string; recurring: boolean }
   return crons
     .flatMap(({ schedule, recurring }): Wake[] => {
       const at = nextMatch(schedule, now)
-      return at === null ? [] : [recurring ? { at, isRecurring: true } : { at }]
+      if (at === null || (!recurring && at - now > PASSED_MS)) return []
+      return [recurring ? { at, isRecurring: true } : { at }]
     })
     .sort((a, b) => a.at - b.at)
 }

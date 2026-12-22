@@ -130,7 +130,16 @@ export async function armCache($: EngineInterface): Promise<void> {
     })
     return
   }
-  cacheTimer = $.clock.every(chosen.isAnimated ? COUNT_MS.moving : COUNT_MS.still, () => {
+  if (!chosen.isAnimated) {
+    cacheTimer = $.clock.after(left % COUNT_MS.still || COUNT_MS.still, () => {
+      aside((async () => {
+        await changeTick($, n => (n + 1) % 1_000_000)
+        await armCache($)
+      })())
+    })
+    return
+  }
+  cacheTimer = $.clock.every(COUNT_MS.moving, () => {
     aside((async () => {
       if ((await $.clock.now()) >= until) return armCache($)
       await changeTick($, n => (n + 1) % 1_000_000)

@@ -49,7 +49,7 @@ Uma janela de cota passa para a cor de alerta em 70% quando é usada mais depres
 
 A cota é a mesma para todas as sessões abertas nesta máquina. Quando uma delas recebe um número novo, as outras acompanham em até 30 segundos, desde que estejam na mesma conta.
 
-Em terminal estreito, a faixa esconde primeiro o `☾`, depois os tokens e as palavras, depois os horários, depois o nome ao lado do `◆` e por fim as barras. O que avisa sempre fica, com menos palavras: `⚠ 13:00`, `◌ ~45%`, `◷ 0:45`, `❄ 152k`, `⚠ ↓8k`, `◆1` e o `↺` de uma cota esgotada.
+Em terminal estreito, a faixa esconde primeiro o `☾`, depois os tokens e as palavras, depois os horários, depois o nome ao lado do `◆`, depois as barras e por fim o `↑`. O que avisa sempre fica, com menos palavras: `⚠ 13:00`, `◌ ~45%`, `◷ 0:45`, `❄ 152k`, `⚠ ↓8k`, `◆1` e o `↺` de uma cota esgotada.
 
 ## Ver mais
 

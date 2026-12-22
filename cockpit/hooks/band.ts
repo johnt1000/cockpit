@@ -91,6 +91,13 @@ export function timeLabel(at: number, now: number, t: Messages): string {
   return sameDay ? `${hh}:${mm}` : `${t.days[d.getDay()]} ${hh}:${mm}`
 }
 
+// When the session wakes. A weekday alone would be taken for one of this week.
+export function wakeLabel(at: number, now: number, t: Messages): string {
+  const label = timeLabel(at, now, t)
+  const d = new Date(at)
+  return at - now < 6 * 24 * HOUR_MS ? label : label.replace(' ', ` ${d.getDate()} `)
+}
+
 // When a window runs out. More than a day ahead, the weekday alone: a projection that long is not good to the minute.
 export function runsOutLabel(at: number, now: number, t: Messages): string {
   return at - now < 24 * HOUR_MS ? timeLabel(at, now, t) : (t.days[new Date(at).getDay()] ?? '')
@@ -184,16 +191,21 @@ export function toWindows(limits: SharedQuota['windows'], previous: UsageWindow[
     .sort((a, b) => sortKey(a).localeCompare(sortKey(b)))
 }
 
-// What Claude Code holds as the mod is loaded into an open session is the last response of this one; another may have read the quota since.
-// Of two readings of one window the higher is the later, since usage only rises, and of two windows the one that resets last.
-export function laterOf(held: readonly UsageWindow[], known: readonly UsageWindow[]): UsageWindow[] {
-  return held.map(w => {
+// The figures do not always come with the moment they were read. Of two readings of one window the higher is the later, since usage only
+// rises, and of two windows the one that resets last.
+type Figure = Pick<UsageWindow, 'percentUsed' | 'resetsAt'>
+const isLater = (a: Figure, b: Figure): boolean => (isSameWindow(a, b) ? a.percentUsed > b.percentUsed : (resetTime(a) || 0) > (resetTime(b) || 0))
+
+// Each window as it was read last, by one or the other.
+export const laterOf = (held: readonly UsageWindow[], known: readonly UsageWindow[]): UsageWindow[] =>
+  held.map(w => {
     const other = known.find(one => one.kind === w.kind)
-    if (!other) return w
-    if (isSameWindow(other, w)) return other.percentUsed >= w.percentUsed ? other : w
-    return (resetTime(other) || 0) > (resetTime(w) || 0) ? other : w
+    return other && !isLater(w, other) ? other : w
   })
-}
+
+// Whether some window still open was read later than it is known here.
+export const hasLater = (read: SharedQuota['windows'], known: readonly UsageWindow[], now: number): boolean =>
+  read.some(w => !isExpired(w, now) && known.some(one => one.kind === w.kind && isLater(w, one)))
 
 // ---------- quota shared between sessions ----------
 
@@ -339,8 +351,9 @@ export function levels(data: Reading | null): Level[] {
 }
 
 // The alert level an item stands at. Five points of slack keep a figure hovering around 70 from alerting twice.
-// `top` is the percentage the second level stands at.
-export function alertLevel(percent: number, before = 0, top = 90): number {
+// `top` is the percentage the second level stands at. It goes by the figure as the band writes it.
+export function alertLevel(exact: number, before = 0, top = 90): number {
+  const percent = Math.round(exact)
   const reached = percent >= top ? 90 : percent >= 70 ? 70 : 0
   return before > reached && percent >= (before === 90 ? top : before) - 5 ? before : reached
 }
@@ -352,7 +365,7 @@ export function quotaLevel(w: UsageWindow, ahead: Forecast, before = 0): number 
   // the one in between is no percentage
   const reached = alertLevel(w.percentUsed, before === PACED ? 70 : before)
   if (reached === 90) return 90
-  if (ahead.out !== null && canBurst(w.kind)) return PACED
+  if (canBurst(w.kind) && (ahead.out !== null || (before === PACED && (ahead.end ?? 0) > 100))) return PACED
   return reached === 70 && !isOnCourse(ahead) ? 70 : 0
 }
 
@@ -448,16 +461,19 @@ export function isBlinkOn(effect: { startedAt: number }, now: number): boolean {
 // One frame of a model change: letters of the old name break into particles, then the new name forms out of them.
 // Every frame is as wide as the longer name, so the rest of the band holds still.
 export function morphFrame(m: { from: string; to: string; step: number }): { text: string; isParticle: boolean }[] {
-  const from = [...m.from]
-  const to = [...m.to]
+  // one entry for each cell: a letter that takes two is followed by an empty one, and both break and form as one
+  const cells = (name: string): string[] => [...name].flatMap(c => (WIDE.test(c) ? [c, ''] : [c]))
+  const from = cells(m.from)
+  const to = cells(m.to)
   const half = MORPH_STEPS / 2
   const isForming = m.step >= half
   const progress = isForming ? (m.step - half) / half : m.step / half
   const parts: { text: string; isParticle: boolean }[] = []
   for (let i = 0; i < Math.max(from.length, to.length); i++) {
-    const threshold = ((i * 5 + 2) % 7) / 7
-    const isParticle = isForming ? progress <= threshold : progress > threshold
     const letter = (isForming ? to[i] : from[i]) ?? ' '
+    const k = letter === '' ? i - 1 : i
+    const threshold = ((k * 5 + 2) % 7) / 7
+    const isParticle = isForming ? progress <= threshold : progress > threshold
     const text = (isParticle ? (PARTICLES[(i * 3 + m.step) % PARTICLES.length] ?? ' ') : letter).replace(' ', '\u00a0')
     const last = parts[parts.length - 1]
     if (last && last.isParticle === isParticle) last.text += text
@@ -471,8 +487,8 @@ export function morphStep(effect: { startedAt: number }, now: number): number {
 }
 
 // What a narrow band gives up, one after the other: the next wake-up, token counts and wording, reset times, the name of a session that
-// waits, bars. What warns stays, in fewer words.
-const GIVEN_UP = ['wake', 'words', 'resets', 'names', 'bars'] as const
+// waits, bars, and what each window rose by. What warns stays, in fewer words.
+const GIVEN_UP = ['wake', 'words', 'resets', 'names', 'bars', 'rises'] as const
 export type Fit = Record<(typeof GIVEN_UP)[number], boolean>
 const without = (n: number): Fit => Object.fromEntries(GIVEN_UP.map((name, i) => [name, i >= n])) as Fit
 const LEAST = without(GIVEN_UP.length)

@@ -99,8 +99,11 @@ async function tellQuota($: EngineInterface, now: number, isReader: boolean, ris
     const words = { label: windowName(w.kind, t), percent: String(Math.round(w.percentUsed)), time: w.resetsAt ? timeLabel(Date.parse(w.resetsAt), now, t) : '' }
     const { out } = forecast(w, now, rhythm)
     // on course to run out: when, and the reset it does not reach
-    const isPaced = levelOf(w) === PACED && out !== null && words.time !== ''
-    $.ui.toast(isPaced ? wordsOf(t.alertPace, { ...words, out: runsOutLabel(out, now, t) }) : wordsOf(words.time ? t.alertReset : t.alert, words), { timeoutMs: NOTICE_MS })
+    const text =
+      levelOf(w) === PACED && out !== null
+        ? wordsOf(words.time ? t.alertPaceReset : t.alertPace, { ...words, out: runsOutLabel(out, now, t) })
+        : wordsOf(words.time ? t.alertReset : t.alert, words)
+    $.ui.toast(text, { timeoutMs: NOTICE_MS })
     if (chosen.isAnimated) await play($, { kind: 'blink', id: w.kind, startedAt: now })
   }
   const sayAlone = async (list: readonly UsageWindow[]): Promise<void> => {

@@ -1,7 +1,7 @@
 import type { ModelSpend, Spend, UsageWindow } from '../types'
 import { CELLS, RISE_VISIBLE_MS, cellWidth, cellsOf, modelColor, shortTokens, timeLabel, windowName } from './band'
 import type { Messages } from './i18n'
-import { fit } from './lens'
+import { fit, spanWidth } from './lens'
 import type { Span } from './lens'
 import { SLOT_MS, WEEK_MS, windowDuration } from './pace'
 
@@ -125,7 +125,9 @@ export function spendRows(
       const figure = (part.figures[k] ?? '').padStart(part.width)
       line.push(filled > 0 ? { text: figure, isBold: true } : { text: figure, isDim: true })
     }
-    if (one.rise && one.roseAt !== undefined && now - one.roseAt < RISE_VISIBLE_MS) line.push({ text: `  ↑${shortTokens(one.rise, t)}`, color: tone })
+    const rise = one.rise && one.roseAt !== undefined && now - one.roseAt < RISE_VISIBLE_MS ? `  ↑${shortTokens(one.rise, t)}` : ''
+    // cut in the middle it would say another figure
+    if (rise && spanWidth(line) + cellWidth(rise) <= columns) line.push({ text: rise, color: tone })
     return fit(line.filter(span => span.text !== ''), columns)
   })
   const more = models.length > shown.length && room > 1 ? [dim(`+${models.length - shown.length}`)] : []

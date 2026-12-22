@@ -49,7 +49,7 @@ A quota window turns to the warning color at 70% when it is used faster than it 
 
 The quota is the same for every session you have open on this machine. When one of them gets a new figure, the others follow within 30 seconds, as long as they are on the same account.
 
-When the terminal is narrow, the band drops the `☾` first, then the token counts and the words, then the reset times, then the name after the `◆`, then the bars. What warns always stays, in fewer words: `⚠ 13:00`, `◌ ~45%`, `◷ 0:45`, `❄ 152k`, `⚠ ↓8k`, `◆1`, and the `↺` of a quota that is used up.
+When the terminal is narrow, the band drops the `☾` first, then the token counts and the words, then the reset times, then the name after the `◆`, then the bars, and at last the `↑`. What warns always stays, in fewer words: `⚠ 13:00`, `◌ ~45%`, `◷ 0:45`, `❄ 152k`, `⚠ ↓8k`, `◆1`, and the `↺` of a quota that is used up.
 
 ## Seeing more
 
