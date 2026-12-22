@@ -242,7 +242,6 @@ export const register: Register = (on, options) => {
       mainTurn.doing = null
       announce($)
       gauge.isMeasured = false
-      await noteFailure($, false)
       back.tokens = null
       const held = await readReading($)
       if (held?.coldTokens || held?.resumedTokens) await save($, previous => ({ ...previous, coldTokens: null, resumedTokens: null }))

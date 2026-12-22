@@ -34,7 +34,8 @@ export const at = (ms: number) => new Date(NOW + ms).toISOString()
 export async function open($: any, on: any, usage: { context?: object; rateLimits?: object[]; promptCache?: object }, isInteractive = true) {
   const clock = mock.clock(on, { now: NOW })
   const toasts: string[] = []
-  const session = { context: { window: 400_000 }, rateLimits: [], ...usage }
+  // `hold`: what the figures wait for, for a test that needs them late
+  const session: { context: object; rateLimits: object[]; promptCache?: object; hold?: Promise<void> } = { context: { window: 400_000 }, rateLimits: [], ...usage }
   on('ui.toast', (_: unknown, e: { text: string }) => {
     toasts.push(e.text)
     return { value: undefined }
@@ -43,7 +44,11 @@ export async function open($: any, on: any, usage: { context?: object; rateLimit
   on('session.end', () => ({ sessionId: 's1' }))
   on('session.load', () => ({ skip: 'on hold' }))
   on('session.measure', (_: unknown, e: { changed?: string[] }) => ({ changed: e.changed ?? [] }))
-  on('session.usage', () => ({ value: { startedAt: 0, ...session } }))
+  on('session.usage', async () => {
+    await session.hold
+    const { context, rateLimits, promptCache } = session
+    return { value: { startedAt: 0, context, rateLimits, promptCache } }
+  })
   on('config.list', () => ({ value: CONFIG_ROWS }))
   on('env.get', () => ({ value: undefined }))
   on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))

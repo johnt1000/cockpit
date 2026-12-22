@@ -32,7 +32,7 @@ Depois rode `/cockpit demo` para ver, em um minuto e meio, tudo o que a faixa po
 | `Limite` | Uso do limite de gasto que um gateway do Claude define para a conta, pela estimativa do próprio gateway. Só aparece com um deles. |
 | `~37%` | Um número que ninguém leu na última hora, ou um `~0%` depois de uma renovação que chegou sem nenhuma sessão trabalhando. A cota é da conta inteira, então o valor real pode ser maior: o `⚠` pode ficar, e o `◌` some. Em uma sessão recém-aberta, os últimos números que outra leu aparecem apagados até a primeira resposta dela. |
 | `↑1` | A janela subiu 1 ponto percentual na última leitura. Só fica na cor de alerta ao lado de um `⚠`. Aparece por um minuto; enquanto houver agentes trabalhando, soma desde que eles começaram. A cota é da conta inteira, então outras sessões abertas também contam. |
-| `×2` | Agentes trabalhando agora, de um workflow ou da ferramenta Agent. O ícone se move enquanto houver algum. Em `×2 · 12m`, um deles não escreve nada há dez minutos, ou o comando dele passou bem do tempo limite, e ele está no mesmo passo há doze. |
+| `×2` | Agentes trabalhando agora, de um workflow ou da ferramenta Agent. O ícone se move enquanto houver algum. Em `×2 · 12m`, um deles está em silêncio há dez minutos ou mais, já além do tempo limite do comando que ele roda, se houver um, e está no mesmo passo há doze. |
 | `✗1` | Agentes que falharam desde a sua última mensagem. Some quando você envia a próxima. |
 | `◆ storefront` | Outra sessão desta máquina, pelo nome da pasta do projeto, parada até você responder a uma pergunta ou a um pedido de permissão, ou por uma resposta que falhou na última meia hora. `◆2` quando há mais: as linhas de [o que está rodando](#o-que-está-rodando) dizem quais. Leva alguns segundos para aparecer. |
 | `↺` | Quando a janela volta, no seu horário local. Na cor de erro, a cota acabou e só volta nesse horário; com as duas janelas esgotadas, só a que volta por último diz isso. |
@@ -84,7 +84,7 @@ São até sete linhas, ou dez para o que está rodando, e menos em um terminal b
 
 - A primeira linha soma o que está rodando agora.
 - `✶` um agente trabalhando: o ícone respira junto com o da faixa. Depois, o modelo, na cor da faixa, a ferramenta que ele está usando, há quanto tempo trabalha e os seus tokens. `(+2)` quer dizer que ele pediu mais duas ferramentas de uma vez.
-- `· 6m`: há quanto tempo ele está nesse mesmo passo, a partir de um minuto. Depois de cinco minutos sem escrever nada, ou quando o comando que ele roda passa do tempo limite que recebeu, o ícone vira um `⚠` e ele sobe na lista, porque pode estar travado ou esperando por você.
+- `· 6m`: há quanto tempo ele está nesse mesmo passo, a partir de um minuto. Depois de cinco minutos em silêncio, ou mais quando o comando que ele roda recebeu mais tempo, o ícone vira um `⚠` e ele sobe na lista, porque pode estar travado ou esperando por você.
 - `▪` um shell em segundo plano, um monitor ou um workflow. O Claude Code passa para segundo plano o comando que estoura o tempo limite, então pode haver um ali sem você ter pedido.
 - `✗` o que falhou desde a sua última mensagem.
 - `☾` quando esta sessão vai acordar sozinha, e se isso se repete. O que será pedido a ela não aparece.
@@ -163,7 +163,7 @@ O padrão, `auto`, segue o idioma configurado no Claude Code, depois o do sistem
 O Claude Code mostra um aviso curto, e o item pisca por alguns segundos, quando:
 
 - a janela de 5 horas entra em um ritmo que a esgota antes de renovar, com o horário em que isso aconteceria;
-- uma janela de cota passa de 70% mais depressa do que o tempo passa, ou passa de 90%;
+- uma janela de cota passa de 70% sendo usada mais depressa do que o tempo passa, ou passa de 90%;
 - o contexto passa de 70%, ou do seu nível de erro.
 
 Cada um é dado uma vez. Com várias sessões abertas, um aviso de cota é dado uma vez só para todas: por aquela em que você está, quando o terminal diz qual é, ou pela que recebeu o número. Uma sessão recém-aberta também avisa, se nenhuma outra avisou. Para desligar, rode `/plugin configure cockpit@cockpit` e defina `alerts` como false.

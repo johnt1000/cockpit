@@ -32,7 +32,7 @@ Then run `/cockpit demo` to see, in a minute and a half, everything the band can
 | `Limit` | Usage of the spend limit a Claude gateway sets on an account, by the gateway's own estimate. Only behind one. |
 | `~37%` | A figure nobody has read in the last hour, or a `~0%` after a reset that came with no session at work. The quota is the whole account's, so the real one may be higher: `⚠` can stay, and `◌` leaves. In a session you have just opened, the last figures another one read stand dimmed until its first response. |
 | `↑1` | The window went up 1 percentage point in the last reading. It takes the warning color only beside a `⚠`. Shown for one minute; while agents work, it adds up from when they started. The quota is the whole account's, so other open sessions count too. |
-| `×2` | Agents working now, from a workflow or the Agent tool. The icon moves while there are any. In `×2 · 12m`, one of them has not written anything for ten minutes, or its command is well past its time limit, and it has been on the same step for twelve. |
+| `×2` | Agents working now, from a workflow or the Agent tool. The icon moves while there are any. In `×2 · 12m`, one of them has been silent for ten minutes or more, past the time limit of the command it runs if it has one, and has been on the same step for twelve. |
 | `✗1` | Agents that failed since your last message. It goes away when you send the next one. |
 | `◆ storefront` | Another session of this machine, by the folder of its project, stopped until you answer a question or a permission, or by a response that failed in the last half hour. `◆2` when there are more: the rows of [what is at work](#what-is-at-work) say which. It takes a few seconds to show. |
 | `↺` | When the window resets, in your local time. In the error color, the quota is used up until then; with both windows used up, only the one that comes back last says so. |
@@ -84,7 +84,7 @@ There are up to seven rows, or ten for what is at work, and fewer in a short ter
 
 - The first row adds up what is at work now.
 - `✶` an agent at work: the icon breathes with the one on the band. Then its model, in the color of the band, the tool it is using, how long it has been at work, and its tokens. `(+2)` means it asked for two more tools at once.
-- `· 6m`: how long it has been on that same step, shown from one minute. After five minutes without writing anything, or once the command it runs is past the time limit it was given, its icon turns into a `⚠` and it moves up, since the agent may be stuck, or waiting for you.
+- `· 6m`: how long it has been on that same step, shown from one minute. After five minutes of silence, or more when the command it runs was given more time, its icon turns into a `⚠` and it moves up, since the agent may be stuck, or waiting for you.
 - `▪` a background shell, a monitor or a workflow. Claude Code moves a command that runs past its time limit to the background, so one can be there without you asking.
 - `✗` what failed since your last message.
 - `☾` when this session will wake by itself, and whether it does so again. What it will be asked is not shown.
@@ -163,7 +163,7 @@ The default, `auto`, follows the Claude Code language setting, then your system 
 Claude Code shows a short notice, and the item blinks for a few seconds, when:
 
 - the 5-hour window gets on course to run out before its reset, with the time at which it would;
-- a quota window passes 70% faster than time does, or passes 90%;
+- a quota window passes 70% while it is used faster than it passes, or passes 90%;
 - the context passes 70%, or its error level.
 
 Each is told once. With several sessions open, a notice about the quota is given once for all of them: by the one you are at, where the terminal says which one that is, or by the one that got the figure. A session you have just opened tells it too, when no other one has. To turn this off, run `/plugin configure cockpit@cockpit` and set `alerts` to false.

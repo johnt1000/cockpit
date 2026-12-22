@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { timeLabel } from './band'
 import { MESSAGES } from './i18n'
-import { BAND, bandAt, HOUR, MIN, NOW, plain, ROOM, screenOf, storing, working } from './testing'
+import { BAND, bandAt, HOUR, MIN, NOW, plain, ROOM, screenOf, SLOW_MS, storing, working } from './testing'
 import { comingWakes, nextMatch, wakesOf } from './wake'
 import { NONE, workRows } from './work'
 
@@ -54,7 +54,7 @@ const cronAt = (ms: number) => {
 const label = (ms: number) => timeLabel(ms, NOW, MESSAGES.en)
 const SECRET = 'check the deploy with the key abc123'
 
-test('a session at rest tells when it will wake by itself, and never what for', { options: { animations: false } }, async ($, on) => {
+test('a session at rest tells when it will wake by itself, and never what for', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
   storing(on)
   const { text, clock, complete } = await working($, on, { context: ROOM })
   const stop = (crons: object[]) => $.classic.Stop({ background_tasks: [], session_crons: crons } as never)

@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { cellWidth, freedLast, timeLabel } from './band'
 import { LOCALES, MESSAGES } from './i18n'
-import { bandAt, five, HOUR, NOW, open, reading, ROOM, week } from './testing'
+import { bandAt, five, HOUR, NOW, open, reading, ROOM, screenOf, week } from './testing'
 
 // ---------- what a narrow band keeps ----------
 
@@ -44,10 +44,13 @@ test('one warning alone leaves the bars where they are, and the words come back 
 
 test('the sentence that stands for the quota gives way where it does not fit', async ($, on) => {
   await open($, on, { context: ROOM })
-  for (const [columns, isThere] of [[90, true], [50, false]] as const) {
+  // and takes no room then from what stays
+  for (const [columns, line] of [
+    [90, '✻ Opus 5.5  ◕ High  Quota: shows up after the first response  Ctx ▰▱▱▱▱ 25% 100.0k/400k'],
+    [50, '✻ Opus 5.5  ◕ High  Ctx ▰▱▱▱▱ 25%'],
+  ] as const) {
     const ui = await $.ui.mount(bandAt(columns))
-    expect(Boolean(await ui.find({ type: 'Text', text: /^Quota/ }))).toBe(isThere)
-    expect(Boolean(await ui.find({ type: 'Text', text: /^25%$/ }))).toBe(true)
+    expect((await screenOf(ui)).at(-1)).toBe(line)
     await ui.unmount()
   }
 })

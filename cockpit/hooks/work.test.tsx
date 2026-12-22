@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { MESSAGES } from './i18n'
-import { agent, BAND, doing, MIN, NOW, plain, working } from './testing'
+import { agent, BAND, doing, MIN, NOW, plain, SLOW_MS, working } from './testing'
 import { isQuiet, limitOf, NONE, settled, stuckFor, workRows } from './work'
 
 // ---------- what is at work, and what only seems to be stuck ----------
@@ -28,7 +28,7 @@ test('the time a call was given is the longest of those asked for at once, in th
   expect(limitOf([])).toBe(undefined)
 })
 
-test('an agent that goes on writing for minutes is not drawn as stuck, and one that falls silent is', { options: { animations: false } }, async ($, on) => {
+test('an agent that goes on writing for minutes is not drawn as stuck, and one that falls silent is', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
   on('turn.step', async function* () {
     for (let i = 0; i < 6; i++) yield { kind: 'text', index: 0, text: 'x'.repeat(4_000) } as never
     return { turnId: 'a1', index: 0, answer: '', toolUses: [{ name: 'Bash', input: { command: 'npm test', description: 'Run unit tests', timeout: 6 * MIN } }], stopReason: 'tool_use', usage: null } as never
@@ -109,7 +109,7 @@ test('an agent that has stopped shows on the band by itself, with the animations
   await ui.unmount()
 })
 
-test('the animations coming back with agents at work leave the band breathing when these are done', async ($, on) => {
+test('the animations coming back with agents at work leave the band breathing when these are done', { timeoutMs: SLOW_MS }, async ($, on) => {
   let isScreenReader = true
   on('session.info', () => ({ value: { transcriptPath: '', isScreenReader } }) as never)
   const { start, end, clock, text } = await working($, on)

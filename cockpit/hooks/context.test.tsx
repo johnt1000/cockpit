@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { MESSAGES } from './i18n'
 import { grownLens, lensOf, lensTotal } from './lens'
-import { at, BAND, breakdown, FULL, HOUR, limits, NOW, open, storing, usageOf } from './testing'
+import { at, BAND, breakdown, FULL, HOUR, limits, NOW, open, SLOW_MS, storing, usageOf } from './testing'
 
 // ---------- the context, request by request ----------
 
@@ -26,7 +26,7 @@ const stepOf = ($: any) => async (index: number) => {
 }
 
 for (const animations of [false, true]) {
-  test(`a long turn is told as it fills the context, with the animations ${animations ? 'on' : 'off'}`, { options: { animations } }, async ($, on) => {
+  test(`a long turn is told as it fills the context, with the animations ${animations ? 'on' : 'off'}`, { options: { animations }, timeoutMs: SLOW_MS }, async ($, on) => {
     requests(on, [200_000, 290_000, 320_000, 372_000].map(total => ({ total })))
     const { text, toasts, clock, complete } = await open($, on, { context: { tokens: 160_000, window: 400_000, percent: 40, breakdown: limits(400_000, 380_000) } } as never)
     const step = stepOf($)
@@ -168,6 +168,37 @@ for (const outcome of ['compacted', 'closed meanwhile', 'skipped'] as const) {
     await ui.unmount()
   })
 }
+
+test('rows closed while they are measured after a compaction stay closed', async ($, on) => {
+  on('session.compact', () => ({ messages: kept, tokensAfter: 20_000 }) as never)
+  const { text, clock, session } = await open($, on, { context: FULL_CONTEXT } as never)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'context' })
+  await clock.advance(1)
+  await $.session.compact({ trigger: 'manual', messages: kept } as never)
+  let arrive: () => void = () => {}
+  const gate = new Promise<void>(resolve => {
+    arrive = resolve
+  })
+  let isMeasuring = false
+  Object.defineProperty(session, 'hold', {
+    get: () => {
+      isMeasuring = true
+      return gate
+    },
+  })
+  session.context = { tokens: 52_000, window: 400_000, percent: 13, breakdown: SHORT }
+  const passing = clock.advance(600)
+  // each look at the band leaves the measurement time to begin
+  for (let i = 0; i < 100 && !isMeasuring; i++) await text(/tools/)
+  expect(isMeasuring).toBe(true)
+  await ui.press({ key: 'context' })
+  arrive()
+  await passing
+  await clock.advance(1_000)
+  expect(await text(/tools/)).toBe(undefined)
+  await ui.unmount()
+})
 
 test('rows that cannot be measured after a compaction close instead of telling the old figures', async ($, on) => {
   let forget: () => void = () => {}

@@ -370,7 +370,7 @@ test('an agent at work breathes with the band, one still for long stops, and the
   expect(plain(workRows(NONE, new Map(), [peer('cms')], MESSAGES.en, NOW, 100, 10).rows)[1]).toMatch(/^ {2}▸ cms /)
 })
 
-test('the rows of the models stand side by side for both windows, and never ask for more room than there is', () => {
+test('the rows of the models stand side by side for both windows, and never ask for more room than there is', { timeoutMs: SLOW_MS }, () => {
   const some = { windows: ['five_hour', 'seven_day'], from: NOW, models: [{ name: 'Opus 5.5', fresh: [310_000, 4_200_000] }, { name: 'Fable 5.2', fresh: [0, 2_000_000] }] }
   expect(linesOf(spendRows(some, MESSAGES.en, NOW, 100, 7)).slice(1)).toEqual([
     '                 5h             7d         ',

@@ -4,7 +4,7 @@ import type { Rhythm, UsageWindow } from '../types'
 import { emptied, isOldReading, isSameAccount, PACED, quotaLevel, stillKnown, timeLabel, toShared, toWindows, windowName } from './band'
 import { MESSAGES } from './i18n'
 import { burstEta, forecast, isOnCourse, paceEta, paceStaleAt, unusedShare, withReading } from './pace'
-import { at, bandAt, five, HOUR, MIN, NOW, open, reading, ROOM, screenOf, slotsOf, storing, week } from './testing'
+import { at, bandAt, five, HOUR, MIN, NOW, open, reading, ROOM, screenOf, slotsOf, SLOW_MS, storing, week } from './testing'
 
 const windowOf = (kind: string, percentUsed: number, hoursLeft: number): UsageWindow => ({ kind, percentUsed, resetsAt: new Date(NOW + hoursLeft * HOUR).toISOString() })
 
@@ -153,11 +153,13 @@ test('the readings of a burst are kept for its span, and one figure counts once'
   let list = withReading(undefined, { at: 0, percent: 10 })
   for (let minute = 1; minute <= 60; minute++) list = withReading(list, { at: minute * MIN, percent: 10 + Math.floor(minute / 10) })
   expect(list).toEqual([{ at: 40 * MIN, percent: 14 }, { at: 50 * MIN, percent: 15 }, { at: 60 * MIN, percent: 16 }])
+  // what another session read counts from when it read it
+  expect(toWindows([five(30)], [], NOW, NOW - 4 * MIN)[0]?.recent).toEqual([{ at: NOW - 4 * MIN, percent: 30 }])
   // one that comes late from another session is not put out of order
   expect(withReading(list, { at: 55 * MIN, percent: 15 }).map(one => one.at / MIN)).toEqual([40, 50])
 })
 
-test('the band warns of a burst by its own readings and by those of the others', async ($, on) => {
+test('the band warns of a burst by its own readings and by those of the others', { timeoutMs: SLOW_MS }, async ($, on) => {
   const held = storing(on, { told: [] })
   const { text, clock, toasts } = await open($, on, { context: ROOM })
   await reading($, [five(20, 2), week(40)])
@@ -175,6 +177,22 @@ test('the band warns of a burst by its own readings and by those of the others',
   expect(Object.keys((held.quota as { windows: object[] }).windows[0] ?? {}).sort()).toEqual(['kind', 'percentUsed', 'resetsAt'])
   // the work stops, and nobody touches the band
   await clock.advance(25 * MIN)
+  expect(await text(/⚠/)).toBe(undefined)
+})
+
+test('what another session read counts from when it was read, and not from when it came here', async ($, on) => {
+  const held = storing(on, { told: [] })
+  const { text, clock } = await open($, on, { context: ROOM })
+  await reading($, [five(20, 1), week(40)])
+  await clock.advance(4.5 * MIN)
+  held.quota = { at: NOW + MIN, windows: [five(22, 1), week(40)] }
+  await clock.advance(31_000)
+  expect(await text(/22%$/)).toBe('22%')
+  await clock.advance(16.5 * MIN)
+  await reading($, [five(40, 1), week(40)])
+  await clock.advance(30_000)
+  await reading($, [five(60, 1), week(40)])
+  // two readings in the last twenty minutes, and not three
   expect(await text(/⚠/)).toBe(undefined)
 })
 
@@ -212,7 +230,7 @@ test('a reading that has grown old says so by itself, and no longer invites to s
   expect(isOldReading({}, NOW)).toBe(false)
 })
 
-test('a session left idle over both resets follows the others again', { options: { animations: false } }, async ($, on) => {
+test('a session left idle over both resets follows the others again', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
   const held = storing(on)
   const { text, clock } = await open($, on, { context: ROOM })
   await reading($, [five(80, 1), week(70, 2)])

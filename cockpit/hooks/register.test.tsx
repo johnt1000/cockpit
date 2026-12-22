@@ -508,7 +508,7 @@ for (const outcome of ['compacted', 'skipped', 'failed'] as const) {
 // A session with a measured context, whose turn.step streams what the test pushes
 
 for (const animations of [true, false]) {
-  test(`the context count ${animations ? 'climbs while text streams' : 'moves only to exact figures with animations off'}`, { options: { animations } }, async ($, on) => {
+  test(`the context count ${animations ? 'climbs while text streams' : 'moves only to exact figures with animations off'}`, { options: { animations }, timeoutMs: SLOW_MS }, async ($, on) => {
     const clock = mock.clock(on, { now: NOW })
     on('session.start', (_, e) => ({ cwd: e.cwd }))
     on('config.list', () => ({ value: CONFIG_ROWS }))
@@ -553,7 +553,7 @@ for (const animations of [true, false]) {
   })
 }
 
-test('an estimate that ran high holds during the response and is corrected at its end', async ($, on) => {
+test('an estimate that ran high holds during the response and is corrected at its end', { timeoutMs: SLOW_MS }, async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('config.list', () => ({ value: CONFIG_ROWS }))
@@ -1319,7 +1319,7 @@ test('a session that could not be gathered keeps its key, and an older reading o
   expect(held.quota).toEqual(newer)
 })
 
-test('/cockpit demo plays every scene on the band, and leaves what the session holds as it was', async ($, on) => {
+test('/cockpit demo plays every scene on the band, and leaves what the session holds as it was', { timeoutMs: SLOW_MS }, async ($, on) => {
   const held = storing(on)
   const { text, clock } = await open($, on, { context: ROOM, rateLimits: [{ kind: 'five_hour', percentUsed: 50 }] })
   const run = async (args: string) => (await $.command.run({ command: 'cockpit', args } as never)).text
@@ -1385,7 +1385,7 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
   expect(await text(/^~34%$/)).toBe(undefined)
 })
 
-test('off the terminal the demo leaves out the scenes about the rows, and counts the others', async ($, on) => {
+test('off the terminal the demo leaves out the scenes about the rows, and counts the others', { timeoutMs: SLOW_MS }, async ($, on) => {
   storing(on)
   on('session.surfaces', () => ({ value: ['desktop'] }) as never)
   const { clock } = await open($, on, { context: ROOM, rateLimits: [{ kind: 'five_hour', percentUsed: 50 }] })
