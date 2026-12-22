@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # the workflows use two actions, both of GitHub, named by their major version: this says when there is a new one
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
+    commit-message:
+      prefix: ci

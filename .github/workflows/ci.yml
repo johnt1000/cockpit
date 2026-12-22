@@ -2,9 +2,10 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    # next: where a change can pass every check before it reaches main, which is what people install
+    branches: [main, next]
   pull_request:
-  # a release waits for all of this
+  # a release waits for all of this, and morning.yml runs it every day
   workflow_call:
 
 permissions:
@@ -17,10 +18,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # the oldest version the README promises, and the one in use
-        claude-code: ['2.1.333', '2.1.355']
+        # the oldest version the README promises, and the two channels people are on, which npm moves by itself
+        claude-code: ['2.1.333', stable, latest]
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -40,11 +43,33 @@ jobs:
           fi
       - run: claude plugin test ./cockpit
 
+  # the mod in the real Claude Code, in a terminal, with a made-up server for the API: what the tests answer in its place.
+  # Not required yet: it has only run on macOS, and until it has been green here it holds back no push and no release
+  engine:
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        claude-code: ['2.1.333', stable, latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm install -g @anthropic-ai/claude-code@${{ matrix.claude-code }}
+      - run: python3 real-engine/walk.py
+
   picture:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -52,3 +77,14 @@ jobs:
       - run: node .github/assets/band.mjs
       - name: The pictures are the ones the READMEs describe
         run: git diff --exit-code --stat -- .github/assets || { echo "::error::Run 'node .github/assets/band.mjs' and commit the pictures."; exit 1; }
+
+  # the one check that the protection of main asks for: the jobs and versions above can change without touching it
+  passed:
+    needs: [test, picture]
+    # always: a rule takes a skipped check for a passed one, so this one runs after a failure too
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every required job passed
+        run: '[ "${{ needs.test.result }} ${{ needs.picture.result }}" = "success success" ]'

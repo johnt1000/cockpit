@@ -1,0 +1,15 @@
+name: morning
+
+# A new Claude Code comes out almost every working day, and there may be no push here to try it on.
+# In a file of its own: after 60 days with no activity GitHub turns off a scheduled workflow, and the CI of a push must not go with it.
+on:
+  schedule:
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml

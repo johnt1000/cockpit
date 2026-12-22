@@ -20,6 +20,12 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          # the history of main, for the step below; and no token left on disk for the steps after it
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME is not on main, which is what people install."; exit 1; }
       # with the Node of the runner: this job can write, and takes nothing else from outside
       - run: node .github/release-notes.mjs "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
       - run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
