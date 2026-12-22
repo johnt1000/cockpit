@@ -2,6 +2,39 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.16.0 (2026-12-22)
+
+The band says more of what it costs to go on: how long you would be without quota, on 80 columns too, what another model has to read again, and a week that the last day is using up. It interrupts less, and `/cockpit` alone no longer turns it off.
+
+### Warnings that arrive
+
+- On 80 columns the `↺` shows beside a `⚠`. The word of the effort gives way to it, to the other reset times and to the bars, and its sign stays. On narrower bands the `↺` beside a `⚠` now lasts longer than the `↑`, and that of the week gives way before that of the 5 hours.
+- The weekly `⚠` also counts what the last day used: where another day like it would use the week up well before the reset, it says so. A day of many agents, and the days after a limit reset, are no longer lost in the average of the week. Once your hours are counted, this stays quiet before a day off while the week is on course to end under 90%, so that a heavy Friday does not announce a Saturday. `◌` leaves while it stands.
+- `❄` shows when you choose another model in the middle of a conversation, with the tokens your next message sends again, warm as the cache of the one before may be. It leaves as you choose back, and stays away for a model that answered a moment ago. After a `/rewind` it counts no more than the conversation still holds, for an expired cache too. With `opusplan`, or `haiku` in plan mode, it follows the model the next request goes to, and says nothing where that cannot be known.
+
+### Fewer interruptions
+
+- The notice that the 5-hour window is on course to run out waits until half of it is used, or it would run out within half an hour. The `⚠` on the band comes as before, and so does the notice of the `Limit`.
+
+### Tokens by model
+
+- `ctrl+x u` orders its rows and draws its bars by weight, as Claude Code counts it for the shares of `/usage`: what is read again from the cache, what is read for the first time, written to the cache or written by the model, and the family of the model. The figures stay in tokens. A window that holds what an older version wrote goes by the tokens until that is out of it: up to a week for the weekly one.
+
+### The command
+
+- `/cockpit` alone no longer switches the band off or on: it says whether it is on, how the command is used and, at a terminal with the band on, the shortcuts of the rows. Picked from the menu of commands, it used to turn the band off in every session. `/cockpit off` and `/cockpit on` do what they did.
+
+### What stays private
+
+- For the weekly `⚠` the mod keeps one more thing, on your machine: what the week stood at over the last day.
+- A security problem can be reported in private: `SECURITY.md` says how.
+
+### The project
+
+- What Claude Code itself does can be checked before a release: `python3 real-engine/walk.py` walks the real one, with a made-up server in place of the API, and needs no account and no key.
+- Each change is tested on 2.1.333 and on the stable and the latest Claude Code, and so is what stands on `main`, every morning.
+- A release is made only of a commit that is on `main`, which is what people install.
+
 ## 0.15.1 (2026-12-22)
 
 ### What was told and was not so
