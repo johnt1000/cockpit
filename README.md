@@ -46,10 +46,10 @@ The rest comes only when there is something to tell:
 | `~` before a figure | An estimate, or a quota read some time ago, which may be higher by now | Go on: the next response puts it right |
 | `↓17k` | Tokens left before Claude Code compacts the conversation. With `⚠`, your last turn added more than that | `/compact` with what to keep, or `/clear` |
 | `◷ cache 0:45` | The prompt cache expires in 45 seconds, and a message sent after that costs more quota | Send the next one before, if you have it |
-| `❄ cache 152k` | The prompt cache has expired: your next message writes those tokens into it again | `/clear`, if you are done with the conversation |
+| `❄ cache 152k` | The prompt cache has expired, or you chose another model: your next message caches those tokens again | `/clear`, if you are done with the conversation, or the model you had, if you chose another |
 | `☾ 14:30` | This session wakes by itself then, for a `/loop` or a scheduled task | |
 
-On a narrow terminal the same signs come with fewer words, such as `⚠ 22:10` and `❄ 152k`.
+On a narrow terminal the same signs come with fewer words, such as `⚠ 22:10` and `❄ 152k`, and the effort by its sign alone, so that the `↺` beside a `⚠` can stay.
 
 <details>
 <summary>Each sign in full: how it is worked out, when it shows and when it leaves</summary>
@@ -67,11 +67,11 @@ On a narrow terminal the same signs come with fewer words, such as `⚠ 22:10` a
 | `✗1` | Agents that failed since your last message. It goes away when you send the next one. |
 | `◆ storefront` | Another session of this machine, by the folder of its project, stopped until you answer a question or a permission, or by a response that failed in the last half hour. `◆2` when there are more: the rows of [what is at work](#what-is-at-work) say which. It takes a few seconds to show. With the quota used up, a failure is told in the rows alone. A session the quota stopped goes on by itself when that is back; one still stopped five minutes later counts here, for half an hour. |
 | `↺` | When the window resets, in your local time, with the day when it is another one, twelve hours away or more. In the error color, the quota is used up until then; with both windows used up, only the one that comes back last says so. With usage credits on, work goes on past it and is billed. |
-| `⚠ out Wed 13:00` | At the current pace, the window runs out at that time, before it resets. With `↺` beside it, you see for how long you would be without quota. More than a day ahead it gives only the weekday. In the 5-hour window, what the last twenty minutes used counts as well, so that a burst of agents is told in time. The weekly one warns later, since nights and days off slow the pace down, and once the mod has counted a week of your hours it goes by them too: a weekend ahead is not taken for work, nor one behind for a slow start. After three days or more with next to no use, it goes by the clock alone for a few days. |
+| `⚠ out Wed 13:00` | At the current pace, the window runs out at that time, before it resets. With `↺` beside it, you see for how long you would be without quota. More than a day ahead it gives only the weekday. In the 5-hour window, what the last twenty minutes used counts as well, so that a burst of agents is told in time. The weekly one warns later, since nights and days off slow the pace down, and once the mod has counted a week of your hours it goes by them too: a weekend ahead is not taken for work, nor one behind for a slow start. After three days or more with next to no use, it leaves your hours aside for a few days. The weekly one also counts what the last day used: where another day like it would use the week up well before the reset, it warns, so that a day of many agents is told in time, after a limit reset too. That part stays quiet before a day off, when, by your hours, the next twenty-four have less than an hour of work in them, as long as the week is on course to end under 90%. |
 | `◌ ~45% will go unused` | At the current pace, that much of the weekly quota will still be unused when the window resets, and it does not carry over. Shown in the last day and a half, from 25% up. |
 | `✦` | The window has just reset. Shown for a few seconds. |
 | `◷ cache 0:45` | The prompt cache expires in 45 seconds. Shown in its last minute only, with 50k tokens or more at stake: a request after it expires costs more quota. Where there is room it says how many: `0:45 · 152k`. |
-| `❄ cache 152k` | The prompt cache has expired: your next message caches those tokens again. Shown from 50k tokens, in a session left open or in a conversation you bring back, until you send a message. |
+| `❄ cache 152k` | Your next message caches those tokens again: the prompt cache has expired, or you chose another model in the middle of the conversation, and each model has a cache of its own. Shown from 50k tokens, until you send a message; an expired one in a session left open or in a conversation you bring back. It leaves as you choose back the model that wrote the cache, and does not show for one that answered in the last few requests, which still has most of the conversation. After a `/rewind` it counts no more than the conversation still holds. With `opusplan`, or `haiku`, the permission mode says which model comes next: the sign follows it where Claude Code tells a mod, and stays away where it cannot be known. |
 | `☾ 14:30` | This session will wake by itself at that time, for a `/loop` or a task you scheduled. Shown while it rests, with a `~` when it repeats, since one that does may start up to half an hour late. After a `/resume` it comes back as the next turn ends. |
 | `Ctx` | How full the context window is, and the token count. It measures against the same window as `/context`, which can be smaller than the model's. Where the conversation is more than a tenth past it, Claude Code is going by a wider one, and the band measures against the model's. During a response the count climbs live: it is estimated from the text coming in, and carries a `~` while it is, then set to the exact figure at the end of each model request, so it includes the latest reply. Right after a compaction, a rewind or a resume, `~` also marks an estimate, until the next response measures it. A bar fills its last cell only at 100%. |
 | `↓17k` | Tokens left before automatic compaction, which runs before the window is full. It replaces the token count when the room is down to a tenth of the window, or when the last turn added more than what is left: a `⚠` stands before it then. |
@@ -80,7 +80,7 @@ A quota window turns to the warning color at 70% when it is used faster than it 
 
 The quota is the same for every session you have open on this machine. When one of them gets a new figure, the others follow within 30 seconds, as long as they are on the same account.
 
-When the terminal is narrow, the band drops the `☾` first, then the token counts and the words, then the reset times, then the name after the `◆`, then the bars, and at last the `↑`. What warns always stays, in fewer words: `⚠ 13:00`, `◌ ~45%`, `◷ 0:45`, `❄ 152k`, `⚠ ↓8k`, `◆1`, and the `↺` of a quota that is used up. Where not even that fits in one row, the band takes a second one.
+When the terminal is narrow, the band drops the `☾` first, then the token counts and the words, then the word of the effort, whose sign stays, then the reset times, then the name after the `◆`, then the bars, then the `↑`, and at last the `↺` beside a `⚠`, that of the week before that of the 5 hours. The word of the effort comes back wherever there is room for it again. What warns always stays, in fewer words: `⚠ 13:00`, `◌ ~45%`, `◷ 0:45`, `❄ 152k`, `⚠ ↓8k`, `◆1`, and the `↺` of a quota that is used up. Where not even that fits in one row, the band takes a second one.
 
 </details>
 
@@ -171,21 +171,21 @@ The total is measured. The parts are Claude Code's own estimates, scaled so that
   tokens by model since Sun 11:09, on this machine
 
                  5h             7d
-  ✶ Opus 5.5     ▰▰▰▱▱  310k    ▰▰▰▱▱  4.2M  ↑12k
-    Fable 5.2    ▱▱▱▱▱     0    ▰▱▱▱▱    2M
-    Haiku 5.5    ▰▰▱▱▱  134k    ▰▱▱▱▱  900k
+  ✶ Opus 5.5     ▰▰▰▰▱  310k    ▰▰▱▱▱  4.2M  ↑12k
+    Fable 5.2    ▱▱▱▱▱     0    ▰▰▱▱▱    2M
+    Haiku 5.5    ▰▱▱▱▱  134k    ▰▱▱▱▱  900k
 ```
 
-Tokens read for the first time or written, by all the sessions of this machine. They are not a share of the quota.
+Tokens read for the first time or written, by all the sessions of this machine; the order and the bars go by weight, as `/usage` counts it. Neither is a share of the quota.
 
 <details>
 <summary>How to read these rows</summary>
 
 The quota comes as one figure for the whole account, with no word on which model spent it. So every session writes down the tokens of its own requests, those of agents and compactions included, and the rows add up all the sessions of this machine, open or closed.
 
-- The figures are what each model read for the first time or wrote, and the bar is its share of the window; a model that is alone there has none. What it reads again from the prompt cache is left out: there is far more of it, and it weighs much less.
+- The figures are what each model read for the first time or wrote. The bar is its share of what this machine used in the window, by weight, as Claude Code counts it to tell in `/usage` what your usage went to: against a token read again from the prompt cache, one read for the first time weighs 10, one written to the cache 12.5 and one the model writes 50, and the family multiplies that: Haiku by 1, Opus by 5, Fable by 10, Sonnet and any other by 3. The rows are in that order, so a model can come first with fewer tokens, and one that is alone there has no bar. A window that holds what an older version of cockpit wrote goes by the tokens: for up to a week after an update, or while a session still runs the older one.
 - Each family of models has its own color, the same on the band, in what is at work, here and for the other sessions: Opus orange, Sonnet blue, Haiku teal, Fable pink, any other grey. The model of this session stands in bold, and a model at work right now, in the conversation or in an agent, breathes beside its name as the icon on the band does. The rows follow each request as it ends, of the conversation or of an agent, and `↑12k` is what a model gained in the latest burst of work; it goes a minute after the last request. A change of model makes the new one write the whole conversation into its cache, which shows as a large `↑`.
-- These are tokens, not a share of the quota: models weigh differently on it, and Claude Code does not say how much.
+- None of this is a share of the quota: Anthropic does not say how a plan counts these tokens.
 - Not counted: other machines, the Claude apps, sessions without this mod, the small requests Claude Code makes for itself, such as the one for a title, and whatever came before it was installed or updated to 0.7.0. The sessions of another account on this machine are. The first row says since when it counts.
 
 </details>
@@ -214,7 +214,7 @@ The default, `auto`, follows the Claude Code language setting, then your system 
 <details>
 <summary>Turning it off and on</summary>
 
-`/cockpit off` hides the band, its notices and its shortcuts. `/cockpit on` brings it back, and `/cockpit` alone switches. The choice is kept for your next sessions, and the open ones follow within 30 seconds. The mod goes on counting tokens and telling the other sessions about this one; to stop that too, disable the plugin in `/plugin`.
+`/cockpit off` hides the band, its notices and its shortcuts. `/cockpit on` brings it back, and `/cockpit` alone changes nothing: it says whether the band is on, what else can be typed and, at a terminal with the band on, the shortcuts of the rows. The choice is kept for your next sessions, and the open ones follow within 30 seconds. The mod goes on counting tokens and telling the other sessions about this one; to stop that too, disable the plugin in `/plugin`.
 
 `/cockpit demo` plays a minute and a half of made-up figures on the band, with a line under it saying what each scene shows: a session just opened, a response streaming, the quota climbing through its levels until it is used up, the pace warning, a window that resets, the quota that would go unused, the cache, the context near compaction, agents at work, another session that waits, the rows of what is at work, of what fills the context and of what each model used, a session that will wake by itself, and a model change. In an app, where no rows open and `Esc` does not reach it, it leaves out their scenes and takes a little over a minute. `▶ demo 0:42` stays on the band meanwhile. It ends by itself, with `Esc`, with `/cockpit demo` again, with `/cockpit off`, or when you send a message. Nothing of it is saved or told to other sessions, and the session's own figures are kept and come back as they are.
 
@@ -225,7 +225,7 @@ The default, `auto`, follows the Claude Code language setting, then your system 
 
 Claude Code shows a short notice, and the item blinks for a few seconds, when:
 
-- the 5-hour window, or the `Limit`, gets on course to run out before its reset, with the time at which it would;
+- the `Limit` gets on course to run out before its reset, or the 5-hour window does, once half of it is used or it would run out within half an hour, with the time at which it would run out. The `⚠` on the band does not wait for that;
 - a quota window goes past 70% ahead of time, or past 90%, where the notice of the 5-hour one says when it would run out as well;
 - the context passes 70%, or its error level.
 
@@ -258,10 +258,12 @@ claude plugin validate ~/.claude/plugins/marketplaces/cockpit/cockpit
 
 Among its calls there is no `$.http`, `$.process` or `$.fs`: no network, no commands, no files. A `gating hook without .catch` is a place where a mod could refuse something: if this one ever fails there, Claude Code goes on without it.
 
+If you find a way to make it do otherwise, [report it in private](SECURITY.md).
+
 <details>
 <summary>All that it reads and keeps</summary>
 
-- Asks Claude Code which model the session is on, and for its list of settings, of which it goes by two: the language and Reduce motion. Hears when you pick a model, and the level you give to `/effort`. Reads the quota, context and prompt cache figures of the session, and the `LC_ALL`, `LC_MESSAGES`, `LANG`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` and `CLAUDE_CODE_EFFORT_LEVEL` environment variables.
+- Asks Claude Code which model the session is on, and for its list of settings, of which it goes by three: the language, Reduce motion and, where Claude Code does not say which model comes next, the model you set. Hears when you pick a model, and the level you give to `/effort`. Reads the quota, context and prompt cache figures of the session, and the `LC_ALL`, `LC_MESSAGES`, `LANG`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` and `CLAUDE_CODE_EFFORT_LEVEL` environment variables.
 - Asks Claude Code whether a screen reader is on, whether the session is at work, waiting or at rest, where it is drawn, its id and the folder of its project, and hears when a setting changes and when an app opens it.
 - Counts the characters of the reply as it streams, to estimate tokens. It does not keep, change or send the text.
 - Follows the work in the background: the name and tokens of each agent, the tools it asks for and what they are about (a description, a file name, a search), and the background shells and monitors. It never shows a command or a prompt, except the program a shell runs, when it has no description.
@@ -271,12 +273,13 @@ Among its calls there is no `$.http`, `$.process` or `$.fs`: no network, no comm
 - Hears when you send a message and when one is queued, to clear `✗` and to know that a background task is over. It keeps nothing of the text.
 - Asks whether its terminal window has the focus, to give a notice about the quota in the session you are at.
 - Takes three shortcuts at the prompt, `ctrl+x j`, `ctrl+x l` and `ctrl+x u`, and `Esc` only while the demo plays. At any other time it hears `Esc` and lets it through: at rest, Claude Code may cancel the next turn of a `/loop` with it, so the `☾` of that turn leaves the band. It does not see your other keys or your draft.
-- Keeps seven things in that file, the storage Claude Code gives each plugin. All of it goes on with the band off.
+- Keeps eight things in that file, the storage Claude Code gives each plugin. All of it goes on with the band off.
   - Whether the band is off.
   - The last quota reading, so that open sessions can share it: percentages, reset times and when it was read.
   - Which levels of the quota were already told, until their window resets.
+  - What the week stood at over the last day, for the weekly `⚠`: percentages, when each was read and when that week resets.
   - Whether the account has no plan quota.
-  - The tokens each session used, under its id, by model and ten minutes, for a week; what is older goes as sessions start or write. They also tell the hours you work. Sessions that have been silent for hours are added up into one entry, and those with nobody at the keyboard, as `claude -p` runs them, write in that one, so this storage stays small.
+  - The tokens each session used and what they weigh, under its id, by model and ten minutes, for a week; what is older goes as sessions start or write. They also tell the hours you work. Sessions that have been silent for hours are added up into one entry, and those with nobody at the keyboard, as `claude -p` runs them, write in that one, so this storage stays small.
   - When it began to count them.
   - Only while a session works or waits for you, or stands stopped by a response that failed, a line for the other sessions, under its id: its project folder's name and its model, whether it works or waits and since when, whether its conversation is in a turn, how many agents it has, when it failed, when the quota that stopped it is back, when the line was written, and the tool in use with, when there is one, the name of the file or of the site it is on. Descriptions and searches stay on your own screen. The line of a session that was killed stays until another one is opened.
 
@@ -292,15 +295,15 @@ Among its calls there is no `$.http`, `$.process` or `$.fs`: no network, no comm
 | The phone and claude.ai, through Remote Control | Nothing there: the band stays in the terminal the session runs in |
 | `claude -p` | Nothing is drawn. Its tokens and the quota it reads count for the other sessions |
 
-Every change is tested on 2.1.333 and on 2.1.355, in the terminal. What is said here of the apps comes from Claude Code's documentation: if you see something else, [tell us](https://github.com/johnt1000/cockpit/issues/new/choose).
+Every change, and every morning what stands on `main`, is tested on 2.1.333 and on the stable and the latest Claude Code, in the terminal. What is said here of the apps comes from Claude Code's documentation: if you see something else, [tell us](https://github.com/johnt1000/cockpit/issues/new/choose).
 
-With a Team or an Enterprise login, or on a machine an organization manages, Claude Code keeps some events from the mods a person installs. There `☾`, the `❄` of a conversation you bring back and the row of a workflow do not show, and after a `/compact` the `Ctx` is right again only from the next response on. The tokens a compaction uses are not counted, and a model picked with its shortcut shows with the next request. The **Errors** tab of `/plugin` says so: nothing is broken.
+With a Team or an Enterprise login, or on a machine an organization manages, Claude Code keeps some events from the mods a person installs. There `☾`, the `❄` of a conversation you bring back and the row of a workflow do not show, and after a `/compact` the `Ctx` is right again only from the next response on. The tokens a compaction uses are not counted, and a model picked with its shortcut shows with the next request, with no `❄` before it. The **Errors** tab of `/plugin` says so: nothing is broken.
 
 ## Troubleshooting
 
 | What you see | What to do |
 | --- | --- |
-| No band at all | Where a line above the prompt says `plugin panel hidden`, `ctrl+x ctrl+a` brings it back. Otherwise look at `/plugin`: under its tabs it names the mods at work, and **Errors** says why one is not. Claude Code must be 2.1.333 or later, and `disableAllHooks`, `--safe-mode`, `--bare` or an organization keep mods out. With cockpit at work, run `/cockpit on`: it may have been turned off in another session. It also gives way while Claude Code shows a survey in its place. |
+| No band at all | Where a line above the prompt says `plugin panel hidden`, `ctrl+x ctrl+a` brings it back. Otherwise look at `/plugin`: under its tabs it names the mods at work, and **Errors** says why one is not. Claude Code must be 2.1.333 or later, and `disableAllHooks`, `--safe-mode`, `--bare` or an organization keep mods out. With cockpit at work, `/cockpit` says whether the band was turned off, in this session or in another, and `/cockpit on` brings it back. It also gives way while Claude Code shows a survey in its place. |
 | The band has no `5h` or `7d` | The quota comes with the first response of a session. An account without a plan quota, such as one billed by the API, has none to show. |
 | The band has a `7d` and no `5h` | Your account has no 5-hour limit, as a verified Ultra one: the week is all there is to show. |
 | Claude Code says the limit of Fable is reached, and the band is green | On some plans Fable has a weekly limit of its own, which Claude Code does not tell mods. `/usage` shows it. |
