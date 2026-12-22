@@ -296,19 +296,30 @@ export function toContextUsage(c: { tokens?: number; window: number; percent?: n
   return { tokens: c.tokens, window: c.window, percent: c.percent ?? Math.round((c.tokens / c.window) * 100) }
 }
 
-// Measures against the window Claude Code compacts at when it is smaller than the model's, as /context does.
+// Measures against the window Claude Code compacts at when it is smaller than the model's, as /context does. Nothing is more than full.
 export function withLimit(c: ContextUsage, limit: number | null | undefined): ContextUsage {
-  if (!limit || limit >= c.window) return c
-  return { ...c, window: limit, percent: Math.round((c.tokens / limit) * 100) }
+  if (!limit || limit >= c.window) return c.percent > 100 ? { ...c, percent: 100 } : c
+  return { ...c, window: limit, percent: Math.min(100, Math.round((c.tokens / limit) * 100)) }
+}
+
+// The window Claude Code compacts at, and where it does, as long as they hold. A conversation more than a tenth past that window shows that
+// it is not the one in force: Claude Code can tell a narrower one than it goes by, as after a change of model. A smaller excess is what the
+// last response added, before the compaction it brings.
+const PAST_WINDOW = 1.1
+export function limitsOf(data: Pick<Reading, 'context' | 'contextLimit' | 'compactAt'>): Pick<Reading, 'contextLimit' | 'compactAt'> {
+  const { context, contextLimit, compactAt } = data
+  return context && contextLimit && context.tokens > contextLimit * PAST_WINDOW ? { contextLimit: null, compactAt: null } : { contextLimit, compactAt }
 }
 
 // The context on screen: the last measurement, or the live figure once it is ahead of it.
 export function liveContext(data: Reading, live: number | null, isExact = false): ContextUsage | null {
   if (!data.context) return null
-  if (live === null || live <= data.context.tokens) return withLimit(data.context, data.contextLimit)
+  // by what was measured: the live count going past would change the window in the middle of a response
+  const { contextLimit } = limitsOf(data)
+  if (live === null || live <= data.context.tokens) return withLimit(data.context, contextLimit)
   // counted from the text coming in, so an estimate until the request is measured
   const ahead = { ...data.context, isEstimate: !isExact || data.context.isEstimate, tokens: live, percent: Math.min(100, Math.round((live / data.context.window) * 100)) }
-  return withLimit(ahead, data.contextLimit)
+  return withLimit(ahead, contextLimit)
 }
 
 // Which row of the breakdown is the conversation. Claude Code 2.1.333 gives a mod no id, only the name.
@@ -342,11 +353,12 @@ export function isCut(exact: number, before: number | null): boolean {
 // What stands after the context percentage: the count, or the room left once automatic compaction is near.
 // It is a warning, with the sign that every warning has, when the last turn added more than was left at its end: two measured figures, not a forecast.
 const ROOM_SHARE = 0.1
-export function contextCount(c: ContextUsage, data: Pick<Reading, 'compactAt' | 'endedAt' | 'growth'>, t: Messages): { text: string; isWarning: boolean } {
+export function contextCount(c: ContextUsage, data: Pick<Reading, 'context' | 'contextLimit' | 'compactAt' | 'endedAt' | 'growth'>, t: Messages): { text: string; isWarning: boolean } {
   const mark = c.isEstimate ? '~' : ''
-  if (data.compactAt) {
-    const room = Math.max(0, data.compactAt - c.tokens)
-    const isWarning = data.endedAt != null && (data.growth ?? 0) > data.compactAt - data.endedAt
+  const { compactAt } = limitsOf(data)
+  if (compactAt) {
+    const room = Math.max(0, compactAt - c.tokens)
+    const isWarning = data.endedAt != null && (data.growth ?? 0) > compactAt - data.endedAt
     if (isWarning || room <= c.window * ROOM_SHARE) return { text: `${isWarning ? '⚠ ' : ''}↓${mark}${shortTokens(room, t)}`, isWarning }
   }
   return { text: `${mark}${liveTokens(c.tokens, t)}/${shortTokens(c.window, t)}`, isWarning: false }
@@ -369,7 +381,7 @@ export function levels(data: Reading | null): Level[] {
   const list: Level[] = data.windows
     .filter(w => !isModelWindow(w.kind) || w.percentUsed > 0)
     .map(w => ({ id: w.kind, percent: w.percentUsed, window: w }))
-  const context = data.context ? withLimit(data.context, data.contextLimit) : null
+  const context = data.context ? withLimit(data.context, limitsOf(data).contextLimit) : null
   if (context) list.push({ id: 'context', percent: context.percent })
   return list
 }
@@ -400,9 +412,10 @@ export const isCarriedOn = (before: UsageWindow | undefined, w: UsageWindow): bo
 
 // The context is compacted before it is full, on a small window well before 90%: its second level comes ahead of that.
 export function topLevel(data: Reading): number {
-  if (!data.context || !data.compactAt) return 90
-  const { window } = withLimit(data.context, data.contextLimit)
-  return Math.min(90, Math.floor((data.compactAt / window) * 100) - 5)
+  const { contextLimit, compactAt } = limitsOf(data)
+  if (!data.context || !compactAt) return 90
+  const { window } = withLimit(data.context, contextLimit)
+  return Math.min(90, Math.floor((compactAt / window) * 100) - 5)
 }
 
 // ---------- drawing ----------

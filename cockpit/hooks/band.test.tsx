@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { cellWidth, freedLast, modelName, timeLabel } from './band'
+import { cellWidth, contextCount, freedLast, liveContext, modelName, timeLabel, topLevel } from './band'
 import { LOCALES, MESSAGES } from './i18n'
 import { answering, bandAt, five, HOUR, limits, NOW, open, reading, ROOM, screenOf, week } from './testing'
 
@@ -104,6 +104,25 @@ test('little room before a compaction is told on the narrowest band, in the colo
     expect((await ui.findAll({ type: 'Text', text: /↓/ })).map(one => [one.text, one.props.color])).toEqual([['⚠ ↓10k', 'warning']])
     await ui.unmount()
   }
+})
+
+// ---------- a context past the window it is said to be compacted at ----------
+
+test('a window the conversation is well past is not in force: the count is against that of the model, with no room to tell of', () => {
+  const past = { windows: [], model: null, effort: null, contextLimit: 400_000, compactAt: 367_000, context: { tokens: 788_000, window: 1_000_000, percent: 79 } }
+  const shown = liveContext(past, null) ?? past.context
+  expect(shown).toEqual(past.context)
+  expect(contextCount(shown, past, MESSAGES.en)).toEqual({ text: '788.0k/1M', isWarning: false })
+  expect(topLevel(past)).toBe(90)
+  // what the last response added can take it a little past, before the compaction it brings: the window stands, and is full
+  const over = { ...past, context: { tokens: 410_000, window: 1_000_000, percent: 41 } }
+  expect(liveContext(over, null)).toEqual({ tokens: 410_000, window: 400_000, percent: 100 })
+  expect(contextCount(liveContext(over, null) ?? over.context, over, MESSAGES.en).text).toBe('↓0')
+  // nor does the count going past, in the middle of a response, change the window on screen
+  const near = { ...past, context: { tokens: 399_000, window: 1_000_000, percent: 40 } }
+  expect(liveContext(near, 460_000)).toMatchObject({ window: 400_000, percent: 100 })
+  // and nothing is more than full
+  expect(liveContext({ ...past, contextLimit: null, compactAt: null, context: { tokens: 210_000, window: 200_000, percent: 105 } }, null)?.percent).toBe(100)
 })
 
 // ---------- the model by the id a cloud or a gateway gives it ----------

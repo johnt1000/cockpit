@@ -5,6 +5,15 @@ import { grownLens, lensOf, lensTotal } from './lens'
 import type { Spent } from './spend'
 import { at, BAND, bandAt, breakdown, FULL, HOUR, limits, MIN, NOW, open, ROOM, screenOf, SLOW_MS, storing, usageOf } from './testing'
 
+// ---------- past the window Claude Code tells ----------
+
+// as after a change of model, when Claude Code goes by a wider window than the one it tells
+test('a conversation far past the window it is said to be compacted at is counted against the window of the model', { options: { animations: false } }, async ($, on) => {
+  const context = { tokens: 788_000, window: 1_000_000, percent: 79, breakdown: limits(400_000, 367_000) }
+  const { text } = await open($, on, { context } as never)
+  expect([await text(/^\d+%$/), await text(/\/1M$/), await text(/↓|⚠/)]).toEqual(['79%', '788.0k/1M', undefined])
+})
+
 // ---------- the context, request by request ----------
 
 // Each step of the turn answers with the next of these: the text the model writes, the input of the tools it calls, and the exact total.

@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Detail, Lens } from '../../types'
-import { isCut } from '../band'
+import { isCut, limitsOf } from '../band'
 import { imageExcess, lensOf, lensTotal } from '../lens'
 import { comingWakes } from '../wake'
 import { doneOf } from '../work'
@@ -46,7 +46,9 @@ async function measureLens($: EngineInterface): Promise<Lens | null> {
     if (!lens || !data?.context || gauge.compactions > 0) return null
     // what the band counts and the breakdown does not have yet is the last reply
     const missing = Math.max(0, (liveTarget() ?? data.context.tokens) - lensTotal(lens))
-    return { ...lens, compactAt: data.compactAt ?? null, said: gauge.said - missing }
+    // the rows are of the window in force, as the count on the band
+    const { contextLimit, compactAt } = limitsOf(data)
+    return { ...lens, window: contextLimit ? lens.window : data.context.window, compactAt: compactAt ?? null, said: gauge.said - missing }
   } catch {
     return null
   }

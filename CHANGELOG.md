@@ -11,6 +11,7 @@ What changed in each version of cockpit, newest first. Versions follow [semantic
 - The band names the model in full as a session opens and as you change it, one picked for this session alone too, and no longer as "Default" or by an alias. One picked while a response comes in stands once that is over. The effort follows `/effort`, and is left out while nobody says which one it is: it went on naming the old one until the next request.
 - In the desktop app and in VS Code a session follows what the others read of the quota, shows the ones that wait for you, and is shown to them when it waits. It went by itself, on figures up to an hour old.
 - On Claude Code 2.1.333 the rows of what fills the context open, and `Ctx` stays on the band after a compaction, with its estimate.
+- `Ctx` no longer reads above 100%. With a conversation far past the window Claude Code says it compacts at, which it can say after a change of model while it goes by a wider one, the band measures against the window of the model and drops the `↓`.
 - A session the quota stopped is no longer told as one that failed: its row says when the quota is back, and `◆` calls you to it only if it is still stopped five minutes after that.
 - A window still on an older version of the mod no longer takes the quota of the others back to a figure read before theirs.
 - After the machine sleeps, on Linux and WSL, a window that has reset, an old figure and `❄` show within seconds, and not hours later.

@@ -512,6 +512,20 @@ test('rows closed from elsewhere while they are measured open at the next press'
   await ui.unmount()
 })
 
+test('past the window Claude Code tells, the rows of the context are of the window of the model, with no mark of where it compacts', { options: { animations: false } }, async ($, on) => {
+  storing(on)
+  const base = breakdown() as unknown as { categories: { id: string; tokens: number }[] }
+  // a conversation of 788k, against a window that is said to be 400k
+  const past = { ...base, totalTokens: 788_000, categories: base.categories.map(one => (one.id === 'messages' ? { ...one, tokens: 755_500 } : one)) }
+  const { clock } = await open($, on, { context: { tokens: 788_000, window: 1_000_000, percent: 79, breakdown: past } } as never)
+  const ui = await $.ui.mount(bandAt(100))
+  await ui.press({ key: 'context' })
+  await clock.advance(1)
+  const screen = (await screenOf(ui)).join('\n')
+  expect([screen.includes('fixed'), screen.includes('┆'), screen.includes('↓')]).toEqual([true, false, false])
+  await ui.unmount()
+})
+
 test('the row of an agent names the model its requests ask for, which can leave the one it was started with', { options: { animations: false } }, async ($, on) => {
   on('turn.step', async function* (_: unknown, e: { turnId: string; index: number }) {
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: usageOf(1_000, 0) } as never
