@@ -1,13 +1,13 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { MESSAGES, resolveLocale } from './i18n'
-import { alertLevel, bar, barParts, modelColor, cellWidth, coldCache, contextCount, estimateTokens, fullerModel, icon, isSameAccount, isTipOn, loadedContext, morphFrame, paceEta, readShared, runsOutLabel, timeLabel, topLevel, unusedShare } from './band'
+import { alertLevel, bar, barParts, modelColor, cellWidth, coldCache, contextCount, estimateTokens, fullerModel, icon, isSameAccount, isTipOn, loadedContext, morphFrame, paceEta, readShared, runsOutLabel, shortTokens, timeLabel, topLevel, unusedShare } from './band'
 import { imageExcess, lensCells, lensOf, lensRows, rowGaps, spanWidth, toolName } from './lens'
 import type { Span } from './lens'
 import { isSamePeer, livePeers, readPeer } from './peers'
 import { readSpent, spendRows, sumSpent, toSpent, windowStart, withSpent } from './spend'
 import type { Spent } from './spend'
-import { NONE, age, clean, crewRise, doingOf, ended, forgiven, noticeEnd, rejoined, settled, started, workRows } from './work'
+import { NONE, age, clean, crewRise, doingOf, ended, forgiven, noticeEnd, rejoined, settled, shellLabel, started, workRows } from './work'
 import type { Pulse } from './work'
 import type { Job, Peer, Work } from '../types'
 import { DEMO_MS, SCENES, sceneAt, sceneTime } from './demo'
@@ -165,6 +165,40 @@ test('locale: explicit option, then Claude Code language, then system locale, th
   expect(resolveLocale('auto', null, 'es_ES.UTF-8')).toBe('es')
   expect(resolveLocale('auto', null, 'C')).toBe('en')
   expect(resolveLocale(undefined, null, undefined)).toBe('en')
+  // a name counts wherever it stands, and of two the first one
+  const named = (language: string) => resolveLocale('auto', language, 'fr_FR.UTF-8')
+  expect(['Brazilian Portuguese', 'Simplified Chinese', 'Latin American Spanish', 'American English', '简体中文'].map(named)).toEqual(['pt-BR', 'zh-CN', 'es', 'en', 'zh-CN'])
+  expect(named('Portuguese, with the technical terms in English')).toBe('pt-BR')
+  expect(['Klingon', 'Estonian'].map(named)).toEqual(['fr', 'fr'])
+})
+
+test('a figure short of a million is never written as a thousand thousands', () => {
+  expect([999, 1_000, 999_499, 999_500, 999_999, 1_000_000, 1_260_000].map(n => shortTokens(n, MESSAGES.en))).toEqual(['999', '1k', '999k', '1M', '1M', '1M', '1.3M'])
+})
+
+test('with the animations off nothing moves from one drawing to the next, and a turn still counts as one', { options: { animations: false } }, async ($, on) => {
+  on('session.state', (_: unknown, e: { status: string }) => ({ status: e.status }) as never)
+  on('agent.spawn', () => ({ model: 'claude-haiku-5-5', agentId: 'a1' }) as never)
+  const rateLimits = [{ kind: 'five_hour', percentUsed: 20, resetsAt: at(2 * HOUR) }]
+  const context = { tokens: 80_000, window: 400_000, percent: 20 }
+  const { clock, text, complete } = await open($, on, { context, rateLimits, promptCache: { isWarm: true, expiresAt: NOW + 45_000, recacheTokens: 90_000 } } as never)
+  // the countdown waits for the end of the turn
+  expect(await text(/cache/)).toBe('◷ cache 0:45 · 90k')
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  expect(await text(/cache/)).toBe(undefined)
+  await complete('answer')
+  expect(await text(/cache/)).toBe('◷ cache 0:45 · 90k')
+
+  await $.agent.spawn({ prompt: 'one', description: 'one', subagentType: 'x' } as never)
+  await $.turn.start({ turnId: 'a1', agentId: 'a1', text: '' } as never)
+  expect(await text(/×/)).toBe('×1')
+  const seen = new Set<string>()
+  for (let i = 1; i <= 8; i++) {
+    await clock.advance(1_130)
+    await $.session.measure({ changed: ['context'], context: { ...context, tokens: context.tokens + i }, rateLimits } as never)
+    seen.add(`${await text(/^[·✢✶✻✽]$/)} ${await text(/^▱+$/)}`)
+  }
+  expect([...seen]).toEqual(['✻ ▱▱▱▱'])
 })
 
 const bandAt = (columns: number) => ({ ...BAND, props: { hasSurvey: false, bodyColumns: columns } as never, surface: 'terminal' as const })
@@ -1071,6 +1105,18 @@ test('the list of background tasks has the last word, but for what it does not n
   expect(settled(w, [], 100_000).jobs.map(j => j.id)).toEqual(['new'])
 })
 
+test('a shell goes by its description or its program, and never by its command', () => {
+  const secret = 'curl -H "Authorization: Bearer abc123" https://example.com'
+  expect(shellLabel('Local dev  server', 'npm run dev')).toBe('Local dev server')
+  expect(shellLabel(undefined, 'npm run dev')).toBe('npm')
+  expect(shellLabel(secret, secret)).toBe('curl')
+  expect(shellLabel('', 'TOKEN=abc123 NAME="a b" npm start')).toBe('npm')
+  expect(shellLabel('', 'TOKEN=abc123')).toBe('')
+  expect(shellLabel(undefined, undefined)).toBe('')
+  // the same for one that only the list of background tasks tells of
+  expect(settled(NONE, [{ id: 's', type: 'shell', description: secret, command: secret }], 0).jobs[0]?.label).toBe('curl')
+})
+
 test('the notice of an end is read once, and never from anything but a notice', () => {
   const notice = (status: string) => `<task-notification>\n<task-id>b1</task-id>\n<status>${status}</status>\n<summary>failed</summary>\n</task-notification>`
   expect(noticeEnd(notice('completed'))).toEqual({ id: 'b1', outcome: 'done' })
@@ -1397,6 +1443,15 @@ test('/cockpit turns the band off and on, silently, and the choice is kept', asy
   expect(await text(/^75%$/)).toBe('75%')
   expect(await run('maybe')).toBe('Usage: /cockpit [on|off|demo]')
   expect(await text(/^5h$/)).toBe('5h')
+
+  // a demo ends with the band, and still plays on one already off
+  await run('demo')
+  expect(await text(/^▶ demo/)).toMatch(/demo/)
+  await run('off')
+  expect(await text(/^▶ demo/)).toBe(undefined)
+  expect(await text(/^5h$/)).toBe(undefined)
+  await run('demo')
+  expect(await text(/^▶ demo/)).toMatch(/demo/)
 })
 
 test('a band turned off in another session leaves this one too, and comes back with it', async ($, on) => {
@@ -1868,7 +1923,25 @@ test('every scene of the demo has its line in every language, and none is wider 
     expect(Object.keys(t.demo).sort()).toEqual([...SCENES].sort())
     expect(t.demoJobs.filter(one => one.length > 0 && cellWidth(one) <= 30).length).toBe(5)
     for (const name of SCENES) expect(`${locale} ${name} ${cellWidth(t.demo[name]) <= 100}`).toBe(`${locale} ${name} true`)
+    // it names the item to click as the band does
+    expect(`${locale} ${t.demo.lens.includes(t.context) && (t.context === 'Ctx' || !t.demo.lens.includes('Ctx'))}`).toBe(`${locale} true`)
   }
+})
+
+test('with the animations off the model of the conversation is still marked while it responds', { options: { animations: false } }, async ($, on) => {
+  storing(on, { 'spend:other': [spent('claude-opus-5-5', NOW - HOUR, 300_000)] })
+  on('session.id', () => ({ value: 'mine' }))
+  const rateLimits = [{ kind: 'five_hour', percentUsed: 50, resetsAt: at(3 * HOUR) }, { kind: 'seven_day', percentUsed: 40, resetsAt: at(90 * HOUR) }]
+  const { complete, clock } = await open($, on, { context: ROOM, rateLimits })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'five_hour' })
+  await clock.advance(1)
+  const mark = async () => (await ui.find({ type: 'Text', text: /^✶ $/ }))?.text
+  expect(await mark()).toBe(undefined)
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  expect(await mark()).toBe('✶ ')
+  await complete('answer')
+  expect(await mark()).toBe(undefined)
 })
 
 test('a model at work breathes in the rows of what each model used, with the cells of the band', () => {

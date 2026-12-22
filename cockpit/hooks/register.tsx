@@ -55,6 +55,7 @@ import {
   toShared,
   toWindows,
   topLevel,
+  REST_ICON,
   breath,
   unusedShare,
   windowName,
@@ -67,7 +68,7 @@ import type { View } from './lens'
 import { HEARTBEAT_MS, PEER_PREFIX, isSamePeer, isSilent, livePeers, readPeer, shortTarget } from './peers'
 import { SPEND_PREFIX, isSpendWindow, readSpent, spendRows, sumSpent, toSpent, windowStart, withSpent } from './spend'
 import type { Spent } from './spend'
-import { NONE, agentsOf, clean, crewRise, doingOf, doneOf, ended, forgiven, noticeEnd, rejoined, rested, settled, shownActivity, started, workRows } from './work'
+import { NONE, agentsOf, clean, crewRise, doingOf, doneOf, ended, forgiven, noticeEnd, rejoined, rested, settled, shellLabel, shownActivity, started, workRows } from './work'
 import { AGENT_ICON } from './work'
 import type { Outcome, Pulse } from './work'
 
@@ -641,9 +642,9 @@ function withRise(models: ModelSpend[], now: number): ModelSpend[] {
 }
 
 // The models at work right now: the conversation's while it responds, and those of the agents running.
-function workingModels(state: Activity, jobs: Work, data: Reading, t: Messages): Set<string> {
+function workingModels(isAtWork: boolean, jobs: Work, data: Reading, t: Messages): Set<string> {
   const names = new Set(agentsOf(jobs).flatMap(job => (job.model ? [modelName(job.model, t)] : [])))
-  if (state.phase === 'working' || state.phase === 'compacting') names.add(modelName(data.model, t))
+  if (isAtWork) names.add(modelName(data.model, t))
   return names
 }
 
@@ -1067,6 +1068,8 @@ export const register: Register = (on, options) => {
       // as this session has it
     }
     const next = word === '' ? !current : word === 'off'
+    // a demo plays with the band off as well, but not past the moment it is turned off
+    if (next) await stopDemo($)
     await applyOff($, next)
     try {
       await $.store.set('isOff', next)
@@ -1102,7 +1105,7 @@ export const register: Register = (on, options) => {
     const r = await next(e)
     try {
       const result = (r as { result?: unknown }).result as { backgroundTaskId?: string; taskId?: string; task_id?: string } | undefined
-      const label = e.tool === 'TaskStop' ? '' : e.description || (e.command ?? '').trim().split(/\s/)[0] || ''
+      const label = e.tool === 'TaskStop' ? '' : shellLabel(e.description, e.command)
       if (e.tool === 'Bash' && result?.backgroundTaskId) await taskStarted($, result.backgroundTaskId, 'shell', label, e.agentId)
       if (e.tool === 'Monitor' && result?.taskId) await taskStarted($, result.taskId, 'monitor', label, e.agentId)
       if (e.tool === 'TaskStop' && result?.task_id) await jobEnded($, result.task_id, 'stopped')
@@ -1159,6 +1162,7 @@ export const register: Register = (on, options) => {
         if (tokens > 0) anchor = tokens
       }
       if (isAnimated) await enter($, 'working')
+      else await update($, tick, n => (n + 1) % 1_000_000)
     } else {
       // one that had ended its turn can be sent back to work
       begun.set(e.agentId, await $.clock.now())
@@ -1403,6 +1407,8 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const held = await read($, reading)
+    // read before anything can leave: a demo starts on a band that is off as well, and this is what draws it
+    await read($, tick)
     // a demo draws its scene in place of what the session holds, off or not, and leaves all of it as it is
     const scene = e.props.hasSurvey ? null : await demoScene($, held)
     const data = scene ? scene.data : held
@@ -1411,10 +1417,10 @@ export const register: Register = (on, options) => {
     const { Box, Button, Text } = $.ui.resolve(e)
     // elsewhere a Button is drawn as a native one; in a demo nothing opens
     const isClickable = e.surface === 'terminal' && !scene
-    await read($, tick)
     const now = await $.clock.now()
     const state = scene ? scene.state : await read($, activity)
-    const running = (scene ? scene.effects : await read($, effects)).filter(one => isRunning(one, now))
+    // with the animations off a demo keeps the ✦, which is a sign and not a movement
+    const running = (scene ? scene.effects.filter(one => isAnimated || one.kind === 'fresh') : await read($, effects)).filter(one => isRunning(one, now))
     const t = messagesFor(data)
     const isWorking = state.phase === 'working'
     const isCompacting = state.phase === 'compacting'
@@ -1431,7 +1437,7 @@ export const register: Register = (on, options) => {
     const mark = scene ? scene.mark : ''
     const marks = [agentCount, failCount, waitCount].filter(Boolean).join(' ')
     // agents spend the quota, not this conversation's context
-    const hasTip = (id: string) => isTipOn(id === 'context' ? state : shownState, now)
+    const hasTip = (id: string) => isAnimated && isTipOn(id === 'context' ? state : shownState, now)
     const hasFailed = state.phase === 'failed' && isActive(state, now)
 
     const change = running.find(one => one.kind === 'model')
@@ -1496,7 +1502,7 @@ export const register: Register = (on, options) => {
     if (context) {
       const count = contextCount(context, data, t)
       const base = item('context', t.context, context.percent, true)
-      items.push(isCompacting ? { ...base, bar: squeezedBar(context.percent, state, now), tokens: t.compacting } : { ...base, tokens: count.text, isTight: count.isWarning })
+      items.push(isCompacting ? { ...base, bar: isAnimated ? squeezedBar(context.percent, state, now) : base.bar, tokens: t.compacting } : { ...base, tokens: count.text, isTight: count.isWarning })
     } else if (running.some(one => one.kind === 'level' && one.id === 'context')) {
       // draining after a compaction
       items.push(item('context', t.context, 0))
@@ -1504,7 +1510,8 @@ export const register: Register = (on, options) => {
 
     const isPending = data.windows.length === 0 && !data.hasNoQuota
     const cacheLeft = data.cacheExpiresAt ? data.cacheExpiresAt - now : 0
-    const isResting = !isWorking && !isCompacting
+    // with the animations off the activity stays idle, and the turn tells by itself
+    const isResting = !isWorking && !isCompacting && (scene !== null || !isInTurn)
     const isCounting = isResting && cacheLeft > 0 && cacheLeft <= CACHE_COUNTDOWN_MS
     const cacheText = (hasTokens: boolean) => {
       if (isCounting) {
@@ -1596,7 +1603,7 @@ export const register: Register = (on, options) => {
     const columns = e.props.bodyColumns ?? 80
     const under = (): View => {
       if (open?.kind === 'work') return workRows(jobs, scene ? scene.pulse : pulse, open.peers, t, now, columns, room, isAnimated ? breath(now) : AGENT_ICON)
-      if (open?.kind === 'spend') return { rows: spendRows(open.spend, t, now, columns, room, modelName(data.model, t), workingModels(state, jobs, data, t), isAnimated ? breath(now) : AGENT_ICON), breaks: HEADED }
+      if (open?.kind === 'spend') return { rows: spendRows(open.spend, t, now, columns, room, modelName(data.model, t), workingModels(!isResting, jobs, data, t), isAnimated ? breath(now) : AGENT_ICON), breaks: HEADED }
       return { rows: open?.kind === 'context' && context ? lensRows(aheadLens(open.lens, context.tokens - (data.context?.tokens ?? context.tokens)), t, columns, room) : [], breaks: HEADED }
     }
     const view = under()
@@ -1610,7 +1617,7 @@ export const register: Register = (on, options) => {
           {mark ? <Text color="suggestion">{mark}</Text> : null}
           <Box gap="xs">
             <Text color={hasFailed ? 'error' : tone} bold>
-              {icon(shownState, now)}
+              {isAnimated ? icon(shownState, now) : REST_ICON}
             </Text>
             {isClickable ? (
               <Box key="work-hover">

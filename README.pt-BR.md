@@ -67,16 +67,16 @@ São até sete linhas, ou dez para o que está rodando, e menos em um terminal b
 
   3 agentes · 1 shell
 
-  ✗ Check:api         Haiku 5.5   falhou 14:32                  2m    12k
-  ✻ Review:types      Opus 5.5    Bash  Run unit tests · 6m     9m    84k
-  ✶ Review:tests      Haiku 5.5   pensando                      9m    52k
-  ✶ Find callers      Haiku 5.5   Read  band.ts (+2)            3m    41k
-  ▪ Local dev server              shell                        22m
-  ✓ Read the API      Haiku 5.5   terminou 14:33                1m    18k
+  ✗ Check:api         Haiku 5.5   falhou 14:32                    2m    12k
+  ✻ Review:types      Opus 5.5    Bash  Run unit tests · 6m       9m    84k
+  ✶ Review:tests      Haiku 5.5   pensando                        9m    52k
+  ✶ Find callers      Haiku 5.5   Read  band.ts (+2)              3m    41k
+  ▪ Local dev server              shell                          22m
+  ✓ Read the API      Haiku 5.5   terminou 14:33                  1m    18k
 
   outras sessões
-  ◆ storefront        Opus 5.5    esperando você               12m
-  ▸ tools             Sonnet 5.5  Edit  search.ts · 2 agentes   4m
+  ◆ storefront        Opus 5.5    esperando você                 12m
+  ▸ tools             Sonnet 5.5  Edit  search.ts · 2 agentes     4m
 ```
 
 - A primeira linha soma o que está rodando agora.
@@ -120,8 +120,8 @@ O total é medido. As partes são estimativas do próprio Claude Code, ajustadas
   tokens por modelo desde Dom 11:09, nesta máquina
 
                  5h             7d
-  ✶ Opus 5.5     ▰▰▰▰▱  310k    ▰▰▰▱▱  4,2M  ↑12k
-    Fable 5.2    ▱▱▱▱▱     0    ▰▰▱▱▱    2M
+  ✶ Opus 5.5     ▰▰▰▱▱  310k    ▰▰▰▱▱  4,2M  ↑12k
+    Fable 5.2    ▱▱▱▱▱     0    ▰▱▱▱▱    2M
     Haiku 5.5    ▰▰▱▱▱  134k    ▰▱▱▱▱  900k
 ```
 
@@ -152,7 +152,7 @@ O padrão, `auto`, segue o idioma configurado no Claude Code, depois o do sistem
 
 `/cockpit off` esconde a faixa, os avisos e os atalhos. `/cockpit on` traz tudo de volta, e `/cockpit` sozinho alterna. A escolha fica guardada para as próximas sessões, e as abertas acompanham em até 30 segundos.
 
-`/cockpit demo` mostra na faixa cerca de um minuto de números de exemplo, com uma linha embaixo dizendo o que cada cena mostra: uma resposta chegando, a cota subindo pelos níveis de alerta, o aviso de ritmo, uma janela que renova, a cota que sobraria, o cache, o contexto perto da compactação, agentes trabalhando com as linhas de detalhe abertas, as linhas do que enche o contexto e do que cada modelo usou, e uma troca de modelo. `▶ demo 0:42` fica na faixa enquanto isso. Termina sozinho, com `Esc`, com `/cockpit demo` de novo ou quando você envia uma mensagem. Nada do demo é gravado nem mostrado às outras sessões, e os números da sua sessão continuam guardados e voltam como estavam.
+`/cockpit demo` mostra na faixa cerca de um minuto de números de exemplo, com uma linha embaixo dizendo o que cada cena mostra: uma resposta chegando, a cota subindo pelos níveis de alerta, o aviso de ritmo, uma janela que renova, a cota que sobraria, o cache, o contexto perto da compactação, agentes trabalhando com as linhas de detalhe abertas, as linhas do que enche o contexto e do que cada modelo usou, e uma troca de modelo. `▶ demo 0:42` fica na faixa enquanto isso. Termina sozinho, com `Esc`, com `/cockpit demo` de novo, com `/cockpit off` ou quando você envia uma mensagem. Nada do demo é gravado nem mostrado às outras sessões, e os números da sua sessão continuam guardados e voltam como estavam.
 
 ## Alertas
 

@@ -67,16 +67,16 @@ There are up to seven rows, or ten for what is at work, and fewer in a short ter
 
   3 agents · 1 shell
 
-  ✗ Check:api         Haiku 5.5   failed 14:32                  2m    12k
-  ✻ Review:types      Opus 5.5    Bash  Run unit tests · 6m     9m    84k
-  ✶ Review:tests      Haiku 5.5   thinking                      9m    52k
-  ✶ Find callers      Haiku 5.5   Read  band.ts (+2)            3m    41k
-  ▪ Local dev server              shell                        22m
-  ✓ Read the API      Haiku 5.5   finished 14:33                1m    18k
+  ✗ Check:api         Haiku 5.5   failed 14:32                   2m    12k
+  ✻ Review:types      Opus 5.5    Bash  Run unit tests · 6m      9m    84k
+  ✶ Review:tests      Haiku 5.5   thinking                       9m    52k
+  ✶ Find callers      Haiku 5.5   Read  band.ts (+2)             3m    41k
+  ▪ Local dev server              shell                         22m
+  ✓ Read the API      Haiku 5.5   finished 14:33                 1m    18k
 
   other sessions
-  ◆ storefront        Opus 5.5    waiting for you              12m
-  ▸ tools             Sonnet 5.5  Edit  search.ts · 2 agents    4m
+  ◆ storefront        Opus 5.5    waiting for you               12m
+  ▸ tools             Sonnet 5.5  Edit  search.ts · 2 agents     4m
 ```
 
 - The first row adds up what is at work now.
@@ -120,8 +120,8 @@ The total is measured. The parts are Claude Code's own estimates, scaled so that
   tokens by model since Sun 11:09, on this machine
 
                  5h             7d
-  ✶ Opus 5.5     ▰▰▰▰▱  310k    ▰▰▰▱▱  4.2M  ↑12k
-    Fable 5.2    ▱▱▱▱▱     0    ▰▰▱▱▱    2M
+  ✶ Opus 5.5     ▰▰▰▱▱  310k    ▰▰▰▱▱  4.2M  ↑12k
+    Fable 5.2    ▱▱▱▱▱     0    ▰▱▱▱▱    2M
     Haiku 5.5    ▰▰▱▱▱  134k    ▰▱▱▱▱  900k
 ```
 
@@ -152,7 +152,7 @@ The default, `auto`, follows the Claude Code language setting, then your system 
 
 `/cockpit off` hides the band, its notices and its shortcuts. `/cockpit on` brings it back, and `/cockpit` alone switches. The choice is kept for your next sessions, and the open ones follow within 30 seconds.
 
-`/cockpit demo` plays about a minute of made-up figures on the band, with a line under it saying what each scene shows: a response streaming, the quota climbing through its levels, the pace warning, a window that resets, the quota that would go unused, the cache, the context near compaction, agents at work with their rows open, the rows of what fills the context and of what each model used, and a model change. `▶ demo 0:42` stays on the band meanwhile. It ends by itself, with `Esc`, with `/cockpit demo` again, or when you send a message. Nothing of it is saved or told to other sessions, and the session's own figures are kept and come back as they are.
+`/cockpit demo` plays about a minute of made-up figures on the band, with a line under it saying what each scene shows: a response streaming, the quota climbing through its levels, the pace warning, a window that resets, the quota that would go unused, the cache, the context near compaction, agents at work with their rows open, the rows of what fills the context and of what each model used, and a model change. `▶ demo 0:42` stays on the band meanwhile. It ends by itself, with `Esc`, with `/cockpit demo` again, with `/cockpit off`, or when you send a message. Nothing of it is saved or told to other sessions, and the session's own figures are kept and come back as they are.
 
 ## Alerts
 

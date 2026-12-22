@@ -233,7 +233,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       tight: '↓ wenig Platz, bevor der Kontext von selbst komprimiert wird',
       compacting: 'Die Unterhaltung wird komprimiert',
       compacted: 'Nach dem Komprimieren ist der Zähler bis zur nächsten Antwort eine Schätzung (~)',
-      agents: '×3 Agenten arbeiten, ✗1 fehlgeschlagen, ◆1 Sitzung wartet auf Sie · ctrl+x j öffnet die Zeilen',
+      agents: '×3 Agenten arbeiten, ✗1 fehlgeschlagen, ◆1 Sitzung wartet auf dich · ctrl+x j öffnet die Zeilen',
       lens: 'ctrl+x l oder ein Klick auf Ctx: was den Kontext füllt',
       spend: 'ctrl+x u oder ein Klick auf das Kontingent: die Tokens je Modell',
       model: 'Ein Modellwechsel wird sofort angezeigt',
@@ -274,7 +274,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       compacting: '会話をコンパクション中です',
       compacted: 'コンパクション後は、次の応答までトークン数は概算（~）です',
       agents: '×3 エージェントが作業中、✗1 失敗、◆1 別のセッションが入力待ち · ctrl+x j でこの行を開きます',
-      lens: 'ctrl+x l、または Ctx をクリック：コンテキストの内訳',
+      lens: 'ctrl+x l、または「コンテキスト」をクリック：その内訳',
       spend: 'ctrl+x u、または使用枠をクリック：モデルごとのトークン使用量',
       model: 'モデルの切り替えはすぐに表示されます',
     },
@@ -314,7 +314,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       compacting: '正在压缩对话',
       compacted: '压缩之后，计数为估算值（~），直到下一次回复',
       agents: '×3 个代理在工作，✗1 个失败，◆1 个其他会话在等你 · ctrl+x j 打开这些行',
-      lens: 'ctrl+x l，或点击 Ctx：上下文由什么占用',
+      lens: 'ctrl+x l，或点击“上下文”：由什么占用',
       spend: 'ctrl+x u，或点击额度：各模型用掉的 token',
       model: '切换模型时会即时显示',
     },
@@ -354,7 +354,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       compacting: '대화를 압축하는 중입니다',
       compacted: '압축 후에는 다음 응답 전까지 토큰 수가 추정값(~)입니다',
       agents: '×3 에이전트 작업 중, ✗1 실패, ◆1 다른 세션이 입력을 기다림 · ctrl+x j로 이 행을 엽니다',
-      lens: 'ctrl+x l 또는 Ctx 클릭: 컨텍스트를 채우는 항목',
+      lens: 'ctrl+x l 또는 ‘컨텍스트’ 클릭: 무엇이 채우는지',
       spend: 'ctrl+x u 또는 한도 클릭: 모델별 토큰 사용량',
       model: '모델 변경은 바로 표시됩니다',
     },
@@ -362,23 +362,27 @@ export const MESSAGES: Record<Locale, Messages> = {
   },
 }
 
-// The Claude Code "language" setting is free text ("portuguese", "Português (Brasil)", "ja"...),
-// and a system locale looks like "pt_BR.UTF-8".
-const NAMES: readonly (readonly [RegExp, Locale])[] = [
-  [/^(en(?![a-z])|english|ingl[eê]s)/i, 'en'],
-  [/^(pt(?![a-z])|portugu)/i, 'pt-BR'],
-  [/^(es(?![a-z])|spanish|espa[nñ]ol|castellano)/i, 'es'],
-  [/^(fr(?![a-z])|french|fran[cç]ais)/i, 'fr'],
-  [/^(de(?![a-z])|german|deutsch)/i, 'de'],
-  [/^(ja(?![a-z])|japanese|日本語)/i, 'ja'],
-  [/^(zh(?![a-z])|chinese|mandarin|中文|简体中文)/i, 'zh-CN'],
-  [/^(ko(?![a-z])|korean|한국어)/i, 'ko'],
+// The Claude Code "language" setting is free text ("portuguese", "Brazilian Portuguese", "Português (Brasil)", "ja"...),
+// and a system locale looks like "pt_BR.UTF-8". A code counts at the start alone, a name wherever it stands.
+const NAMES: readonly (readonly [code: RegExp, name: RegExp, locale: Locale])[] = [
+  [/^en(?![a-z])/i, /english|ingl[eê]s/i, 'en'],
+  [/^pt(?![a-z])/i, /portugu/i, 'pt-BR'],
+  [/^es(?![a-z])/i, /spanish|espa[nñ]ol|castellano/i, 'es'],
+  [/^fr(?![a-z])/i, /french|fran[cç]ais/i, 'fr'],
+  [/^de(?![a-z])/i, /german|deutsch/i, 'de'],
+  [/^ja(?![a-z])/i, /japanese|日本語/i, 'ja'],
+  [/^zh(?![a-z])/i, /chinese|mandarin|中文/i, 'zh-CN'],
+  [/^ko(?![a-z])/i, /korean|한국어/i, 'ko'],
 ]
 
 export function matchLocale(text: string | null | undefined): Locale | null {
   if (!text) return null
   const clean = text.trim()
-  return NAMES.find(([pattern]) => pattern.test(clean))?.[1] ?? null
+  const byCode = NAMES.find(([code]) => code.test(clean))?.[2]
+  if (byCode) return byCode
+  // of two names, the first one: "Portuguese, with the technical terms in English"
+  const named = NAMES.map(([, name, locale]) => ({ locale, at: clean.search(name) })).filter(one => one.at >= 0)
+  return named.sort((a, b) => a.at - b.at)[0]?.locale ?? null
 }
 
 // An explicit choice wins, then the Claude Code language, then the system locale, then English.

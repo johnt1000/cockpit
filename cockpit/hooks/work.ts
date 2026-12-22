@@ -56,7 +56,7 @@ export const forgiven = (w: Work): Work => (w.failed.length ? { ...w, failed: []
 
 // The list of background tasks, drawn up as a turn ends, has the last word: what it leaves out is over.
 // It names a workflow but not its agents, and may miss what began as it was drawn up.
-export function settled(w: Work, tasks: readonly { id: string; type: string; description: string }[], now: number): Work {
+export function settled(w: Work, tasks: readonly { id: string; type: string; description: string; command?: string }[], now: number): Work {
   const listed = new Set(tasks.map(task => task.id))
   const hasRun = tasks.some(task => task.type === 'workflow')
   const stays = (job: Job | undefined, depth = 0): boolean =>
@@ -67,9 +67,9 @@ export function settled(w: Work, tasks: readonly { id: string; type: string; des
       (job.runId !== undefined && hasRun) ||
       (job.parentId !== undefined && stays(w.jobs.find(j => j.id === job.parentId), depth + 1)))
   const jobs = w.jobs.filter(job => stays(job))
-  for (const { id, type, description } of tasks) {
+  for (const { id, type, description, command } of tasks) {
     if ((type !== 'shell' && type !== 'monitor') || jobs.some(j => j.id === id)) continue
-    jobs.push({ id, kind: type, label: clean(description), startedAt: null })
+    jobs.push({ id, kind: type, label: shellLabel(description, command), startedAt: null })
   }
   return { ...w, jobs }
 }
@@ -107,6 +107,14 @@ export function clean(text: string): string {
     .replace(/[\p{Extended_Pictographic}\p{Cf}\uFE0F]/gu, '')
     .replace(/[\s\p{Cc}]+/gu, ' ')
     .trim()
+}
+
+// What a shell is called: its description or, with none, the program it runs. Never more of the command, which can hold a
+// secret, in the values set before the program too. Claude Code may give the command itself as the description.
+export function shellLabel(description: string | undefined, command: string | undefined): string {
+  const [said, run] = [clean(description ?? ''), clean(command ?? '')]
+  if (said && said !== run) return said
+  return run.replace(/^(?:\w+=(?:"[^"]*"|'[^']*'|\S*)(?:\s+|$))+/, '').split(' ')[0] ?? ''
 }
 
 // At most 5 cells.

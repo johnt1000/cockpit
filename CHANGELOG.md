@@ -2,6 +2,16 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.14.2 (2026-12-22)
+
+- With `animations` off, or a screen reader on, the icon and the bars hold still while agents work, the prompt cache countdown waits for the end of the turn, and the tokens by model mark the model of the conversation while it responds.
+- `/cockpit off` ends a demo that is playing, and `/cockpit demo` shows on a band that is off.
+- The language setting is understood when the language is not the first word, as in "Brazilian Portuguese" or "Simplified Chinese".
+- In Japanese, Chinese and Korean the demo names the context item as the band does, and the German texts address the person in one way.
+- A background shell whose description is its own command goes by the name of its program, and values set before the program are left out.
+- A figure just short of a million reads `1M`, not `1000k`.
+- The picture and the examples of the README have the colors and the bars the band draws.
+
 ## 0.14.1 (2026-12-21)
 
 - When something the band does in the background fails, it leaves no loose error in the session. A test now makes the band fail on purpose, before a response and in the middle of one, and checks that messages, tools, agents, compactions and responses go on as they would without it.

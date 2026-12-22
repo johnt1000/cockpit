@@ -103,7 +103,8 @@ export function localNumber(n: number | string, t: Messages): string {
 
 // 400000 becomes "400k"; 1000000 becomes "1M".
 export function shortTokens(n: number, t: Messages): string {
-  if (n >= 1_000_000) return `${localNumber(Math.round(n / 100_000) / 10, t)}M`
+  // from where a thousand of thousands would be written
+  if (n >= 999_500) return `${localNumber(Math.round(n / 100_000) / 10, t)}M`
   if (n >= 1_000) return `${Math.round(n / 1_000)}k`
   return String(n)
 }
