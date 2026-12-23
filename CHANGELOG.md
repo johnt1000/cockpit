@@ -2,6 +2,25 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.16.1 (2026-12-22)
+
+Plan mode now says what the next message sends again, the warnings keep to your hours, and on 80 columns the reset of the 5 hours stays.
+
+### What the next message sends again
+
+- With `opusplan`, or `haiku`, going into or out of plan mode shows `❄` by itself when the next request goes to a model that does not hold the conversation, of 50k tokens or more, until you send a message. Past 200k tokens `opusplan` stays on Sonnet in plan mode too, so nothing is said there.
+
+### Warnings
+
+- At rest on 80 columns the band keeps the time the 5-hour window resets: that of the week gives way first.
+- An agent that seems stuck shows as `×3 ⚠ 12m`, with the sign every warning has, in place of `×3 · 12m`.
+- The weekly `⚠` names no hour you do not work: once a week of your hours is counted, an estimate that falls outside them moves on to the next hour you do work, and with none left before the reset it names the day alone. It is never moved back. Where you are at work right now, with two hours or less to go, the time stays as it is.
+- A time is given only up to six hours ahead, and beyond that the weekday: a projection that far is not good to the hour.
+
+### Before a weekend
+
+- `◌` also speaks before a rest that lasts until the reset, such as a weekend: in the last three and a half days, once the week before had three hours of work or less from that moment on. There it goes by your hours alone.
+
 ## 0.16.0 (2026-12-22)
 
 The band says more of what it costs to go on: how long you would be without quota, on 80 columns too, what another model has to read again, and a week that the last day is using up. It interrupts less, and `/cockpit` alone no longer turns it off.
