@@ -250,13 +250,29 @@ def workflow(box, check):
     one.click('×2')
     check.shows('it has a row, with how many of its agents are over and for how long it has run', one, r'Review-loop +workflow 0/2 +\d+s', one.flat)
     check.shows('and so has each of them', one, r'Alpha look +Sonnet.*Beta look +Sonnet', one.flat)
+    # with no file changed there is nothing to load again
+    with open(f'{box.mod}/hooks/demo.ts', 'a', encoding='utf-8') as held:
+        held.write('\n// changed by the walk\n')
     one.type('/reload-plugins')
     box.wait(3)
     check.shows('they are still there after a reload', one, r'×2')
+    # what is loaded again starts with its rows closed
+    one.click('×2')
     check.shows('the next one is counted past the half minute, and those before it as over', one, r'workflow 2/3 +\d+s', one.flat, seconds=30)
     box.wait(12)
     check.shows('and it stays', one, r'×1')
     check.shows('all of it leaves as the workflow ends', one, r'^(?!.*[×▪]\d).*5h', seconds=30)
+
+
+@part
+def leftover(box, check):
+    """An agent that is over is still listed while a command it left behind runs."""
+    one = box.session(args=['--permission-mode', 'default', '--allowedTools', 'Agent', 'Bash'])
+    shell = call('Bash', command='sleep 70', description='Serve things', run_in_background=True)
+    one.type(f"say hi ;; {limits(30)} ;; {call('Agent', description='Start server', prompt=shell, subagent_type='general-purpose', run_in_background=True)}")
+    check.shows('the command an agent left behind is told', one, r'▪1', seconds=30)
+    box.wait(35)
+    check.shows('and the agent itself, which is over, is not', one, r'^(?!.*×).*▪1')
 
 
 @part
