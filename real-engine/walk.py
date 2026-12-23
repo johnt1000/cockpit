@@ -212,7 +212,24 @@ def agents(box, check):
     check.shows('an agent at work is counted', one, r'×1')
     one.click('×1')
     check.shows('and has a row', one, r'1 agent\b.*Look around', one.flat)
+    one.type('/clear')
+    box.wait(2)
+    check.shows('it goes on over a /clear', one, r'×1')
     check.shows('it leaves the band when it is over', one, r'^(?!.*×1).*5h', seconds=45)
+
+
+@part
+def background(box, check):
+    one = box.session(args=['--permission-mode', 'default', '--allowedTools', 'Bash'])
+    one.type(f"say hi ;; {limits(30)} ;; {call('Bash', command='sleep 25', description='Build the whole thing slowly', run_in_background=True)}")
+    check.shows('a command left running is told with the session at rest', one, r'▪1')
+    one.click('▪1')
+    check.shows('and has a row, by its whole name', one, r'Build the whole thing slowly +shell', one.flat)
+    one.click('▪1')
+    one.type('/clear')
+    box.wait(2)
+    check.shows('it goes on over a /clear', one, r'▪1')
+    check.shows('it leaves the band when it is over', one, r'^(?!.*▪1).*5h', seconds=45)
 
 
 @part
