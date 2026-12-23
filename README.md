@@ -40,13 +40,14 @@ The rest comes only when there is something to tell:
 | You see | It means | You can |
 | --- | --- | --- |
 | `×2 ⚠ 12m` | One of the 2 agents at work has written nothing for a long time: it has been on the same step for 12 minutes | Look at the rows: `ctrl+x`, then `j` |
+| `▪1 7m` | A command has been running in the background for 7 minutes | The same rows say which |
 | `✗1` | An agent failed since your last message | The same rows say which |
 | `… 45s` | Nothing has come from the model for 45 seconds | Wait a little, or stop it and ask again |
 | `Bash 3m`, `2m` | A tool has been running for 3 minutes, or the response has taken 2 | |
 | `◆ storefront 12m` | Your session in that folder has waited 12 minutes for your answer, or stopped on an error then | Go to it |
 | `⇄` | Another session is at work in the very folder of this one | Mind that both can change the same files |
 | `⚠ out 22:10`, `⚠ 35 min` | At this pace the quota runs out at 22:10, or in 35 minutes, before it resets | Lower the effort, or start the next task on a lighter model |
-| `━━━─── ↺ 23:30` in red | The quota is used up until then, and the bar fills as that comes closer | |
+| `100% ↺ 23:30` in red | The quota is used up until then | |
 | `◌ ~45% will go unused` | The week resets within a day and a half, or with little but days off in between, and at this pace that much of it is lost | Do the heavy work now |
 | `↑3` | The quota went up 3 points at the last reading, or since the agents at work began | |
 | `✦` | The window has just reset | |
@@ -74,12 +75,13 @@ On a narrow terminal the items stand closer, and the same signs come with fewer 
 | `~37%` | A figure nobody has read in the last hour, or a `~0%` after a reset that came with no session at work. The quota is the whole account's, so the real one may be higher: `⚠` can stay, and `◌` leaves. In a session you have just opened, the last figures another one read stand dimmed, with a `~` and the reset of each, until its first response: that of the 5-hour window for an hour after it was read, that of the week for a day. They open no rows, and may be of another account if you use more than one. |
 | `↑1` | The window went up 1 percentage point in the last reading. In bold when a response took five points of the 5 hours or more. Shown for one minute; while agents work, it adds up from when they started. The quota is the whole account's, so other open sessions count too. |
 | `×2` | Agents working now, from a workflow or the Agent tool. The icon moves while there are any. In `×2 ⚠ 12m`, one of them has written nothing for ten minutes, with no agent of its own at work and no command still within its time limit; it has been on the same step for twelve. |
+| `▪1 7m` | Commands and workflows running in the background, and for how long the first of them has. It shows at rest too. A monitor is left out: it waits for something to happen. |
 | `✗1` | Agents that failed since your last message. It goes away when you send the next one. |
 | `… 45s`, `Bash 3m`, `2m` | One of the three, while a response takes its time. `… 45s`: a request is open and nothing has come of it for that long, from 30 seconds on, and in color from three minutes: a model can think for a while with nothing told of it. It takes the animations, which are what hears the text come in. `Bash 3m`: the tool the response waits for, from a minute on, without the time a permission took; of several at once only the time of the response is told; not for agents, which are counted, nor for what waits for you. `2m`: how long the response has taken, from a minute on. |
 | `>200k` | The setting is `opusplan`, plan mode is on and the conversation is past 200k tokens: the requests go to Sonnet, though Claude Code still names Opus. Known where Claude Code tells a mod of the switch into plan mode. |
 | `⇄` | Another session of this machine is at work in the very folder of this one. Two folders of the same name are not taken for one. |
 | `◆ storefront` | Another session of this machine, by the folder of its project, stopped until you answer a question or a permission, or by a response that failed in the last half hour. After the name, or the number, how long the one that has waited longest has done so, from a minute on. `◆2` when there are more: the rows of [what is at work](#what-is-at-work) say which. It takes a few seconds to show, or up to half a minute when no other session was at work in the last minute. With the quota used up, a failure is told in the rows alone. A session the quota stopped goes on by itself when that is back; one still stopped five minutes later counts here, for half an hour. |
-| `23:30`, `Thu`, `40 min` | When the window resets, in your local time: the minutes left in its last hour, the time within twelve hours, and the day alone beyond that. Beside a `⚠` it has a `↺` before it, to be told from the time the quota runs out, and the hour as well where both fall on the same day. With the quota used up, `↺` and the whole moment say until when, counted down in the last five minutes, and the bar is the time gone by until then, in place of the figure; with both windows used up, only the one that comes back last says so. With usage credits on, work goes on past it and is billed. |
+| `23:30`, `Thu`, `40 min` | When the window resets, in your local time: the minutes left in its last hour, the time within twelve hours, and the day alone beyond that. Beside a `⚠` it has a `↺` before it, to be told from the time the quota runs out, and the hour as well where both fall on the same day. With the quota used up, `↺` and the whole moment say until when, counted down in the last five minutes; with both windows used up, only the one that comes back last says so. With usage credits on, work goes on past it and is billed. |
 | `⚠ out Wed 13:00` | At the current pace, the window runs out at that time, before it resets. With `↺` beside it, you see for how long you would be without quota. In the last hour it says in how many minutes, and more than six hours ahead only the weekday. In the 5-hour window, what the last twenty minutes used counts as well, so that a burst of agents is told in time. The weekly one warns later, since nights and days off slow the pace down, and once the mod has counted a week of your hours it goes by them too: a weekend ahead is not taken for work, nor one behind for a slow start. After three days or more with next to no use, it leaves your hours aside for a few days. The weekly one also counts what the last day used: where another day like it would use the week up well before the reset, it warns, so that a day of many agents is told in time, after a limit reset too. That part stays quiet before a day off, when, by your hours, the next twenty-four have less than an hour of work in them, as long as the week is on course to end under 90%. Once a week of your hours is counted, the weekly one names no hour you do not work: an estimate that falls in the night or on a day off moves on to your next hour of work, going by the week before, and where none is left before the reset it names the day alone. Where you are at work right now with two hours or less to go, the time stays as it is. |
 | `◌ ~45% will go unused` | At the current pace, that much of the weekly quota will still be unused when the window resets, and it does not carry over. Shown in the last day and a half, from 25% up. Before days off it shows sooner: in the last three and a half days, once your hours say that three hours of work or less are left before the reset. |
 | `✦` | The window has just reset. Shown for a few seconds. |
@@ -184,8 +186,8 @@ The total is measured. The parts are Claude Code's own estimates, scaled so that
 ```
 ✻ Opus 5.5 ◑    5h ━━─┼── 37% 04:30    7d ━━╾┼── 42% Thu    Ctx ━───── 13% 50.6k/400k
 
-  5h  37%  0.6×  ends at ~62%  resets 04:30 · 2h00
-  7d  42%  0.8×  ends at ~81%  resets Thu 21:00 · 3d
+  5h  ━━━━╾──┼────  37%  0.6×  ends at ~62%  resets 04:30 · 2h00
+  7d  ━━━━━─┼─────  42%  0.8×  ends at ~81%  resets Thu 21:00 · 3d
   this session: ~64% of what this machine used in the 5 hours
 
   tokens by model since Sun 11:09, on this machine
