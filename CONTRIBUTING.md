@@ -60,7 +60,7 @@ Name parts to run only those, as in `python3 real-engine/walk.py others command`
 
 What stands on `main` is what people install, from the moment it is pushed, and each of them gets a version number only once: what is mended under the same number never reaches whoever took it first. So the version goes up in the last commit, once the CI has passed on those before it.
 
-`main` takes only a commit whose check named `passed` is green. A push to `next` runs the CI and reaches nobody: `git push origin HEAD:next` first, then `git push origin HEAD:main`, with the same commits, once it is green.
+`main` takes only a commit whose check named `passed` is green. A push to `next` runs the CI and reaches nobody: `git push origin HEAD:next` first, then `git push origin HEAD:main`, with the same commits, once it is green. A commit that has passed is not tried again on `main` or under a tag; one that a merge made is.
 
 The version stands in `cockpit/.claude-plugin/plugin.json` and at the top of `CHANGELOG.md`. A tag such as `v0.14.2` makes the release, with the text of that version in the changelog, after every check has passed on its commit. It fails when the three do not agree, or when the commit of the tag is not on `main`.
 

@@ -12,7 +12,31 @@ permissions:
   contents: read
 
 jobs:
+  # main and a tag take a commit that next has tried: where this very one has passed, once is enough. A merge makes one that nobody has seen, and
+  # a morning has a new Claude Code to try
+  known:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      has-passed: ${{ steps.look.outputs.has-passed }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IS_LATER: ${{ github.event_name == 'push' && github.ref != 'refs/heads/next' }}
+        run: |
+          passed=0
+          if [ "$IS_LATER" = true ]; then
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq .total_count) || passed=0
+          fi
+          echo "$GITHUB_SHA: $passed green runs"
+          if [ "$passed" -gt 0 ]; then echo "has-passed=true" >> "$GITHUB_OUTPUT"; fi
+
   test:
+    needs: known
+    if: needs.known.outputs.has-passed != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -46,6 +70,8 @@ jobs:
   # the mod in the real Claude Code, in a terminal, with a made-up server for the API: what the tests answer in its place.
   # It reads the screen against the clock: where a job fails with nothing changed, run that job again
   engine:
+    needs: known
+    if: needs.known.outputs.has-passed != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -63,6 +89,8 @@ jobs:
       - run: python3 real-engine/walk.py
 
   picture:
+    needs: known
+    if: needs.known.outputs.has-passed != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -79,11 +107,15 @@ jobs:
 
   # the one check that the protection of main asks for: the jobs and versions above can change without touching it
   passed:
-    needs: [test, engine, picture]
+    needs: [known, test, engine, picture]
     # always: a rule takes a skipped check for a passed one, so this one runs after a failure too
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Every required job passed
-        run: '[ "${{ needs.test.result }} ${{ needs.engine.result }} ${{ needs.picture.result }}" = "success success success" ]'
+        env:
+          RESULTS: ${{ needs.test.result }} ${{ needs.engine.result }} ${{ needs.picture.result }}
+          HAS_PASSED: ${{ needs.known.outputs.has-passed }}
+        # skipped counts only for a commit that has passed before
+        run: '[ "$RESULTS" = "success success success" ] || { [ "$HAS_PASSED" = true ] && [ "$RESULTS" = "skipped skipped skipped" ]; }'
