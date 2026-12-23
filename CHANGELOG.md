@@ -9,6 +9,9 @@ The agents of a workflow no longer vanish. Since 0.21.0 the band dropped them wi
 - `×5` stays for as long as they work: at rest, with the rows open and over `/reload-plugins`.
 - A workflow has its time and how many of its agents are over (`1/3`), and is not counted beside them as well.
 - The last agent of a workflow leaves its `✓`, even when the workflow is told to be over first.
+- An agent that is over is no longer counted for as long as a command it left behind runs, as it was since 0.21.0.
+- After `/reload-plugins`, the agents already at work are followed again: the tool each one is in, and its tokens.
+- What the quota went up by (`↑6`) leaves a minute after the last agent is over, with the session at rest too.
 - What nobody saw start says for how long it has been known (`~7m`). A monitor, which only waits, comes last.
 - [PHILOSOPHY.md](PHILOSOPHY.md) says what cockpit is for, and what to ask before adding to it.
 
