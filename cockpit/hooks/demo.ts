@@ -204,7 +204,7 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
           kind: 'context',
           lens: {
             parts: { fixed: 32_000, attachments: 20_000, messages: 46_000, tools: 150_000 },
-            tops: { tools: [{ name: 'Read', tokens: 96_000 }, { name: 'Bash', tokens: 31_000 }], fixed: [{ name: 'System tools', tokens: 14_000 }, { name: 'Memory files', tokens: 9_000 }] },
+            tops: { tools: [{ name: 'Read', tokens: 96_000, grew: 31_000 }, { name: 'Bash', tokens: 31_000 }], fixed: [{ name: 'System tools', tokens: 14_000 }, { name: 'Memory files', tokens: 9_000 }] },
             window: WINDOW,
             compactAt: COMPACT_AT,
             grew: { fixed: 0, attachments: 0, messages: 4_000, tools: 38_000 },
@@ -218,6 +218,7 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
               from: origin - 96 * HOUR,
               mine: 38,
               most: { name: 'storefront', share: 41 },
+              now: { name: 'api', share: 70 },
               models: [
                 { name: modelName(BEFORE, t), fresh: [420_000, 6_100_000], share: [83, 85] },
                 { name: modelName(AFTER, t), fresh: [130_000, 2_400_000], share: [15, 13] },

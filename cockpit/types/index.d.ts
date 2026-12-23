@@ -118,7 +118,8 @@ export type Work = {
 
 // what fills the context
 export type LensPart = 'fixed' | 'attachments' | 'messages' | 'tools'
-export type Named = { name: string; tokens: number }
+// `grew`: how much of it came in this response, for the one that brought most
+export type Named = { name: string; tokens: number; grew?: number }
 export type Lens = {
   parts: Record<LensPart, number>
   // the heaviest names inside two of the parts, heaviest first
@@ -139,9 +140,9 @@ export type ModelSpend = { name: string; fresh: number[]; share?: number[] }
 // `from`: when the longest window began, or when the mod began to write, if later
 // `mine`: the part of this session in what this machine used of the 5-hour window, by weight, from 0 to 100; null with nothing used
 // `most`: the other session that has the largest part of it, by the folder of its project, where that is known
-export type Spend = { windows: string[]; from: number; models: ModelSpend[]; mine?: number | null; most?: Part | null }
-// `isNamesake`: that folder has the name of the one of this session
-export type Part = { name: string; share: number; isNamesake?: boolean }
+export type Spend = { windows: string[]; from: number; models: ModelSpend[]; mine?: number | null; most?: Part | null; now?: Part | null }
+// `isNamesake`: that folder has the name of the one of this session; `isMine`: it is this session
+export type Part = { name: string; share: number; isNamesake?: boolean; isMine?: boolean }
 // the folder of the project of a session, kept in $.store beside what it wrote down. `of`: the id it had before the last /clear
 export type Folder = { name: string; of?: string }
 

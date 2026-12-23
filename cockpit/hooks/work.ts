@@ -370,7 +370,8 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
   })
 }
 
-// How many of each kind are at work, or have just finished when none is, and how many other sessions there are to tell of. The conversation has its
+// How many of each kind are at work, or have just finished when none is, and how many other sessions are at work: those that need
+// the person have their rows right under it. The conversation has its
 // row and is not counted.
 function countsOf(w: Work, peers: number, t: Messages, now: number): string {
   const isOver = w.jobs.length === 0
@@ -385,9 +386,10 @@ function countsOf(w: Work, peers: number, t: Messages, now: number): string {
 export type Message = { turns: Turns; isOver: boolean }
 
 // The counts, and what the message took as far as it fits. A conversation at work, alone, needs no count.
-function title(w: Work, peers: number, isInTurn: boolean, message: Message | null, t: Messages, now: number, columns: number): string {
-  const counts = countsOf(w, peers, t, now)
-  const head = counts || (isInTurn || (message && !message.isOver) ? '' : t.work.empty)
+function title(w: Work, peers: readonly Peer[], isInTurn: boolean, message: Message | null, t: Messages, now: number, columns: number): string {
+  const counts = countsOf(w, peers.filter(one => one.status === 'busy').length, t, now)
+  // one that only has something for the person says so in its own row
+  const head = counts || (isInTurn || peers.length > 0 || (message && !message.isOver) ? '' : t.work.empty)
   const said = message ? messageLine(totalOf(message.turns), message.isOver, t, columns - (head ? cellWidth(head) + 3 : 0)) : ''
   return [head, said].filter(Boolean).join(' · ')
 }
@@ -440,7 +442,7 @@ export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: read
   const over = doneOf(w, now).map(one => endedRow(one, false, t, now))
   const atWork = (hasOwn: boolean): Told[] => [...jobRows(jobs.filter(isStuck)), ...(hasOwn ? own : []), ...jobRows(jobs.filter(j => !isStuck(j))), ...waking, ...others]
 
-  const said = title(w, peers.length, here !== null, message, t, now, columns - 2)
+  const said = title(w, peers, here !== null, message, t, now, columns - 2)
   const isAny = needs.length + own.length + atWork(false).length + over.length > 0
   const isHeaded = said !== '' && (isAny ? rows > 3 : true)
   const room = rows - (isHeaded ? 1 : 0)
@@ -467,8 +469,7 @@ export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: read
 
 // What the band says of the response coming in: that nothing has come for a while, or the tool it waits for.
 export type Turn = { isOpen: boolean; doing: Doing | null; startedAt: number; heardAt: number; isStreaming: boolean; toolAt: number | null; tools?: readonly string[] }
-// `isLasting`: a tool that has been at it for a minute or more
-export type Sign = { text: string; isQuiet: boolean; isLong: boolean; isLasting?: boolean }
+export type Sign = { text: string; isQuiet: boolean; isLong: boolean }
 // most tools are over sooner, and would only flicker
 export const TOOL_SHOWN_MS = 5_000
 const SILENCE_MS = 30_000
@@ -485,8 +486,7 @@ export function turnSign(turn: Turn, now: number, t: Messages, isStill = false):
   if (toolAt === null || !doing || now - toolAt < TOOL_SHOWN_MS || [doing.tool, ...tools].some(name => NOT_WAITED.test(name))) return null
   // of several at once nothing tells which is still running
   const tool = new Set(tools).size > 1 ? t.lens.tools : cut(doing.tool, TOOL_MAX)
-  const isLasting = now - toolAt >= 60_000
-  return { text: isStill && !isLasting ? tool : `${tool} ${age(now - toolAt)}`, isQuiet: false, isLong: false, isLasting }
+  return { text: isStill && now - toolAt < 60_000 ? tool : `${tool} ${age(now - toolAt)}`, isQuiet: false, isLong: false }
 }
 
 // The row of the conversation among what is at work, or null with no turn open. Its step is the tool it waits for, or the model since it was last

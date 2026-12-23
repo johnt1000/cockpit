@@ -45,7 +45,7 @@ import type { BarPart, Fit } from '../band'
 import type { Messages } from '../i18n'
 import { fit, grownLens, HEADED, lensNotes, lensRows, rowGaps } from '../lens'
 import type { Span, View } from '../lens'
-import { dueShare, forecast, isOnCourse, unusedShare } from '../pace'
+import { dueShare, forecast, unusedShare } from '../pace'
 import { isSpendWindow, spendRows } from '../spend'
 import { quotaRows } from '../quota'
 import { CALL_SIGNS } from '../peers'
@@ -72,7 +72,8 @@ const NAME_LEAST = 10
 // from this much of the context on, the bar shows where it is compacted
 const STOP_FROM = 50
 
-// `isCalm`: a window used no faster than it passes, where a high figure is no warning until it is near the end
+// `isCalm`: a window whose pace is known and does not end it early. A high figure asks for nothing there until it is near the end: in color, a point
+// or two ahead of the clock, it would take the only one there is from what is alive
 const alertOf = (p: number, top = 90, isCalm = false) => (p >= top ? 'error' : p >= 70 && !isCalm ? 'warning' : null)
 
 // Claude Code refuses the whole band for one control character in it: a name that holds one is drawn with a blank in its place.
@@ -181,7 +182,8 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const tasks = tasksOf(jobs)
   const tasksFor = crewAge(tasks, now)
   const failures = jobs.failed.filter(one => one.kind === 'agent').length
-  const waiters = scene ? scene.waiters : await readWaiters($)
+  // of what needs the person the band has the most pressing: with an agent of this session failed, only another one that waits stands beside it
+  const waiters = (scene ? scene.waiters : await readWaiters($)).filter(one => failures === 0 || one.call === 'waiting')
   const hasNeighbor = scene ? scene.hasNeighbor : (await readNeighbors($)) > 0
   // the tool in use, or that the model has gone quiet
   const turn = isCompacting ? null : turnSign(scene ? (scene.turn ?? { ...mainTurn, isOpen: false }) : mainTurn, now, t, !chosen.isAnimated)
@@ -203,14 +205,14 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const waitedFor = Math.max(0, ...waiters.map(one => now - one.since))
   const waited = waitedFor >= 60_000 ? ` ${age(waitedFor)}` : ''
   // What is alive has one place, right after the model, and is lit: the agents or, with none, the tool in use, and what runs in the background.
-  // `room`: what there is of it for what takes the place of nothing else. The least is for the tool or for how long the agents have been at it;
-  // with more, a tool that has lasted a minute stands beside the agents. The time of a command in the background is then in the rows alone.
-  const headOf = (d: Fit, room: 0 | 1 | 2): Run[][] => {
+  // One time is enough there: that of the agents, or of the tool, or of the command. The rows have the others.
+  // `hasRoom`: for the tool or for how long the agents have been at it, which take the place of nothing else.
+  const headOf = (d: Fit, hasRoom: boolean): Run[][] => {
     const pieces: Run[][] = [nameParts.map((part, i): Run => ({ key: `name-${i}`, text: part.text, color: part.isParticle ? 'warning' : change ? tone : 'text', isBold: !part.isParticle }))]
-    if (turn && (turn.isQuiet || ((room > 0 || scene !== null) && !atWork) || (room === 2 && turn.isLasting))) pieces.push([{ key: 'turn', text: turn.text, ...(turn.isLong ? toneOf('turn', 'warning') : { color: 'text' as const }) }])
+    if (turn && (turn.isQuiet || ((hasRoom || scene !== null) && !atWork))) pieces.push([{ key: 'turn', text: turn.text, ...(turn.isLong ? toneOf('turn', 'warning') : { color: 'text' as const }) }])
     const count: Run = { key: 'count', text: `×${atWork}`, color: 'text' }
     // of one that has stopped the ⚠ says for how long, and that alone: the count stays out of its color
-    if (atWork) pieces.push([count, stuck === null ? { key: 'crew', text: room ? agentsAge(jobs, now) : '', color: 'text' as const } : { key: 'stuck', text: ` ⚠ ${age(stuck)}`, ...toneOf('stuck', 'warning') }].filter(run => run.text !== ''))
+    if (atWork) pieces.push([count, stuck === null ? { key: 'crew', text: hasRoom ? agentsAge(jobs, now) : '', color: 'text' as const } : { key: 'stuck', text: ` ⚠ ${age(stuck)}`, ...toneOf('stuck', 'warning') }].filter(run => run.text !== ''))
     // a command left running: with the rest of the band still, it is what says that something is going on
     if (tasks.count) pieces.push([{ key: 'tasks', text: `▪${tasks.count}${d.longBars && !atWork ? tasksFor : ''}`, color: 'text' }])
     if (failures) pieces.push([{ key: 'failed', text: `✗${failures}`, ...toneOf('failed', 'error') }])
@@ -266,7 +268,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     const rise = crewRise(jobs, w) || (w.roseAt !== undefined && now - w.roseAt < RISE_VISIBLE_MS ? (w.rise ?? 0) : 0)
     const isSoon = ahead.out !== null && ahead.out > now && ahead.out - now <= 3_600_000
     const out = ahead.out === null ? '' : isSoon ? minutesLeft(ahead.out, now, t) : runsOutLabel(ahead.out, now, t, ahead.isDayOnly)
-    const base = item(id, windowName(id, t), percent, { isCalm: isOnCourse(ahead), isGuess, due: dueShare(w, now, rhythm) })
+    const base = item(id, windowName(id, t), percent, { isCalm: ahead.out === null && ahead.end !== null, isGuess, due: dueShare(w, now, rhythm) })
     items.push({
       ...base,
       rise: rise > 0 ? `↑${localNumber(rise, t)}` : '',
@@ -332,7 +334,8 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     const isHot = hot === one.id
     const color = one.alert === 'error' || one.isSpent ? 'error' : one.alert || one.out || one.isTight ? 'warning' : 'suggestion'
     const quiet: Pick<Span, 'color' | 'isDim'> = isHot ? { color } : { isDim: true }
-    const inBar = (part: BarPart['tone']): Pick<Span, 'color' | 'isDim'> => (part === 'empty' ? { color: 'subtle' } : part === 'due' ? { isDim: true } : part === 'gained' && !isHot ? { color: 'text' } : quiet)
+    // what is used and the stroke of the pace are values, and the line under them is a label: the fainter gray of a theme is lost on many a background
+    const inBar = (part: BarPart['tone']): Pick<Span, 'color' | 'isDim' | 'isBold'> => (part === 'empty' ? { isDim: true } : { color: isHot && part !== 'due' ? color : 'text', ...(part === 'gained' ? { isBold: true } : {}) })
     const pieces: Run[][] = [
       [{ key: 'label', text: one.label, ...quiet }],
       d.bars ? bar(one.bar.percent, { ...one.bar, cells: d.longBars ? CELLS : SHORT_CELLS }).map(({ text, tone: part }, i): Run => ({ key: `${part}-${i}`, text, ...inBar(part) })) : [],
@@ -374,10 +377,10 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const markOf = (d: Fit): string => (scene ? `▶ ${d.words ? 'demo ' : ''}${scene.left}` : '')
   // between the groups; the icon comes with a space after it
   const gapOf = (d: Fit): number => (d.air ? 4 : 2)
-  const widthAt = (d: Fit, room: 0 | 1 | 2): number => {
+  const widthAt = (d: Fit, hasRoom: boolean): number => {
     const groups = [
       cellWidth(markOf(d)),
-      2 + widthOf(headOf(d, room)) + (data.effort ? 2 : 0),
+      2 + widthOf(headOf(d, hasRoom)) + (data.effort ? 2 : 0),
       isPending && d.words ? cellWidth(t.quotaPending) : 0,
       ...items.map(one => widthOf(piecesOf(one, d))),
       cellWidth(cacheText(d)),
@@ -386,12 +389,13 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     return groups.reduce((n, cells) => n + cells, gapOf(d) * (groups.length - 1))
   }
   const { bodyColumns = Number.POSITIVE_INFINITY } = e.props
-  const least = pickFit(e.props.bodyColumns, d => widthAt(d, 0))
+  const least = pickFit(e.props.bodyColumns, d => widthAt(d, false))
   // the tool in use comes and goes, and what stands on the band stays as it is: nothing leaves for it but the wider space
-  const { shape, room: spare } = ([2, 1] as const).flatMap(room => [least, { ...least, air: false }].map(d => ({ shape: d, room }))).find(one => widthAt(one.shape, one.room) <= bodyColumns) ?? { shape: least, room: 0 as const }
+  const roomy = [least, { ...least, air: false }].find(d => widthAt(d, true) <= bodyColumns)
+  const shape = roomy ?? least
   const isWorkingNow = isAtWork(shownState)
   if (e.surface === 'terminal' && !scene) {
-    sight.hasTool = spare > 0 && atWork === 0
+    sight.hasTool = roomy !== undefined && atWork === 0
     sight.hasCount = items.some(one => one.id === 'context' && Boolean(one.count) && (shape.words || one.isTight === true))
     sight.told = toldAt(state, jobs, now, turn)
   }
@@ -420,7 +424,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     const one = glint?.id === id ? glint : undefined
     return one ? lit(pieces, glintAt(one, now, widthOf(pieces))) : pieces
   }
-  const head = headOf(shape, spare)
+  const head = headOf(shape, roomy !== undefined)
   const name = spaced((waiters.length ? [...head.slice(0, -1), ...shone('waiting', head.slice(-1))] : head).map(piece => piece.map(run => written(run, { isOpen: open?.kind === 'work', hasHover: isClickable }))))
 
   const opener = (key: string, kind: Detail['kind'], inside: ReturnType<typeof written>) =>
@@ -481,7 +485,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
       // where each window stands, and under it what was used of them
       // on a short terminal the models have their rows first: the band has the windows as well, and the part of this session goes before them
       const forUsed = Math.min(DETAIL_ROWS, maxRows - 1, Math.max(2, open.spend.models.length + 2))
-      const quota = quotaRows(data.windows, rhythm, t, now, columns, open.spend.mine ?? null, isOld, { most: open.spend.most, readAt: data.readAt }).slice(0, Math.max(0, maxRows - 1 - forUsed))
+      const quota = quotaRows(data.windows, rhythm, t, now, columns, open.spend.mine ?? null, isOld, { most: open.spend.most, latest: open.spend.now, readAt: data.readAt }).slice(0, Math.max(0, maxRows - 1 - forUsed))
       const used = spendRows(open.spend, t, now, columns, forUsed, modelName(data.model, t), workingModels(!isResting, jobs, data, t), beat)
       return { rows: [...quota, ...used], breaks: [0, quota.length, quota.length + 1] }
     }

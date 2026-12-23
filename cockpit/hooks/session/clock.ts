@@ -86,7 +86,7 @@ async function passMinute($: EngineInterface): Promise<void> {
 // What the band tells by the clock alone, as it would be written now. The minute is for whatever else goes by it. With no room for the tool in
 // use its seconds are nothing to draw for, and its name still is: another may fit.
 export function toldAt(state: Activity, jobs: Work, now: number, sign: Sign | null): string {
-  const said = !sign ? '' : sign.isQuiet || sign.isLasting || sight.hasTool ? sign.text : (sign.text.split(' ')[0] ?? '')
+  const said = !sign ? '' : sign.isQuiet || sight.hasTool ? sign.text : (sign.text.split(' ')[0] ?? '')
   const stuck = stuckFor(jobs, pulse, now)
   const took = state.phase === 'compacting' && now - state.since >= 10_000 ? age(now - state.since) : ''
   return [said, gauge.isMeasured && gauge.streamed === 0, agentsAge(jobs, now), crewAge(tasksOf(jobs), now), stuck === null ? '' : age(stuck), took, Math.floor(now / 60_000)].join('|')

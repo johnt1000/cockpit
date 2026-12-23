@@ -201,7 +201,7 @@ test('the other sessions that wait for the person come before anything else, and
   const live = livePeers(PEERS, NOW)
   const view = workRows(NONE, new Map(), live, MESSAGES.en, NOW, 100, 10)
   expect(plain(view.rows)).toEqual([
-    '  3 other sessions',
+    '  2 other sessions at work',
     '  ◆ storefront  Opus 5.5    waiting for you                   12m',
     '  ▸ tools       Sonnet 5.5  Edit  search.ts · 2 agents         4m',
     '  ▸ cms         Opus 5.5    1 agent                            2m',
@@ -211,7 +211,7 @@ test('the other sessions that wait for the person come before anything else, and
   const full = workRows(CROWD, CROWD_PULSE, live, MESSAGES.en, NOW, 120, 10)
   expect(full.rows.length).toBe(10)
   const lines = plain(full.rows)
-  expect(lines[0]).toBe('  16 agents · 3 other sessions')
+  expect(lines[0]).toBe('  16 agents · 2 other sessions at work')
   // the one that waits, three of those that failed, what there is room for, and both at work
   expect(lines.slice(1).map(line => line.trim()[0])).toEqual(['◆', '✗', '✗', '✗', '⚠', '⚠', '▸', '▸', '+'])
   expect(lines[9]).toBe('  +15')

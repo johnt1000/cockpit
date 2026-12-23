@@ -5,7 +5,7 @@ import { cellWidth, clockLeft, resetLabel } from './band'
 import { LOCALES, MESSAGES } from './i18n'
 import { spanWidth } from './lens'
 import { paceOf, quotaRows } from './quota'
-import { partsOf, shareOf, spendRows } from './spend'
+import { mostNow, partsOf, shareOf, spendRows } from './spend'
 import type { Session, Spent } from './spend'
 import { at, BAND, bandAt, five, HOUR, linesOf, MIN, NOW, open, reading, ROOM, screenOf, SLOW_MS, spent, storing, week, working } from './testing'
 
@@ -181,6 +181,28 @@ test('the sessions are ranked under every id each has had, and one with no name 
   expect(parts([])).toEqual({ mine: null, most: null })
 })
 
+test('who spends most right now goes by the last minutes, whoever spent most of the window', () => {
+  const at = (minutes: number, fresh: number): Spent => ({ at: NOW - minutes * MIN, model: 'claude-opus-5-5', fresh, load: fresh })
+  const of = (id: string, name: string, ...spent: Spent[]): Session => ({ id, spent, folder: { name } }) as Session
+  const now = (...sessions: Session[]) => mostNow(sessions, new Set(['mine']), NOW)
+  const mine = of('mine', 'here', at(120, 900), at(5, 10))
+  expect(now(mine, of('a', 'api', at(5, 90)))).toMatchObject({ name: 'api' })
+  expect(now(mine, of('a', 'api', at(120, 90)))).toMatchObject({ isMine: true })
+  // nobody spent anything since, or the one that did cannot be named
+  expect(now(of('mine', 'here', at(120, 900)), of('a', 'api', at(90, 5)))).toBe(null)
+  expect(now(mine, of('a', '', at(5, 90)))).toBe(null)
+  const line = (most: object | null, latest: object | null, columns = 140) =>
+    linesOf(quotaRows([windowOf('five_hour', 62, 2.5)], null, MESSAGES.en, NOW, columns, 64, false, { most, latest } as never)).at(-1)
+  const [api, cms, own] = [{ name: 'api', share: 22 }, { name: 'cms', share: 80 }, { name: '', share: 90, isMine: true }]
+  expect(line(api, cms)).toBe('  on this machine, in the 5 hours: this session ~64% · api ~22% · most now: cms')
+  expect(line(api, own)).toMatch(/· most now: this session$/)
+  // alone, it goes without saying
+  expect(line(null, own)).toBe('  on this machine, in the 5 hours: this session ~64%')
+  // with less room, who spends now stays longer than who spent most, and nothing is cut
+  expect(line(api, cms, 56)).toBe('  this machine, 5h: this session ~64% · most now: cms')
+  expect(line(api, cms, 45)).toBe('  this machine, 5h: this session ~64%')
+})
+
 test('a session is one over a /clear, is told by its folder alone, and its name leaves the store with what it spent', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
   const old: Spent[] = [{ at: NOW - 7 * HOUR, model: 'claude-opus-5-5', fresh: 5, load: 5 }]
   const held = storing(on, { 'spend:other': [{ at: NOW, model: 'claude-opus-5-5', fresh: 1_000, load: 10_000 }], 'folder:other': { name: 'api' }, 'spend:done': old, 'folder:done': { name: 'long gone' }, 'folder:lost': { name: 'lost' } })
@@ -206,7 +228,7 @@ test('a session is one over a /clear, is told by its folder alone, and its name 
   const ui = await $.ui.mount(bandAt(120))
   await ui.press({ key: 'five_hour' })
   await clock.advance(1)
-  const ranked = async () => (await screenOf(ui)).find(line => line.includes('this session'))
+  const ranked = async () => (await screenOf(ui)).find(line => line.includes('this session'))?.replace(/ · most now: .*/, '')
   expect(await ranked()).toBe('  on this machine, in the 5 hours: this session ~50% · api ~50%')
   // another conversation taken up in the same terminal: the one it was in is another session, in a folder of the same name
   await ui.press({ key: 'five_hour' })

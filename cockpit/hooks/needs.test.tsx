@@ -241,7 +241,8 @@ test('on a narrow band the sign and the number are left, at every width and in e
 })
 
 test('the row of a session that has finished says when', () => {
-  const [, row] = plain(workRows(NONE, new Map(), [finished('api', 8)], MESSAGES.en, NOW, 100, 10).rows)
+  // with nothing at work here nor there, the row says it all and has no title
+  const [row] = plain(workRows(NONE, new Map(), [finished('api', 8)], MESSAGES.en, NOW, 100, 10).rows)
   expect(row).toMatch(/✓ api +Opus 5\.5 +finished \d\d:\d\d.* 8m$/)
 })
 
@@ -304,7 +305,7 @@ const nameIn = (line: string) => /^ {2}(\S) (.+?)(?: {2,}|$)/.exec(line)?.slice(
 test('the rows answer what needs the person, what is at work and what is over, in that order', () => {
   const view = rowsOf(ALL, SESSIONS, 120, 20)
   const lines = plain(view.rows)
-  expect(lines[0]).toBe('  3 agents · 1 workflow · 1 shell · 1 monitor · 5 other sessions')
+  expect(lines[0]).toBe('  3 agents · 1 workflow · 1 shell · 1 monitor · 1 other session at work')
   expect(lines.slice(1).map(nameIn).map(one => one?.replace(/\d\d:\d\d/, 'later'))).toEqual([
     '◆ api', '✗ cli', '✗ Check the api', '✓ docs',
     '⚠ Stuck', '✶ This session', '▪ Review-loop', '✶ Of the flow', '✶ Alone', '▪ Dev server', '▪ Watch the log', '☾ later', '▸ busy', '✗ held',
@@ -523,20 +524,26 @@ for (const language of ['en', 'pt-BR', 'de'] as const) test(`a session that fail
   session(on)
   const { clock, start, end } = await working($, on, { context: { tokens: 248_000, window: 400_000, percent: 62 } })
   await reading($, [five(62, 2), week(45)])
-  await start('a1')
-  await end('a1', 'error')
   const seen = async (columns: number) => {
     const ui = await $.ui.mount(bandAt(columns))
     const line = (await screenOf(ui)).join(' ')
     await ui.unmount()
     return line
   }
-  for (const [more, pattern] of [[{}, /✗1 +✗ storefront(?! \+)/], [{ 'live:b': failed('api', 2) }, /✗1 +✗ storefront \+1/], [{ 'live:a': failed('', 6), 'live:b': undefined }, new RegExp(`✗1 +✗ ${MESSAGES[language].needs.elsewhere.slice(0, 9)}`)]] as const) {
+  for (const [more, pattern] of [[{}, /✗ storefront(?! \+)/], [{ 'live:b': failed('api', 2) }, /✗ storefront \+1/], [{ 'live:a': failed('', 6), 'live:b': undefined }, new RegExp(`✗ ${MESSAGES[language].needs.elsewhere.slice(0, 9)}`)]] as const) {
     Object.assign(held, more)
     for (const one of Object.values(held)) if ((one as Peer | undefined)?.name !== undefined) (one as Peer).at = await clock.now()
     await clock.advance(11_000)
     for (const columns of [40, 60, 75, 80, 100, 160]) expect(`${columns} ${await seen(columns)}`).toMatch(pattern)
   }
+  // of two failures the band has the one of this session, which is the nearer, and the rows have both
+  await start('a1')
+  await end('a1', 'error')
+  for (const columns of [60, 100, 160]) expect(await seen(columns)).toMatch(/^[^✗]*✗1 [^✗]*$/)
+  // another session that waits stands beside it all the same
+  held['live:c'] = waits('cms', 3, { at: await clock.now() })
+  await clock.advance(11_000)
+  expect(await seen(100)).toMatch(/✗1 ◆ cms 3m/)
 })
 
 // ---------- a session that goes on by itself ----------

@@ -143,6 +143,15 @@ export function partsOf(sessions: readonly Session[], ids: ReadonlySet<string>, 
   return { mine: spentBy(sessions.filter(isMine)), most: first && first.name !== '' && first.share > 0 ? first : null }
 }
 
+// Who spends most right now: in the ten minutes under way and the ten before, which is as close as what was written down tells. Nobody, where nothing
+// was spent since or the one that did has no name.
+export function mostNow(sessions: readonly Session[], ids: ReadonlySet<string>, now: number): Part | null {
+  const { mine, most } = partsOf(sessions, ids, slotOf(now) - SLOT_MS, now)
+  if (mine === null) return null
+  if (mine >= 50 || mine >= (most?.share ?? 100)) return { name: '', share: mine, isMine: true }
+  return most && most.share > mine ? most : null
+}
+
 // ---------- what a message took ----------
 
 export const NO_TURNS: Turns = { loops: {} }
@@ -254,7 +263,7 @@ export function spendRows(
       const filled = part.filled[k] ?? 0
       line.push({ text: '    ' })
       // the line of the band; a share of the tokens, and no level to warn of
-      if (hasBars) line.push(...bar(filled).map(({ text, tone }): Span => (tone === 'empty' ? { text, color: 'subtle' } : isMine ? { text, color: 'text' } : { text, isDim: true })), { text: '  ' })
+      if (hasBars) line.push(...bar(filled).map(({ text, tone }): Span => (tone === 'empty' ? { text, isDim: true } : isMine ? { text, color: 'text' } : { text, isDim: true })), { text: '  ' })
       const figure = (part.figures[k] ?? '').padStart(part.width)
       line.push(filled > 0 ? { text: figure, isBold: true } : { text: figure, isDim: true })
     }

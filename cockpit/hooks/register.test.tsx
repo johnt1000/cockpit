@@ -1884,7 +1884,7 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
     cold: [/^❄ cache 89k$/],
     tight: [/^⚠ ↓8k$/, /^83%$/],
     waiting: [/^✗ api 2m$/, /^⇄$/],
-    rows: [/^×2$/, /^ ⚠ 12m$/, /^✗1$/, /2 agents · 1 shell · 3 other sessions/, /this message/, /^This session/, /^⚠$/, /^▪$/, /^◆$/, /^▸$/, /^✓$/, /asks for permission/, /Review the change/, /Dev server/, /storefront/, /^docs/, /^tools/],
+    rows: [/^×2$/, /^ ⚠ 12m$/, /^✗1$/, /2 agents · 1 shell · 1 other session at work/, /this message/, /^This session/, /^⚠$/, /^▪$/, /^◆$/, /^▸$/, /^✓$/, /asks for permission/, /Review the change/, /Dev server/, /storefront/, /^docs/, /^tools/],
     lens: [/System tools ~14k/, /^┆$/, /↑38k/, /cache written again 2m ago: 238k · effort changed/, />200k/],
     spend: [/Opus 5\.5/, /6\.1M/, /storefront ~41%/, /quota read 14m ago/],
     wake: [/^☾ ~/, /wakes by itself · repeats/],

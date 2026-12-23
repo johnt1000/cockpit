@@ -217,7 +217,7 @@ test('a session that failed stands after those that wait and before those at wor
   const all = [peer('busy', { since: NOW - 9 * HOUR }), failed('storefront', 12), peer('waits', { status: 'waiting', since: NOW - MIN })]
   const live = livePeers(all.map(one => ({ ...one, at: NOW })), NOW)
   expect(plain(workRows(NONE, new Map(), live, MESSAGES.en, NOW, 100, 10).rows)).toEqual([
-    '  3 other sessions',
+    '  1 other session at work',
     '  ◆ waits       Opus 5.5  waiting for you                    1m',
     `  ✗ storefront  Opus 5.5  failed ${timeLabel(NOW - 12 * MIN, NOW, MESSAGES.en)} · another session    12m`,
     '  ▸ busy        Opus 5.5  thinking                         9h00',

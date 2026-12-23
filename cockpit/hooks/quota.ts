@@ -23,21 +23,23 @@ export function paceOf(w: UsageWindow, now: number, rhythm: Rhythm | null): numb
 const AGED_MS = 10 * 60_000
 const NAME_CELLS = 16
 
-// Who used the 5 hours on this machine: this session, and the other that spent most, by its folder where that tells the two apart.
-// Where it does not fit it says so in fewer words, then without the other: cut, a figure would say another one.
-function partsRow(mine: number, most: Part | null, t: Messages, columns: number): Span[] {
+// Who used the 5 hours on this machine: this session, and the other that spent most, by its folder where that tells the two apart. And who spends
+// most right now, which with no other session to tell of goes without saying.
+// Where it does not fit it says so in fewer words, then without the other, then this session alone: cut, a figure would say another one.
+function partsRow(mine: number, most: Part | null, latest: Part | null, t: Messages, columns: number): Span[] {
   const [own, other] = [Math.round(mine), Math.round(most?.share ?? 0)]
   const first = t.quota.mine.replace('{n}', String(own))
-  const name = most?.isNamesake ? t.quota.another : (most?.name ?? '')
-  const second = other > 0 ? [`${fit([{ text: name }], most?.isNamesake ? Number.MAX_SAFE_INTEGER : NAME_CELLS).map(one => one.text).join('')} ~${other}%`] : []
+  const nameOf = (one: Part): string => (one.isMine ? t.needs.here : one.isNamesake ? t.quota.another : fit([{ text: one.name }], NAME_CELLS).map(run => run.text).join(''))
+  const second = most && other > 0 ? [`${nameOf(most)} ~${other}%`] : []
+  const third = latest && (second.length > 0 || !latest.isMine) ? [t.quota.now.replace('{name}', nameOf(latest))] : []
   const [long, short] = t.quota.here
-  const tries = [[long, first, ...second], [short, first, ...second], [short, first]].map(([head, ...parts]) => `  ${head} ${parts.join(' · ')}`)
+  const tries = [[long, first, ...second, ...third], [short, first, ...second, ...third], [short, first, ...third], [short, first]].map(([head, ...parts]) => `  ${head} ${parts.join(' · ')}`)
   return fit([{ text: tries.find(line => cellWidth(line) <= columns) ?? tries.at(-1) ?? '', isDim: true }], columns)
 }
 
 // `mine`: the part of this session in what this machine used of the 5-hour window, from 0 to 100, or null. `isGuess`: nobody read these figures
 // in the last hour. `most`: the other session that used most of it; `readAt`: when the figures of the windows were read.
-export function quotaRows(windows: readonly UsageWindow[], rhythm: Rhythm | null, t: Messages, now: number, columns: number, mine: number | null, isGuess = false, { most = null, readAt }: { most?: Part | null; readAt?: number } = {}): Span[][] {
+export function quotaRows(windows: readonly UsageWindow[], rhythm: Rhythm | null, t: Messages, now: number, columns: number, mine: number | null, isGuess = false, { most = null, latest = null, readAt }: { most?: Part | null; latest?: Part | null; readAt?: number } = {}): Span[][] {
   const all = windows.map(w => {
     const { out, end, isDayOnly } = forecast(w, now, rhythm)
     const pace = paceOf(w, now, rhythm)
@@ -63,7 +65,7 @@ export function quotaRows(windows: readonly UsageWindow[], rhythm: Rhythm | null
     }
     return [
       { text: `  ${cell('label')}  `, isDim: true },
-      ...(hasBar ? [...one.bar.map(({ text, tone }): Span => (tone === 'empty' ? { text, color: 'subtle' } : tone === 'due' ? { text, isDim: true } : one.isWarned ? { text, color: 'warning' } : { text, isDim: true })), { text: '  ' }] : []),
+      ...(hasBar ? [...one.bar.map(({ text, tone }): Span => (tone === 'empty' ? { text, isDim: true } : { text, color: tone !== 'due' && one.isWarned ? 'warning' : 'text' })), { text: '  ' }] : []),
       { text: cell('percent', true), color: 'text', isBold: true },
       ...(hasPace && widest('pace') > 0 ? [{ text: `  ${cell('pace', true)}`, isDim: true }] : []),
       ...(widest('end') > 0 ? [{ text: `  ${cell('end')}`, ...(one.isWarned ? { color: 'warning' as const } : { color: 'text' as const }) }] : []),
@@ -75,5 +77,5 @@ export function quotaRows(windows: readonly UsageWindow[], rhythm: Rhythm | null
   const [hasBar, hasPace, hasLeft] = tries.find(([bars, pace, left]) => all.every(one => spanWidth(line(one, bars, pace, left)) <= columns)) ?? [false, false, false]
   const rows = all.map(one => fit(line(one, hasBar, hasPace, hasLeft), columns))
   if (readAt !== undefined && rows.length > 0 && now - readAt >= AGED_MS) rows.push(fit([{ text: `  ${t.quota.read.replace('{time}', age(now - readAt))}`, isDim: true }], columns))
-  return mine === null ? rows : [...rows, partsRow(mine, most, t, columns)]
+  return mine === null ? rows : [...rows, partsRow(mine, most, latest, t, columns)]
 }

@@ -162,12 +162,12 @@ export function grownSince(lens: Lens, past: Lens): Record<LensPart, number> {
 // less than this is the estimates moving
 const GREW_MIN = 1_000
 
-// The names beside the tools, with the one that brought most since `past` ahead of the heaviest.
+// The names beside the tools, with the one that brought most since `past` ahead of the heaviest, and how much that was.
 export function toolsSince(lens: Lens, past: Lens): Named[] {
   const before = new Map(past.calls?.map(one => [one.name, one.tokens]))
   const [first] = (lens.calls ?? []).map(one => ({ ...one, by: one.tokens - (before.get(one.name) ?? 0) })).sort((a, b) => b.by - a.by)
   if (!first || first.by < GREW_MIN) return lens.tops.tools
-  const news: Named = { name: toolName(first.name), tokens: first.tokens }
+  const news: Named = { name: toolName(first.name), tokens: first.tokens, grew: first.by }
   return [news, ...lens.tops.tools.filter(one => one.name !== news.name || one.tokens !== news.tokens)].slice(0, TOPS.tools)
 }
 
@@ -218,7 +218,7 @@ export function lensRows(lens: Lens, t: Messages, columns: number, rows: number,
     const row: Span[] = [{ text: '  ' }, { text: glyph, color }, { text: ` ${name}  ${`~${shortTokens(lens.parts[id], t)}`.padStart(figureCells)}` }]
     const rise = `  ${(rises.get(id) ?? '').padEnd(riseCells)}`
     if (riseCells > 0 && spanWidth(row) + cellWidth(rise) <= columns) row.push({ text: rise, isBold: true })
-    const names = id === 'tools' || id === 'fixed' ? lens.tops[id].map(one => `${one.name} ~${shortTokens(one.tokens, t)}`) : []
+    const names = id === 'tools' || id === 'fixed' ? lens.tops[id].map(one => `${one.name} ~${shortTokens(one.tokens, t)}${one.grew ? ` ↑${shortTokens(one.grew, t)}` : ''}`) : []
     while (names.length > 0 && spanWidth(row) + 2 + cellWidth(names.join(' · ')) > columns) names.pop()
     return names.length > 0 ? [...row, { text: `  ${names.join(' · ')}`, isDim: true }] : row
   })

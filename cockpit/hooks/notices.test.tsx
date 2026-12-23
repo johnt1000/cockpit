@@ -229,7 +229,7 @@ test('the week on course to run out is not told: Claude Code itself does', async
   expect(toasts).toEqual([`7d at 71%, resets ${timeLabel(NOW + 118 * HOUR, NOW, MESSAGES.en)}`])
 })
 
-test('whoever uses most of a window on time is not warned at 70%, in words or in color', async ($, on) => {
+test('whoever uses most of a window on time is not warned at 70%, and a little ahead of it in words alone', async ($, on) => {
   storing(on, { told: [] })
   const { toasts, clock } = await open($, on, { context: ROOM })
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
@@ -241,7 +241,7 @@ test('whoever uses most of a window on time is not warned at 70%, in words or in
   // 85% of the week has passed
   expect(await colorAt(78)).toBe(undefined)
   expect(toasts).toEqual([])
-  expect(await colorAt(88)).toBe('warning')
+  expect(await colorAt(88)).toBe(undefined)
   expect(toasts.length).toBe(1)
   expect(await colorAt(93)).toBe('error')
   expect(toasts.length).toBe(2)

@@ -1,10 +1,10 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Reading, Seen, Spend, UsageWindow } from '../../types'
+import type { Part, Reading, Seen, Spend, UsageWindow } from '../../types'
 import { isAhead, modelName } from '../band'
 import { resetTime, SLOT_MS, WEEK_MS, withStep } from '../pace'
 import { isSilent, PEER_PREFIX, readPeer } from '../peers'
-import { FOLDER_PREFIX, isSpendWindow, partsOf, PAST, readFolder, readSpent, SPEND_PREFIX, sumSpent, toSpent, windowStart, withSpent } from '../spend'
+import { FOLDER_PREFIX, isSpendWindow, mostNow, partsOf, PAST, readFolder, readSpent, SPEND_PREFIX, sumSpent, toSpent, windowStart, withSpent } from '../spend'
 import type { Session, Spent } from '../spend'
 import { clean } from '../work'
 import { isPresent } from './others'
@@ -188,10 +188,12 @@ export async function measureSpend($: EngineInterface): Promise<Spend | null> {
     const five = windows.findIndex(w => w.kind === 'five_hour')
     const ids = five < 0 ? null : await idsHere($)
     const parts = ids && partsOf(sessions, ids, starts[five] ?? now, now)
-    const isNamesake = parts?.most?.name === (await folderHere($).catch(() => null))
+    const here = await folderHere($).catch(() => null)
+    const placed = (one: Part | null | undefined): Part | null => (one ? { ...one, isNamesake: !one.isMine && one.name === here } : null)
     return {
       mine: parts?.mine ?? null,
-      most: parts?.most ? { ...parts.most, isNamesake } : null,
+      most: placed(parts?.most),
+      now: placed(ids && mostNow(sessions, ids, now)),
       windows: windows.map(w => w.kind),
       from: Math.max(Math.min(...starts), typeof since === 'number' ? since : 0),
       models: sumSpent(all, starts, id => modelName(id, t)),

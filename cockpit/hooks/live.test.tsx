@@ -143,6 +143,33 @@ test('the icon goes through its signs by a clock of its own', async ($, on) => {
 })
 
 // The kit does not tell a mod that such an icon failed: real-engine/walk.py has that.
+test('a week a point ahead of the clock, with no end in sight before its reset, leaves the color to what is alive', { timeoutMs: SLOW_MS }, async ($, on) => {
+  const { ui } = await open($, on, { context: ROOM })
+  await say($)
+  const tone = async () => [(await ui.find({ type: 'Text', text: /^7d$/ }))?.props.color, (await iconOf(ui)).color]
+  // 80% used with 79% of it gone by
+  await reading($, [five(0, 5), week(80, 35)])
+  expect(await tone()).toEqual([undefined, 'suggestion'])
+  // on its way to run out early it has something to say, and the color with it
+  await reading($, [five(0, 5), week(80, 84)])
+  expect(await tone()).toEqual(['warning', 'text'])
+})
+
+// The fainter gray of a theme is as good as the background on many a terminal.
+test('no part of a bar is fainter than the labels, on the band and in the rows', { timeoutMs: SLOW_MS }, async ($, on) => {
+  const { ui, clock } = await open($, on, { context: ROOM })
+  await reading($, [five(1, 4.8), week(40, 84)])
+  const bars = async () => (await ui.findAll({ type: 'Text', text: /^[─╾━┼┽┿┤┥]+$/ })).map((one: any) => [one.text, one.props.color, Boolean(one.props.dimColor)] as const)
+  const seen = [...(await bars())]
+  await ui.press({ key: 'five_hour' })
+  await clock.advance(1)
+  seen.push(...(await bars()))
+  expect(seen.length > 8).toBe(true)
+  expect(seen.filter(([, color]) => color === 'subtle')).toEqual([])
+  // the line is gray, and what is used and the stroke are lit
+  for (const [text, color, isDim] of seen) expect([text, /^─+$/.test(text) ? isDim : color === 'text']).toEqual([text, true])
+})
+
 test('the icon stands still for whoever asks for less motion, as a Mac can with nothing set here', { timeoutMs: SLOW_MS }, async ($, on) => {
   const { ui } = await open($, on, { context: ROOM })
   await say($)
@@ -208,8 +235,8 @@ test('the tool in use has its time from the fifth second, and is off the band as
   expect(await lineOf(ui)).toMatch(/Bash (2|3)m/)
 })
 
-// The rows have nothing of this tool: the band is the one place that tells of it.
-test('a tool of the conversation that has lasted a minute is told beside the agents, where it takes the place of nothing', { timeoutMs: SLOW_MS }, async ($, on) => {
+// Two times side by side are one too many: the row of this session has the tool.
+test('beside agents the band has their time alone, and the tool of the conversation is in the rows', { timeoutMs: SLOW_MS }, async ($, on) => {
   calling(on, () => ['Bash'])
   const { clock, step, start } = await working($, on, { context: ROOM })
   await reading($, [five(23, 2.5), week(40, 84)])
@@ -227,12 +254,16 @@ test('a tool of the conversation that has lasted a minute is told beside the age
   await clock.advance(40_000)
   expect(await at(100)).toMatch(/Opus 5\.5 ×2 ◕/)
   await clock.advance(3 * MIN)
-  expect(await at(100)).toMatch(/Opus 5\.5 Bash 3m ×2 3m ◕.*100\.0k\/400k/)
+  expect(await at(100)).toMatch(/Opus 5\.5 ×2 3m ◕.*100\.0k\/400k/)
   await shell($)
   await clock.advance(2 * MIN)
-  expect(await at(100)).toMatch(/Opus 5\.5 Bash 5m ×2 5m ▪1 ◕.*100\.0k\/400k/)
-  // with less room the agents come first, and the figures stay
+  expect(await at(100)).toMatch(/Opus 5\.5 ×2 5m ▪1 ◕.*100\.0k\/400k/)
   expect(await at(80)).toMatch(/Opus 5\.5 ×2 5m ▪1 ◕ .*23% .*40% .*25%/)
+  const ui = await $.ui.mount(bandAt(120))
+  await ui.press({ key: 'work' })
+  await clock.advance(1)
+  expect((await screenOf(ui)).join('\n')).toMatch(/This session .*Bash/)
+  await ui.unmount()
 })
 
 test('the exact count stands on the band the moment a request is over, while the turn goes on', async ($, on) => {
