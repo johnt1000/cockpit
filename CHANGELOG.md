@@ -2,6 +2,17 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.23.0 (2026-12-23)
+
+What was only half told, told whole, and a band that is calmer when much goes on.
+
+- `ctrl+x u` names the session that spends most right now (`most now: api`), beside the one that spent most of the 5 hours.
+- `ctrl+x j` counts the other sessions that are at work, and no longer those that wait, failed or finished: they have their rows right under it.
+- `ctrl+x l` says how much the tool that brought most in this response brought: `Read ~96k ↑31k`.
+- A quota past 70% takes the color only when its pace ends it early, or from 90%. A point ahead of the clock it asked for nothing, and took the color from the icon of what is alive. The notice at 70% stays.
+- The bars are plain to see on any background: the line is in the gray of the labels, what is used and the stroke of the pace in the tone of the figures.
+- The band has one time beside the model, and one `✗`: a long command beside agents is in the rows alone, and with an agent of this session failed so is another session that did.
+
 ## 0.22.1 (2026-12-23)
 
 - `ctrl+x j` no longer says what was read again from the cache: it was the largest figure in the row, and nothing was to be done about it. What is new and what had to be cached again stay.
