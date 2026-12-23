@@ -7,34 +7,31 @@ const SCENE_S = 5
 const W = 8
 const LINE = 21
 const PAD = 20
-const COLS = 99
+const COLS = 104
 
-const HUE = {
-  text: '#e6e6e6', dim: '#8a8a8a', effort: '#b1b9f9', good: '#4eba65', warn: '#ffc107', bad: '#ff6b80',
-  Opus: '#d77757', Sonnet: '#6a9bcc', Haiku: '#3fb8a5', Fable: '#e58bc0',
-}
-const SHADES = { '█': [HUE.Opus, 1], '▓': [HUE.effort, 0.75], '▒': [HUE.good, 0.55], '░': [HUE.dim, 0.4] }
+const HUE = { text: '#e6e6e6', dim: '#8a8a8a', faint: '#4d4d52', warn: '#ffc107', bad: '#ff6b80' }
+const SHADES = { '█': 0.9, '▓': 0.62, '▒': 0.42, '░': 0.24 }
 const BREATH = { '·': [0, 9], '✢': [1, 8], '✶': [2, 7], '✻': [3, 6], '✽': [4, 5] }
 
 const PAGES = [
   {
     readme: 'README.md', svg: 'band.svg',
-    pace: ['10% ↺ 23:30', '72% ⚠ out 22:10 ↺ 23:30'],
+    pace: ['10% 23:30', '72% ⚠ out 22:10 ↺ 23:30'],
     title: 'The cockpit band: model, effort, quota and context above the prompt',
     captions: ['Model, effort, plan quota and context, above the prompt', 'At this pace the quota runs out before it resets', 'What is at work, here and in the other sessions', 'What fills the context', 'What each model used'],
   },
   {
     readme: 'README.pt-BR.md', svg: 'band.pt-BR.svg',
-    pace: ['10% ↺ 23:30', '72% ⚠ acaba 22:10 ↺ 23:30'],
+    pace: ['10% 23:30', '72% ⚠ acaba 22:10 ↺ 23:30'],
     title: 'A faixa do cockpit: modelo, esforço, cota e contexto acima do prompt',
     captions: ['Modelo, esforço, cota do plano e contexto, acima do prompt', 'Neste ritmo, a cota acaba antes de renovar', 'O que está rodando, aqui e nas outras sessões', 'O que enche o contexto', 'O que cada modelo usou'],
   },
 ]
 
 const escape = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
-const levelOf = percent => (percent >= 90 ? HUE.bad : percent >= 70 ? HUE.warn : HUE.good)
 const MODEL = /^(Opus|Sonnet|Haiku|Fable) [\d.]+$/
 const TOKENS = /^[\d.,]+[kM]?$/
+const BAR = /^[━╾─┿┽┼]{2}/
 const AGE = /^(\d+[smhd]|\d+h\d\d)$/
 const amount = text => Number.parseFloat(text.replace(',', '.')) * ({ k: 1e3, M: 1e6 }[text.at(-1)] ?? 1)
 const familyOf = text => /Opus|Sonnet|Haiku|Fable/.exec(text)?.[0]
@@ -45,25 +42,24 @@ const fieldsOf = line => [...line.matchAll(/\S+(?: \S+)*/g)].map(m => ({ text: m
 // Each kind of line, as pieces of text with the colors the mod gives them: session/draw.tsx for the band, work.ts, lens.ts and spend.ts for the rows.
 // `isBreathing`: the icon of something at work.
 function bandPieces(line) {
-  const family = HUE[familyOf(line)]
+  // one thing at a time has a color: another session that waits, or else the quota that runs out
+  const isWaiting = line.includes('◆')
   return fieldsOf(line).flatMap(({ text, col }, k) => {
-    const words = text.split(' ')
-    const level = /(\d+)%/.exec(text)
-    const color = level ? levelOf(Number(level[1])) : family
+    const isHot = !isWaiting && text.includes('⚠')
     let at = col
-    let isWarning = false
-    let isWaiting = false
-    return words.map((word, i) => {
+    let isPast = false
+    return text.split(' ').map((word, i) => {
       const piece = { text: word, col: at }
       at += [...word].length + 1
-      if (k === 0 && i === 0) return { ...piece, color: family, isBold: true, isBreathing: true }
-      if (word === '◆') isWaiting = true
-      if (k === 0) return { ...piece, color: isWaiting ? HUE.warn : word.startsWith('✗') ? HUE.bad : family, isBold: !isWaiting && !/^[×✗]/.test(word) }
-      if (!level) return { ...piece, color: HUE.effort }
-      if (/^[⚠↺]/.test(word)) isWarning = word === '⚠'
-      if (isWarning) return { ...piece, color: HUE.warn }
-      if (i === 0 || /^[▰▱]/.test(word)) return { ...piece, color }
-      return word.endsWith('%') ? { ...piece, color, isBold: true } : { ...piece, color: HUE.dim }
+      if (k === 0) {
+        if (i === 0) return { ...piece, color: HUE.dim, isBreathing: true }
+        if (word === '◆') isPast = true
+        if (/^[◔◑◕●◉×]/.test(word)) return { ...piece, color: HUE.dim }
+        return { ...piece, color: isPast ? HUE.warn : HUE.text, isBold: !isPast && !word.startsWith('✗') }
+      }
+      if (word === '↺') isPast = true
+      if (isHot && !isPast) return { ...piece, color: HUE.warn, isBold: i > 1 }
+      return { ...piece, color: word.endsWith('%') ? HUE.text : HUE.dim }
     })
   })
 }
@@ -75,7 +71,7 @@ function workPieces(line, lines) {
   const [{ col }, ...rest] = fields
   const model = rest.find(one => MODEL.test(one.text))
   const alert = { '✗': HUE.bad, '⚠': HUE.warn, '◆': HUE.warn }[mark[1]]
-  const tint = alert ?? { '✓': HUE.good, '▪': HUE.dim, '▸': HUE.effort }[mark[1]] ?? HUE[familyOf(model.text)]
+  const tint = alert ?? HUE.dim
   const said = rest.filter(one => one !== model && !AGE.test(one.text) && !TOKENS.test(one.text))
   // the one that spends much more than the next stands out
   const [first, second] = lines.flatMap(one => fieldsOf(one).slice(1).filter(f => TOKENS.test(f.text)).map(f => amount(f.text))).sort((a, b) => b - a)
@@ -83,7 +79,7 @@ function workPieces(line, lines) {
     { text: mark[1], col, color: tint, isBreathing: mark[1] === '✶' },
     { text: mark[2], col: col + 2, color: HUE.text },
     ...rest.map(one => {
-      if (one === model) return { ...one, color: HUE[familyOf(one.text)] }
+      if (one === model) return { ...one, color: HUE.dim }
       if (said.includes(one)) return { ...one, color: alert ?? (said.length > 1 && one === said[0] ? HUE.text : HUE.dim) }
       const isHeavy = TOKENS.test(one.text) && amount(one.text) === first && first >= second * 1.5
       return isHeavy ? { ...one, color: HUE.text, isBold: true } : { ...one, color: HUE.dim }
@@ -101,18 +97,17 @@ function lensPieces(line) {
 }
 
 function spendPieces(line, lines) {
-  const fields = fieldsOf(line)
-  const family = HUE[familyOf(line)]
-  if (!family) return fields.map(one => ({ ...one, color: HUE.dim }))
-  const mine = familyOf(lines[0])
-  let cells = ''
-  return fields.flatMap(one => {
+  const family = familyOf(line)
+  if (!family) return fieldsOf(line).map(one => ({ ...one, color: HUE.dim }))
+  const isMine = family === familyOf(lines[0])
+  const tone = isMine ? HUE.text : HUE.dim
+  let isUsed = false
+  return fieldsOf(line).flatMap(one => {
     const icon = /^✶ (.+)$/.exec(one.text)
-    const isMine = familyOf(one.text) === mine
-    if (icon) return [{ text: '✶', col: one.col, color: family, isBold: true, isBreathing: true }, { text: icon[1], col: one.col + 2, color: family, isBold: isMine }]
-    if (/^[▰▱]/.test(one.text)) cells = one.text
-    if (MODEL.test(one.text) || /^[▰▱↑]/.test(one.text)) return [{ ...one, color: family, isBold: MODEL.test(one.text) && isMine }]
-    return [cells.startsWith('▰') ? { ...one, color: HUE.text, isBold: true } : { ...one, color: HUE.dim }]
+    if (icon) return [{ text: '✶', col: one.col, color: HUE.dim, isBreathing: true }, { text: icon[1], col: one.col + 2, color: tone, isBold: isMine }]
+    if (BAR.test(one.text)) isUsed = /[━╾]/.test(one.text)
+    if (MODEL.test(one.text) || BAR.test(one.text)) return [{ ...one, color: tone, isBold: MODEL.test(one.text) && isMine }]
+    return [isUsed && !one.text.startsWith('↑') ? { ...one, color: HUE.text, isBold: true } : { ...one, color: HUE.dim }]
   })
 }
 
@@ -123,13 +118,17 @@ function drawPiece({ text, col, color, isBold, isBreathing }, y) {
   const put = (what, extra = '') => `<text x="${x}" y="${y}" fill="${color}"${isBold ? ' font-weight="bold"' : ''}${held}${extra}>${escape(what)}</text>`
   if (isBreathing) return Object.keys(BREATH).map(glyph => put(glyph, ` class="b b${BREATH[glyph][0]}"`)).join('')
   if (text === '⚠') return put('⚠\uFE0E')
-  if (/^[▰▱]/.test(text))
-    return [...text].map((cell, i) => `<path d="M${x + i * W + 2.5} ${y - 9}h5l-2 8h-5z" fill="${cell === '▰' ? color : 'none'}" stroke="${cell === '▰' ? color : HUE.dim}" stroke-width=".8"/>`).join('')
+  if (BAR.test(text))
+    return [...text].map((cell, i) => {
+      const left = x + i * W
+      const thick = '━┿'.includes(cell) ? W : '╾┽'.includes(cell) ? W / 2 : 0
+      const line = `<rect x="${left}" y="${y - 5}" width="${W}" height="1" fill="${thick ? color : HUE.faint}"/>${thick ? `<rect x="${left}" y="${y - 6}" width="${thick}" height="3" fill="${color}"/>` : ''}`
+      return '┿┽┼'.includes(cell) ? `${line}<rect x="${left + W / 2 - 0.5}" y="${y - 11}" width="1" height="13" fill="${thick ? color : HUE.dim}"/>` : line
+    }).join('')
   if (/^[█▓▒░]/.test(text))
     return [...text].map((cell, i) => {
-      const [fill, shade] = SHADES[cell] ?? []
-      if (fill) return `<rect x="${x + i * W}" y="${y - 11}" width="${W + 0.2}" height="14" fill="${fill}" opacity="${shade}"/>`
-      return `<text x="${x + i * W}" y="${y}" fill="${cell === '┆' ? HUE.warn : HUE.dim}">${cell}</text>`
+      if (SHADES[cell]) return `<rect x="${x + i * W}" y="${y - 11}" width="${W + 0.2}" height="14" fill="${HUE.text}" opacity="${SHADES[cell]}"/>`
+      return `<text x="${x + i * W}" y="${y}" fill="${cell === '┆' ? HUE.text : HUE.dim}">${cell}</text>`
     }).join('')
   return put(text)
 }
@@ -141,7 +140,7 @@ for (const page of PAGES) {
   const source = readFileSync(new URL(page.readme, root), 'utf8')
   const blocks = [...source.matchAll(/^```\n([\s\S]*?)^```$/gm)].map(m => m[1].trimEnd().split('\n')).filter(lines => lines[0].startsWith('✻'))
   if (blocks.length !== 4) throw new Error(`${page.readme}: 4 blocks of the band expected, ${blocks.length} found`)
-  const paced = blocks[0].map(line => line.replace('▰▱▱▱▱', '▰▰▰▰▱').replace(...page.pace))
+  const paced = blocks[0].map(line => line.replace('╾┼────', '━━┿━╾─').replace(...page.pace))
   if (paced[0] === blocks[0][0] || !paced[0].includes('⚠')) throw new Error(`${page.readme}: the first block changed, and the pace scene with it`)
   const scenes = [blocks[0], paced, ...blocks.slice(1)]
   const total = scenes.length * SCENE_S

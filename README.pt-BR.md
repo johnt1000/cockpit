@@ -26,10 +26,14 @@ A faixa aparece assim que a instalação termina. `/cockpit demo` mostra, em um 
 ## Como ler a faixa
 
 ```
-✻ Opus 5.5 ×2  ◑ Médio  5h ▰▱▱▱▱ 10% ↺ 23:30  7d ▰▰▱▱▱ 35% ↺ Qui 21:00  Ctx ▰▰▱▱▱ 40%
+✻ Opus 5.5 ×2 ◑    5h ╾┼──── 10% 23:30    7d ━━┼─── 35% Qui    Ctx ━━╾─── 40%
 ```
 
-Da esquerda para a direita: o modelo, com o ícone que se move enquanto ele trabalha, e quantos agentes estão trabalhando (`×2`); o esforço (`◔` baixo, `◑` médio, `◕` alto, `●` muito alto, `◉` máximo); quanto da cota de 5 horas (`5h`) e da semanal (`7d`) já foi usado, e quando cada uma renova (`↺`); quanto do contexto está ocupado (`Ctx`). As cotas e o contexto ficam amarelos em 70% e vermelhos em 90%, mas uma cota só fica amarela quando é usada mais depressa do que o tempo passa.
+Da esquerda para a direita: o modelo, com o ícone que se move enquanto ele trabalha, e quantos agentes estão trabalhando (`×2`); o esforço (`◔` baixo, `◑` médio, `◕` alto, `●` muito alto, `◉` máximo); quanto da cota de 5 horas (`5h`) e da semanal (`7d`) já foi usado, e quando cada uma renova; quanto do contexto está ocupado (`Ctx`).
+
+O traço que cruza a linha de uma cota (`┼`) é onde ela estaria agora em um ritmo constante. Se a parte grossa não chega até ele, há cota de sobra; se passa dele, você está usando mais depressa do que ela dura.
+
+**A faixa fica cinza enquanto não há nada a fazer.** Uma coisa por vez ganha cor, a mais urgente: amarelo para um aviso, vermelho para o que acabou ou está para acabar. O que mais tiver algo a dizer mantém o seu símbolo, na cor do seu texto.
 
 O resto só aparece quando há algo a dizer:
 
@@ -39,7 +43,7 @@ O resto só aparece quando há algo a dizer:
 | `✗1` | Um agente falhou desde a sua última mensagem | As mesmas linhas dizem qual |
 | `◆ storefront` | A sua sessão nessa pasta espera a sua resposta, ou parou em um erro | Vá até ela |
 | `⚠ acaba 22:10` | Neste ritmo a cota acaba às 22:10, antes de renovar | Diminua o esforço, ou comece a próxima tarefa em um modelo mais leve |
-| `↺ 23:30` em vermelho | A cota acabou, e só renova nesse horário | |
+| `100% ↺ 23:30` em vermelho | A cota acabou, e só renova nesse horário | |
 | `◌ vão sobrar ~45%` | A semana renova em até um dia e meio, ou quase só há folga até lá, e neste ritmo essa parte dela se perde | Faça agora o trabalho pesado |
 | `↑3` | A cota subiu 3 pontos na última leitura, ou desde que os agentes começaram | |
 | `✦` | A janela acabou de renovar | |
@@ -49,38 +53,41 @@ O resto só aparece quando há algo a dizer:
 | `❄ cache 152k` | O cache do prompt expirou, ou vem outro modelo, por escolha sua ou pelo modo de planejamento: a sua próxima mensagem grava esses tokens no cache de novo | `/clear`, se já terminou com a conversa, ou o modelo ou o modo anterior, se você trocou |
 | `☾ 14:30` | Esta sessão acorda sozinha nesse horário, por um `/loop` ou uma tarefa agendada | |
 
-Em terminal estreito os mesmos sinais vêm com menos palavras, como `⚠ 22:10` e `❄ 152k`, e o esforço só pelo símbolo, para o `↺` ao lado de um `⚠` poder ficar.
+Em terminal estreito os itens ficam mais próximos, e os mesmos sinais vêm com menos palavras, como `⚠ 22:10` e `❄ 152k`.
 
 <details>
 <summary>Cada sinal por inteiro: como é calculado, quando aparece e quando some</summary>
 
 | Item | Significado |
 | --- | --- |
-| `✻` | Modelo em uso. O ícone respira enquanto o modelo responde, floresce ao terminar e vira um `✗` vermelho por um instante se a resposta falhar. O nome se desfaz em partículas quando você troca de modelo. O ícone e o nome ficam na cor da família do modelo. |
+| `✻` | Modelo em uso. O ícone respira enquanto o modelo responde, floresce ao terminar e vira um `✗` vermelho por um instante se a resposta falhar. O nome se desfaz em partículas quando você troca de modelo, na cor da família do novo durante esse instante. |
 | `◔ ◑ ◕ ● ◉` | Nível de esforço, do baixo ao máximo: o do último pedido, ou o que você deu ao `/effort` depois dele. Enquanto ninguém diz qual é, ele não aparece: antes do primeiro pedido de uma sessão e, depois que você troca de modelo ou escolhe no menu do `/effort`, até o próximo pedido. O nível mudado por um atalho, como `Shift+Up`, aparece com o próximo pedido. |
+| `━━╾─┼─` | Quanto já foi usado, em meias células; a última metade só enche em 100%. O traço (`┼`, ou `┿` e `┽` sobre a parte grossa) é onde a cota estaria agora em um ritmo constante: pelo relógio na janela de 5 horas, e pelas suas horas na semana, depois que o mod contou uma semana delas, para um fim de semana à frente não parecer sobra. O contexto não tem esse traço. |
 | `5h` | Uso da janela de cota de 5 horas. |
 | `7d` | Uso da janela de cota semanal. |
 | `Limite` | Uso do limite de gasto que um gateway do Claude define para a conta, pela estimativa do próprio gateway. Só aparece para quem usa um gateway. |
 | `~37%` | Um número que ninguém leu na última hora, ou um `~0%` depois de uma renovação que chegou sem nenhuma sessão trabalhando. A cota é da conta inteira, então o valor real pode ser maior: o `⚠` pode ficar, e o `◌` some. Em uma sessão recém-aberta, os últimos números lidos por outra aparecem esmaecidos, com um `~` e o horário em que cada janela renova, até a primeira resposta da nova: o da janela de 5 horas por uma hora depois de lido, o da semana por um dia. Eles não abrem linhas, e podem ser de outra conta, se você usa mais de uma. |
-| `↑1` | A janela subiu 1 ponto percentual na última leitura. Só fica na cor de alerta ao lado de um `⚠`. Aparece por um minuto; enquanto houver agentes trabalhando, soma desde que eles começaram. A cota é da conta inteira, então outras sessões abertas também contam. |
+| `↑1` | A janela subiu 1 ponto percentual na última leitura. Aparece por um minuto; enquanto houver agentes trabalhando, soma desde que eles começaram. A cota é da conta inteira, então outras sessões abertas também contam. |
 | `×2` | Agentes trabalhando agora, de um workflow ou da ferramenta Agent. O ícone se move enquanto houver algum. Em `×2 ⚠ 12m`, um deles não escreve nada há dez minutos, sem nenhum agente dele trabalhando nem um comando ainda dentro do tempo limite; está no mesmo passo há doze. |
 | `✗1` | Agentes que falharam desde a sua última mensagem. Some quando você envia a próxima. |
 | `◆ storefront` | Outra sessão desta máquina, pelo nome da pasta do projeto, parada até você responder a uma pergunta ou a um pedido de permissão, ou por uma resposta que falhou na última meia hora. `◆2` quando há mais: as linhas de [o que está rodando](#o-que-está-rodando) dizem quais. Leva alguns segundos para aparecer, ou até meio minuto quando nenhuma outra sessão trabalhou no último minuto. Com a cota esgotada, uma falha aparece só nas linhas. Uma sessão que a cota parou continua sozinha quando ela volta; a que ainda estiver parada cinco minutos depois conta aqui, por meia hora. |
-| `↺` | Quando a janela renova, no seu horário local, com o dia quando é outro e faltam doze horas ou mais. Na cor de erro, a cota acabou e só volta nesse horário; com as duas janelas esgotadas, só a que volta por último diz isso. Com créditos de uso ligados, o trabalho continua além dela e é cobrado. |
+| `23:30`, `Qui`, `40 min` | Quando a janela renova, no seu horário local: os minutos que faltam na última hora, o horário em até doze horas, e só o dia além disso. Ao lado de um `⚠` vem com um `↺` antes, para não se confundir com o horário em que a cota acaba, e também com a hora quando os dois caem no mesmo dia. Com a cota esgotada, o `↺` e o momento completo dizem até quando; com as duas janelas esgotadas, só a que volta por último diz isso. Com créditos de uso ligados, o trabalho continua além dela e é cobrado. |
 | `⚠ acaba Qua 13:00` | No ritmo atual, a janela acaba nesse horário, antes de renovar. Com o `↺` ao lado, você vê por quanto tempo ficaria sem cota. A mais de seis horas de distância, mostra só o dia da semana. Na janela de 5 horas, o que os últimos vinte minutos gastaram também conta, para você saber a tempo de um disparo de agentes. A semanal avisa mais tarde, porque noites e folgas diminuem o ritmo, e depois que o mod contou uma semana das suas horas ela também se guia por elas: um fim de semana à frente não conta como trabalho, nem um que já acabou como começo lento. Depois de três dias ou mais quase sem uso, ela deixa as suas horas de lado por alguns dias. A semanal também leva em conta o que o último dia gastou: quando outro dia igual esgotaria a semana bem antes de renovar, ela avisa, para você saber a tempo de um dia de muitos agentes, mesmo depois de o limite ser zerado no meio da semana. Essa parte não avisa antes de uma folga, quando, pelas suas horas, as próximas vinte e quatro têm menos de uma hora de trabalho, desde que a semana caminhe para terminar abaixo de 90%. Depois de contada uma semana das suas horas, a semanal não cita um horário em que você não trabalha: uma estimativa que cai de noite ou numa folga passa para a sua próxima hora de trabalho, como na semana anterior, e quando não há mais nenhuma antes de renovar ela mostra só o dia. Quando você está trabalhando agora e faltam duas horas ou menos, o horário fica como está. |
 | `◌ vão sobrar ~45%` | No ritmo atual, essa parte da cota semanal ainda estará sem uso quando a janela renovar, e ela não acumula. Aparece no último dia e meio, a partir de 25%. Antes de uma folga aparece mais cedo: nos últimos três dias e meio, quando, pelas suas horas, restam três horas de trabalho ou menos antes de renovar. |
 | `✦` | A janela acabou de renovar. Aparece por alguns segundos. |
 | `◷ cache 0:45` | O cache do prompt expira em 45 segundos. Aparece só no último minuto, com 50k tokens ou mais em jogo: um pedido feito depois que ele expira gasta mais cota. Onde há espaço, mostra quantos: `0:45 · 152k`. |
 | `❄ cache 152k` | A sua próxima mensagem grava esses tokens no cache de novo: o cache do prompt expirou, você escolheu outro modelo no meio da conversa, ou o modo de planejamento muda qual vem a seguir, e cada modelo tem o seu próprio cache. Aparece a partir de 50k tokens, até você enviar uma mensagem; o que expirou, em uma sessão que ficou aberta ou em uma conversa que você retomou. Sai quando você volta ao modelo que gravou o cache, e não aparece para um que respondeu nos últimos pedidos, que ainda tem a maior parte da conversa. Depois de um `/rewind`, não conta mais do que a conversa ainda tem. Com `opusplan`, ou `haiku`, é o modo de permissão que diz qual modelo vem a seguir: o sinal acompanha a entrada e a saída do modo de planejamento onde o Claude Code as informa a um mod, e não aparece onde não dá para saber. Acima de 200k tokens, o `opusplan` manda o modo de planejamento para o Sonnet também, então ali nada muda. |
 | `☾ 14:30` | Esta sessão vai acordar sozinha nesse horário, por um `/loop` ou uma tarefa que você agendou. Aparece enquanto ela está em repouso, com um `~` quando se repete, porque nesse caso ela pode começar até meia hora depois. Depois de um `/resume`, volta quando o próximo turno termina. |
-| `Ctx` | Quanto da janela de contexto está ocupado, e a contagem de tokens. Usa a mesma janela que o `/context`, que pode ser menor que a do modelo. Quando a conversa passa mais de um décimo dela, o Claude Code está usando uma janela maior, e a faixa mede contra a do modelo. Durante a resposta, a contagem sobe ao vivo: é estimada pelo texto que chega (com um `~` enquanto for estimativa) e corrigida com o valor exato ao fim de cada pedido ao modelo, então inclui a última resposta. Logo depois de uma compactação, de um `/rewind` ou de um `/resume`, o `~` também marca uma estimativa, até a próxima resposta trazer a medida. Uma barra só enche a última célula em 100%. |
+| `Ctx` | Quanto da janela de contexto está ocupado, e a contagem de tokens. Usa a mesma janela que o `/context`, que pode ser menor que a do modelo. Quando a conversa passa mais de um décimo dela, o Claude Code está usando uma janela maior, e a faixa mede contra a do modelo. Durante a resposta, a contagem sobe ao vivo: é estimada pelo texto que chega (com um `~` enquanto for estimativa) e corrigida com o valor exato ao fim de cada pedido ao modelo, então inclui a última resposta. Logo depois de uma compactação, de um `/rewind` ou de um `/resume`, o `~` também marca uma estimativa, até a próxima resposta trazer a medida. |
 | `↓17k` | Tokens que faltam para a compactação automática, que acontece antes de a janela encher. Substitui a contagem de tokens quando resta um décimo da janela, ou quando o último turno acrescentou mais do que o que resta: nesse caso, com um `⚠` antes. |
 
-Uma janela de cota passa para a cor de alerta em 70% quando é usada mais depressa do que o tempo passa, e para a de erro em 90%; o `Limite`, de duração desconhecida, muda em 70% de qualquer modo. O contexto também muda em 70%, e passa para a cor de erro em 90% ou cinco pontos antes da compactação automática, o que vier primeiro. A sessão tem números de cota próprios depois da primeira resposta; uma conta sem cota de plano não mostra nenhum. Uma janela que renova enquanto você está fora volta a `~0%` naquele momento.
+Uma janela de cota chega ao primeiro nível em 70% quando é usada mais depressa do que o tempo passa, e ao segundo em 90%; o `Limite`, de duração desconhecida, chega ao primeiro em 70% de qualquer modo. O contexto também, e ao segundo em 90% ou cinco pontos antes da compactação automática, o que vier primeiro. Quem está em um nível tem o número em negrito.
+
+O que ganha a cor, do mais urgente ao menos: uma cota esgotada, uma sessão que espera por você, um contexto prestes a ser compactado, a cota que acaba primeiro ou passou de 90%, um agente que parece travado, um que falhou, o que estiver no primeiro nível, um cache prestes a expirar, uma semana que vai sobrar e um cache que expirou. Os dois níveis são amarelo e vermelho, e os dois últimos usam a cor suave que o seu tema tem para sugestões. Nenhum sinal depende só da cor, nem de distinguir verde de vermelho: o que importa tem um símbolo ou um número em negrito, e cor onde o resto não tem nenhuma. A sessão tem números de cota próprios depois da primeira resposta; uma conta sem cota de plano não mostra nenhum. Uma janela que renova enquanto você está fora volta a `~0%` naquele momento.
 
 A cota é a mesma para todas as sessões abertas nesta máquina. Quando uma delas recebe um número novo, as outras acompanham em até 30 segundos, desde que estejam na mesma conta.
 
-Em terminal estreito, a faixa esconde primeiro o `☾`, depois os tokens e as palavras, depois a palavra do esforço, cujo símbolo fica, depois o horário de renovação da semana, depois o das 5 horas, depois o nome ao lado do `◆`, depois as barras, depois o `↑` e por fim o `↺` ao lado de um `⚠`, o da semana antes do das 5 horas. A palavra do esforço volta sempre que houver espaço para ela de novo. O que avisa sempre fica, com menos palavras: `⚠ 13:00`, `◌ ~45%`, `◷ 0:45`, `❄ 152k`, `⚠ ↓8k`, `◆1` e o `↺` de uma cota esgotada. Onde nem isso cabe em uma linha, a faixa usa uma segunda.
+Em terminal estreito, os itens primeiro se aproximam; em seguida a faixa esconde o `☾`, depois os tokens e as palavras; aí as barras encurtam, e em seguida sai o horário de renovação da semana, depois o das 5 horas, depois o nome ao lado do `◆`, depois as barras, depois o `↑` e por fim o `↺` ao lado de um `⚠`, o da semana antes do das 5 horas. O que avisa sempre fica, com menos palavras: `⚠ 13:00`, `◌ ~45%`, `◷ 0:45`, `❄ 152k`, `⚠ ↓8k`, `◆1` e o `↺` de uma cota esgotada. Onde nem isso cabe em uma linha, a faixa usa uma segunda.
 
 </details>
 
@@ -99,7 +106,7 @@ São até sete linhas, ou dez para o que está rodando, e menos em um terminal b
 ### O que está rodando
 
 ```
-✻ Opus 5.5 ×3 ✗1 ◆ storefront  ◑ Médio  5h ▰▱▱▱▱ 23% ↑3  7d ▰▰▱▱▱ 40%  Ctx ▰▰▱▱▱ 40%
+✻ Opus 5.5 ×3 ✗1 ◆ storefront ◑    5h ━╾┼─── 23% ↑3 04:30    7d ━━╾┼── 40% Qui    Ctx ━━╾─── 40%
 
   3 agentes · 1 shell
 
@@ -121,7 +128,7 @@ São até sete linhas, ou dez para o que está rodando, e menos em um terminal b
 <summary>Como ler estas linhas</summary>
 
 - A primeira linha soma o que está rodando agora.
-- `✶` um agente trabalhando: o ícone respira junto com o da faixa. Depois, o modelo, na cor da sua família, a ferramenta que ele está usando, há quanto tempo trabalha e os seus tokens. `(+2)` quer dizer que ele pediu mais duas ferramentas de uma vez.
+- `✶` um agente trabalhando: o ícone respira junto com o da faixa. Depois, o modelo, a ferramenta que ele está usando, há quanto tempo trabalha e os seus tokens. `(+2)` quer dizer que ele pediu mais duas ferramentas de uma vez.
 - `· 6m`: há quanto tempo ele está nesse mesmo passo, a partir de um minuto. Depois de cinco minutos sem escrever nada, o ícone vira um `⚠` e ele sobe na lista, porque pode estar travado ou esperando por você. Um que roda um comando tem até um minuto depois do tempo limite que recebeu, quando isso vem mais tarde, e um que espera por um agente dele não é marcado.
 - `▪` um shell em segundo plano, um monitor ou um workflow. O Claude Code passa para segundo plano o comando que estoura o tempo limite, então pode haver um ali sem você ter pedido.
 - `✗` o que falhou desde a sua última mensagem.
@@ -138,7 +145,7 @@ Um terminal estreito deixa de mostrar primeiro o modelo, depois os tokens, depoi
 ### O que enche o contexto
 
 ```
-✻ Opus 5.5  ◑ Médio  5h ▰▱▱▱▱ 23% ↺ 04:30  7d ▰▰▱▱▱ 40% ↺ Qui 21:00  Ctx ▰▰▰▱▱ 62% 248,0k/400k
+✻ Opus 5.5 ◑    5h ━╾┼─── 23% 04:30    7d ━━╾┼── 40% Qui    Ctx ━━━╾── 62% 248,0k/400k
 
   ░░░▒▒▓▓▓▓▓███████████████·········┆·····  ↓~92k
 
@@ -166,14 +173,14 @@ O total é medido. As partes são estimativas do próprio Claude Code, ajustadas
 ### O que cada modelo usou
 
 ```
-✻ Opus 5.5  ◑ Médio  5h ▰▰▱▱▱ 37% ↺ 04:30  7d ▰▰▱▱▱ 42% ↺ Qui 21:00  Ctx ▰▱▱▱▱ 13% 50,6k/400k
+✻ Opus 5.5 ◑    5h ━━─┼── 37% 04:30    7d ━━╾┼── 42% Qui    Ctx ━───── 13% 50,6k/400k
 
   tokens por modelo desde Dom 11:09, nesta máquina
 
-                 5h             7d
-  ✶ Opus 5.5     ▰▰▰▰▱  310k    ▰▰▱▱▱  4,2M  ↑12k
-    Fable 5.2    ▱▱▱▱▱     0    ▰▰▱▱▱    2M
-    Haiku 5.5    ▰▱▱▱▱  134k    ▰▱▱▱▱  900k
+                 5h              7d
+  ✶ Opus 5.5     ━━━━━─  310k    ━━╾───  4,2M  ↑12k
+    Fable 5.2    ──────     0    ━━╾───    2M
+    Haiku 5.5    ━─────  134k    ━─────  900k
 ```
 
 Tokens lidos pela primeira vez ou escritos, por todas as sessões desta máquina; a ordem e as barras vão pelo peso, como o `/usage` o conta. Nem um nem outro é uma fatia da cota.
@@ -184,7 +191,7 @@ Tokens lidos pela primeira vez ou escritos, por todas as sessões desta máquina
 A cota chega como um número só para a conta inteira, sem dizer qual modelo gastou. Por isso, cada sessão anota os tokens dos próprios pedidos, incluindo os dos agentes e os das compactações, e as linhas somam todas as sessões desta máquina, abertas ou já fechadas.
 
 - Os números são o que cada modelo leu pela primeira vez ou escreveu. A barra é a parte dele no que esta máquina usou naquela janela, pelo peso, como o Claude Code conta para dizer no `/usage` em que o seu uso foi gasto: em relação a um token relido do cache do prompt, um lido pela primeira vez pesa 10, um gravado no cache 12,5 e um que o modelo escreve 50, e a família multiplica isso: Haiku por 1, Opus por 5, Fable por 10, Sonnet e qualquer outra por 3. As linhas seguem essa ordem, então um modelo pode vir primeiro com menos tokens, e um que está sozinho ali não tem barra. Uma janela que guarda o que uma versão mais antiga do cockpit gravou vai pelos tokens: por até uma semana depois de atualizar, ou enquanto uma sessão ainda roda a anterior.
-- Cada família de modelos tem a sua cor, a mesma na faixa, no que está rodando, aqui e nas outras sessões: Opus laranja, Sonnet azul, Haiku verde-azulado, Fable rosa, qualquer outro cinza. O modelo desta sessão aparece em negrito, e um modelo trabalhando agora, na conversa ou num agente, respira ao lado do nome, como o ícone da faixa. As linhas acompanham cada pedido assim que ele termina, da conversa ou de um agente, e o `↑12k` é o que um modelo ganhou na última leva de trabalho; some um minuto depois do último pedido. Trocar de modelo faz o novo gravar a conversa inteira no cache dele, o que aparece como um `↑` grande.
+- O modelo desta sessão aparece em negrito e os outros, esmaecidos, e um modelo trabalhando agora, na conversa ou num agente, respira ao lado do nome, como o ícone da faixa. As linhas acompanham cada pedido assim que ele termina, da conversa ou de um agente, e o `↑12k` é o que um modelo ganhou na última leva de trabalho; some um minuto depois do último pedido. Trocar de modelo faz o novo gravar a conversa inteira no cache dele, o que aparece como um `↑` grande.
 - Nada disso é uma fatia da cota: a Anthropic não diz como um plano conta esses tokens.
 - Ficam de fora outras máquinas, os aplicativos do Claude, sessões sem este mod, os pedidos pequenos que o Claude Code faz para si, como o de um título, e tudo o que veio antes de ele ser instalado ou atualizado para a 0.7.0. As sessões de outra conta nesta máquina entram. A primeira linha diz desde quando ele conta.
 
@@ -195,12 +202,13 @@ A cota chega como um número só para a conta inteira, sem dizer qual modelo gas
 | O quê | Como | Padrão |
 | --- | --- | --- |
 | Idioma da faixa | `/plugin configure cockpit@cockpit`, `language` | `auto` |
+| Símbolos, para uma fonte que não tem os de sempre | `/plugin configure cockpit@cockpit`, `symbols` | `usual` |
 | Animações | `/plugin configure cockpit@cockpit`, `animations` | ligadas |
 | Avisos sobre a cota e o contexto | `/plugin configure cockpit@cockpit`, `alerts` | ligados |
 | A própria faixa | `/cockpit off`, `/cockpit on` | ligada |
 | Um passeio pela faixa | `/cockpit demo` | |
 
-As três primeiras também estão no `/config`: digite `cockpit` ali. A mudança vale na hora, também nas janelas já abertas.
+As quatro primeiras também estão no `/config`: digite `cockpit` ali. A mudança vale na hora, também nas janelas já abertas.
 
 <details>
 <summary>Idioma</summary>
@@ -208,6 +216,23 @@ As três primeiras também estão no `/config`: digite `cockpit` ali. A mudança
 English, Português (Brasil), Español, Français, Deutsch, 日本語, 简体中文 e 한국어.
 
 O padrão, `auto`, segue o idioma configurado no Claude Code, depois o do sistema (`LC_ALL`, `LC_MESSAGES` ou `LANG`, que o Windows não define) e por fim o inglês. Para escolher um só para a faixa, rode `/plugin configure cockpit@cockpit`.
+
+</details>
+
+<details>
+<summary>Símbolos</summary>
+
+Com `symbols` em `plain`, cada sinal é desenhado com um caractere de qualquer teclado, da mesma largura:
+
+| De sempre | Simples | De sempre | Simples |
+| --- | --- | --- | --- |
+| `━╾─` | `==-` | `◆` | `?` |
+| `┼` | <code>&#124;</code> | `✗` | `X` |
+| `✻` | `*` | `◌` | `o` |
+| `◔ ◑ ◕ ● ◉` | `1 2 3 4 5` | `◷` | `&` |
+| `⚠` | `!` | `❄` | `#` |
+| `↺` | `@` | `☾` | `z` |
+| `↑ ↓` | `^ v` | `✦` | `+` |
 
 </details>
 
@@ -223,7 +248,7 @@ O padrão, `auto`, segue o idioma configurado no Claude Code, depois o do sistem
 <details>
 <summary>Alertas</summary>
 
-O Claude Code mostra um aviso curto, e o item pisca por alguns segundos, quando:
+O Claude Code mostra um aviso curto, e uma luz atravessa o item uma vez, quando:
 
 - o `Limite` entra em um ritmo que o esgota antes de renovar, ou a janela de 5 horas entra nesse ritmo e já teve metade usada ou acabaria em no máximo meia hora, com o horário em que isso aconteceria. O `⚠` da faixa não espera por isso;
 - uma janela de cota passa de 70% antes da hora, ou passa de 90%, quando o aviso da de 5 horas diz também a que horas ela acabaria;
@@ -236,7 +261,7 @@ Cada um é dado uma vez. Com várias sessões abertas, um aviso de cota é dado 
 <details>
 <summary>Animações</summary>
 
-Enquanto o modelo responde, só o ícone se move. Ele respira nas cores do seu terminal e é repintado no próprio lugar, sem redesenhar o resto da faixa; os números se atualizam a cada seis segundos. As porcentagens e as barras sobem aos poucos quando uma leitura nova as aumenta, e a barra de contexto desce para o novo nível depois de uma compactação. Nada se move enquanto o Claude Code está parado, exceto no último minuto do cache do prompt, nos tempos das linhas que você deixou abertas e em um número de cota que muda: o que outra sessão leu, ou o de uma janela que renova. Para desligar todas as animações, rode `/plugin configure cockpit@cockpit` e defina `animations` como false. Os números continuam mudando: o contexto uma vez a cada pedido ao modelo, e a contagem do cache a cada 15 segundos. Com um leitor de tela ligado, com o Reduce motion ligado no `/config` do Claude Code ou em um aplicativo, as animações já ficam desligadas.
+Enquanto o modelo responde, só o ícone se move. Ele respira nas cores do seu terminal e é repintado no próprio lugar, sem redesenhar o resto da faixa; os números se atualizam a cada seis segundos. As porcentagens e as barras sobem aos poucos quando uma leitura nova as aumenta, e a barra de contexto desce para o novo nível depois de uma compactação. Uma luz atravessa um item uma vez, em pouco mais de um segundo, quando ele vira um aviso, quando a sua janela acaba de renovar e quando outra sessão começa a esperar por você. Nada se move enquanto o Claude Code está parado, exceto no último minuto do cache do prompt, nos minutos da última hora antes de renovar, nos tempos das linhas que você deixou abertas e em um número de cota que muda: o que outra sessão leu, ou o de uma janela que renova. Para desligar todas as animações, rode `/plugin configure cockpit@cockpit` e defina `animations` como false. Os números continuam mudando: o contexto uma vez a cada pedido ao modelo, e a contagem do cache a cada 15 segundos. Com um leitor de tela ligado, com o Reduce motion ligado no `/config` do Claude Code ou em um aplicativo, as animações já ficam desligadas.
 
 </details>
 
