@@ -4,7 +4,7 @@ Corrections, translations and reports are welcome.
 
 ## What cockpit is, and is not
 
-cockpit informs. It tells what the models are doing, what holds the work back, and which quotas may run out too early or go unused. It stays in one band above the prompt, with a few rows under it on request.
+cockpit shows the part of the work that stays out of sight, so that nobody loses time or quota to it. [PHILOSOPHY.md](PHILOSOPHY.md) is one page, and the measure of every change: read it before proposing one. It has four questions to answer before adding something.
 
 It does not control anything: no changing of model or effort, no approving or blocking of tool calls, no panel of its own. A proposal that adds a control, or a second surface, will most likely be declined, however well made.
 
