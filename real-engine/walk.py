@@ -67,6 +67,14 @@ def family(model):
     return next((name.capitalize() for name in ('opus', 'sonnet', 'haiku', 'fable') if name in model), model)
 
 
+def plan_mode(one, on):
+    """Turns plan mode on or off with Shift+Tab, which goes round the permission modes."""
+    for _ in range(6):
+        if ('plan mode on' in one.text()) == on:
+            return
+        one.key(b'\x1b[Z', 1.2)
+
+
 @part
 def language(box, check):
     one = box.session(LANG='pt_BR.UTF-8')
@@ -109,6 +117,13 @@ def narrow(box, check):
     one = box.session(cols=80)
     one.type(f'say hi ;; {limits(62)} ;; tokens 120000 ;; cache')
     check.shows('80 columns: the reset stays beside the warning, and the context on the same row', one, rf'⚠ (out )?{CLOCK} ↺ {CLOCK}.*Ctx \S+ \d+%')
+
+
+@part
+def resting(box, check):
+    one = box.session(cols=80)
+    one.type(f'say hi ;; {limits(10)} ;; tokens 120000 ;; cache')
+    check.shows('80 columns at rest: the reset of the 5 hours stays, and that of the week gives way', one, rf'5h \S+ 10% ↺ {CLOCK}\s+7d \S+ 45%\s+Ctx \S+ \d+%')
 
 
 @part
@@ -155,6 +170,18 @@ def opusplan(box, check):
     check.shows('opusplan in plan mode: a response', one, r'5h \S+ 30%')
     asked = family(box.requested()[-1])
     check.shows(f'the band names the model that was asked, {asked}', one, rf'^. {asked} ')
+    # plan mode going on moves the next request to Opus, with nothing chosen, and not past 200k tokens, where Sonnet answers there as well
+    for tokens, is_said in ((120_000, True), (210_000, False)):
+        two = box.session(args=['--model', 'opusplan', '--permission-mode', 'default'])
+        two.type(f'say hi ;; {limits(30)} ;; tokens {tokens} ;; cache')
+        check.shows(f'opusplan out of plan mode, {tokens // 1000}k of context', two, rf'Ctx .*{tokens // 1000}\.0k')
+        plan_mode(two, True)
+        if is_said:
+            check.shows('into plan mode, what the next message sends again', two, rf'❄ (cache )?{tokens // 1000}k')
+        else:
+            check.lacks('into plan mode with that much, nothing is said', two, r'❄')
+        plan_mode(two, False)
+        check.lacks('and nothing on the way out', two, r'❄')
 
 
 @part
