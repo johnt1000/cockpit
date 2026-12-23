@@ -6,7 +6,10 @@ What to answer comes in the last message of the person, in parts set apart by " 
   limits {"five": [62, 2.5], "week": [45, 60]}  percent used and hours to the reset, in this response and the ones after it
   tokens 120000                                 the size of the conversation, from this response on
   cache                                         this response writes the conversation to the prompt cache, for an hour
+  usage [[10, 5000, 30000, 200]]                 of each request of the turn: read for the first time, written to the cache, found in it, and
+                                                 the output; from the end of the list on, all of the conversation is found
   slow 10                                       the seconds this response takes
+  rate 400                                      about how many characters come in each quarter of a second of them
   call Bash {"command": "..."}                  a tool the response asks for; one part for each request of the turn
   fail                                          the request fails
   over 5h                                       the request is refused, that quota used up ("over 7d" for the weekly one)
@@ -23,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 STATE = {'limits': None, 'tokens': 20_000, 'count': 0}
 LOCK = threading.Lock()
 LOG = open(sys.argv[1], 'a', buffering=1)
-COMMAND = re.compile(r'^(say|limits|tokens|slow|call|fail|over|look slowly)\b')
+COMMAND = re.compile(r'^(say|limits|tokens|usage|slow|call|fail|over|look slowly)\b')
 
 
 def texts(content):
@@ -118,6 +121,13 @@ class Handler(BaseHTTPRequestHandler):
         usage = {'input_tokens': size, 'cache_creation_input_tokens': 0, 'cache_read_input_tokens': 0, 'output_tokens': 1}
         if 'cache' in given:
             usage.update(input_tokens=10, cache_creation_input_tokens=size, cache_creation={'ephemeral_5m_input_tokens': 0, 'ephemeral_1h_input_tokens': size})
+        if 'usage' in given:
+            told = json.loads(given['usage'])
+            new, written, found, output = told[step] if step < len(told) else (10, 0, size, 10)
+            usage = {'input_tokens': new, 'cache_creation_input_tokens': written, 'cache_read_input_tokens': found, 'output_tokens': 1}
+            usage['cache_creation'] = {'ephemeral_5m_input_tokens': 0, 'ephemeral_1h_input_tokens': written}
+        else:
+            output = 10
         if call:
             _, name, args = call.split(' ', 2)
             block = {'type': 'tool_use', 'id': f'toolu_{count}', 'name': name, 'input': json.loads(args)}
@@ -129,7 +139,7 @@ class Handler(BaseHTTPRequestHandler):
         headers = {'request-id': f'req_{count}', **quota(limits)}
         if not body.get('stream'):
             time.sleep(slow)
-            return self.whole(200, {**message, 'content': [block], 'stop_reason': stop, 'usage': {**usage, 'output_tokens': 10}}, headers)
+            return self.whole(200, {**message, 'content': [block], 'stop_reason': stop, 'usage': {**usage, 'output_tokens': output}}, headers)
         self.send_response(200)
         for name, value in {'content-type': 'text/event-stream', 'transfer-encoding': 'chunked', **headers}.items():
             self.send_header(name, value)
@@ -149,11 +159,12 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 send('content_block_start', index=0, content_block={'type': 'text', 'text': ''})
                 pieces = max(1, int(slow * 4))
+                text = (block['text'] + ' ') * max(1, int(given.get('rate') or 8) // 8)
                 for _ in range(pieces):
-                    send('content_block_delta', index=0, delta={'type': 'text_delta', 'text': block['text'] + ' '})
+                    send('content_block_delta', index=0, delta={'type': 'text_delta', 'text': text})
                     time.sleep(slow / pieces)
             send('content_block_stop', index=0)
-            send('message_delta', delta={'stop_reason': stop, 'stop_sequence': None}, usage={'output_tokens': 10})
+            send('message_delta', delta={'stop_reason': stop, 'stop_sequence': None}, usage={'output_tokens': output})
             send('message_stop')
             self.wfile.write(b'0\r\n\r\n')
         except (BrokenPipeError, ConnectionResetError):

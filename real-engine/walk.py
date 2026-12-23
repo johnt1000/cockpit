@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import sys
+import time
 
 sys.dont_write_bytecode = True
 from rig import HERE, SANDBOX, Box  # noqa: E402
@@ -113,6 +114,56 @@ def figures(box, check):
 
 
 @part
+def live(box, check):
+    """What moves while a response comes in, and the sign each one leaves."""
+    one = box.session(args=['--permission-mode', 'default', '--allowedTools', 'Bash'])
+    check.shows('at rest', one, r'^✻ ')
+    # the size of the window comes with the first response, and the count with it
+    one.type(f'say hi ;; {limits(30)} ;; tokens 60000')
+    check.shows('a first response', one, r'^✓ .*5h \S+ 30%.* 60\.0k/')
+    one.type('say hi ;; slow 12 ;; rate 400')
+    counts, icons, end = [], set(), time.time() + 12
+    while time.time() < end:
+        box.wait(0.05)
+        icons.add(one.band()[:1])
+        found = re.search(r'~([\d.]+)k/', one.band())
+        if found and found.group(1) not in counts:
+            counts.append(found.group(1))
+    check.told(len(counts) >= 8 and counts == sorted(counts, key=float), 'the count goes up at least 8 times in 12 seconds', one, ' '.join(counts))
+    check.told(len(icons) >= 4, 'and the icon breathes', one, ''.join(sorted(icons)))
+    check.shows('over: its sign, and the exact count', one, r'^✓ .* 60\.0k/')
+    one.type(f"{call('Bash', command='sleep 9', description='Wait')} ;; {limits(62)} ;; tokens 60000 ;; slow 2")
+    percents, end = [], time.time() + 5
+    while time.time() < end:
+        box.wait(0.02)
+        percents += [seen for seen in re.findall(r'5h \S+ +(\d+)%', one.band()) if seen not in percents]
+    check.told(percents == ['30', '62'], 'the quota is never a figure nobody read', one, ' '.join(percents))
+    check.lacks('the next message takes the sign away', one, r'^✓')
+    check.shows('the tool in use, with its seconds', one, r'^. \S+ [\d.]+ Bash \d+s ', seconds=12)
+    check.shows('it leaves with the tool', one, r'^✓ (?!.*Bash)', seconds=25)
+    # with no file changed there is nothing to load again
+    with open(f'{box.mod}/hooks/demo.ts', 'a', encoding='utf-8') as held:
+        held.write('\n// changed by the walk\n')
+    one.type('/reload-plugins')
+    box.wait(2)
+    check.shows('the sign is still there after a reload', one, r'^✓ ')
+    one.type('say hi ;; slow 8')
+    box.wait(2)
+    one.key(b'\x1b', 1)
+    check.shows('a response the person stops leaves none', one, r'^✻ ')
+    one.type('fail')
+    check.shows('one that fails has its own', one, r'^✗ ')
+    # an icon the terminal cannot draw
+    with open(f'{box.mod}/hooks/session/icon.tsx', 'w', encoding='utf-8') as held:
+        held.write('export default function Icon() {\n  throw new Error("broken by the walk")\n}\n')
+    one.type('/reload-plugins')
+    box.wait(2)
+    one.type('say hi ;; slow 5')
+    check.shows('and where the one that breathes fails, one that stands still takes its place', one, r'^✶ ', seconds=5)
+    check.shows('with the rest of the band as ever', one, r'^✓ .*5h \S+ 62%')
+
+
+@part
 def narrow(box, check):
     one = box.session(cols=80)
     one.type(f'say hi ;; {limits(62)} ;; tokens 120000 ;; cache')
@@ -160,6 +211,10 @@ def rewind(box, check):
     one.box.wait(1)
     one.key(b'\r', 1.5)
     check.shows('another model then reads again no more than the conversation holds', one, r'❄ (cache )?[78]\d(\.\d)?k')
+    one.type('say three ;; tokens 140000 ;; usage [[10, 60000, 80000, 10]]')
+    check.shows('and what comes in after the rewind is new, and not a cache that was lost', one, r'Ctx .*140\.0k')
+    one.click('Haiku')
+    check.shows('as the rows of what is at work say', one, r'message · 60k new · 80k reread', one.flat)
 
 
 @part
@@ -276,6 +331,39 @@ def leftover(box, check):
 
 
 @part
+def tokens(box, check):
+    """What the message took: two requests of the conversation and one agent, and the same after a reload. Then a cache lost to a change of effort."""
+    one = box.session(args=['--permission-mode', 'default', '--allowedTools', 'Agent', 'Task'])
+    look = call('Agent', description='Look around', prompt='look slowly', subagent_type='general-purpose', run_in_background=True)
+    one.type(f'say hi ;; {limits(30)} ;; tokens 34000 ;; usage [[10, 30000, 0, 10], [10, 4000, 30000, 10]] ;; {look}')
+    check.shows('an agent at work is counted', one, r'×1')
+    one.click('×1')
+    check.shows('the two requests: what is new apart from what was read again', one, r'1 agent · this message · 34k new · 30k reread', one.flat)
+    # with no file changed there is nothing to load again
+    with open(f'{box.mod}/hooks/demo.ts', 'a', encoding='utf-8') as held:
+        held.write('\n// changed by the walk\n')
+    one.type('/reload-plugins')
+    box.wait(3)
+    one.click('×1')
+    check.shows('a reload leaves the count as it was', one, r'1 agent · this message · 34k new · 30k reread', one.flat)
+    # the request the agent had under way as the mod was loaded again is known to neither copy of it
+    check.shows('and the turn that its end brings adds to it', one, r'✓ 1 agent · last message · 34k new · 60k reread', one.flat, seconds=40)
+    one.type(f'say hi ;; tokens 35000 ;; usage [[10, 1000, 34000, 10]] ;; {look}')
+    check.shows('another message and another agent, which adds what it took and has it in its row', one, r'message · 10k new · .*Look around [^✓]* 9k', one.flat, seconds=40)
+    box.wait(3)
+    one.type('say more ;; tokens 120000 ;; usage [[10, 85000, 35000, 10]] ;; slow 5')
+    box.wait(2)
+    one.type('say again ;; usage [[10, 1000, 120000, 10]]')
+    check.shows('the next message starts over, and so does one typed over it, as its own turn begins', one, r'last message · 1k new · 120k reread', one.flat, seconds=25)
+    one.type('/effort low')
+    box.wait(1)
+    one.type('say more ;; tokens 125000 ;; usage [[10, 122000, 0, 10]]')
+    check.shows('a cache that was lost is told apart from what is new', one, r'last message · \dk new · \+12\dk cached again', one.flat)
+    one.click('Ctx')
+    check.shows('and the rows of the context say why', one, r'❄ cache written again \d+s ago: 12\dk · effort changed', one.flat)
+
+
+@part
 def wake(box, check):
     one = box.session(args=['--permission-mode', 'default', '--allowedTools', 'CronCreate'])
     # not on the hour nor the half hour, which Claude Code may bring forward
@@ -294,10 +382,51 @@ def others(box, check):
     check.shows('the second asks for a permission', second, r'made-up-words', second.flat)
     check.shows('and the first says so, by the folder of its project', first, r'◆ storefront', seconds=40)
     first.click('◆')
-    check.shows('its row says it waits', first, r'◆ storefront .*waiting for you', first.flat)
+    check.shows('its row says what it waits for', first, r'◆ storefront .*asks for permission', first.flat)
     check.lacks('neither the command nor its description travels', first, r'made-up-words|Words of the person', first.flat)
     second.key(b'\x1b', 1)
     check.shows('answered, it leaves the band of the first', first, r'^(?!.*◆).*5h', seconds=40)
+
+
+# what a terminal says as its window gets the focus, and as it loses it
+FOCUS, BLUR = b'\x1b[I', b'\x1b[O'
+
+
+@part
+def needs(box, check):
+    """The person is at one session while another works, asks for a permission and finishes."""
+    here = box.session('tools')
+    api = box.session('api', args=['--permission-mode', 'default'])
+    # nothing is said of the focus until it moves: a short response is then taken for one the person waited for
+    api.type(f'say hi ;; {limits(30)}')
+    check.shows('a response in the other session', api, r'5h \S+ 30%')
+    box.wait(12)
+    check.lacks('a short one, with the focus unknown, is not told as finished', here, r'✓')
+    api.type(call('Bash', command='touch made-up-words', description='Words of the person') + ' ;; slow 2')
+    check.shows('it asks for a permission', api, r'made-up-words', api.flat)
+    api.key(BLUR)
+    check.shows('the band of this one says so', here, r'◆ api', seconds=20)
+    here.click('◆')
+    check.shows('and its row says what for', here, r'◆ api .*asks for permission', here.flat)
+    api.key(b'\r')
+    api.key(BLUR)
+    check.shows('allowed, it goes on and finishes', here, r'✓ api', seconds=30)
+    check.shows('and its row says so', here, r'✓ api .*finished \d\d:\d\d · another session', here.flat)
+    check.lacks('nothing of what it was asked travels', here, r'made-up-words|Words of the person', here.flat)
+    api.key(FOCUS)
+    check.shows('it leaves once the person is back there', here, r'^(?!.*✓).*(5h|Quota)', seconds=25)
+    # a key pressed there counts as the person being back, so the focus leaves after it
+    api.type('say hi ;; slow 4')
+    api.key(BLUR)
+    check.shows('another response nobody saw', here, r'✓ api', seconds=30)
+    api.type('say hi ;; slow 14')
+    check.shows('it leaves with a message sent there', here, r'^(?!.*✓).*(5h|Quota)', seconds=20)
+    # with nothing left to tell the rows close by themselves
+    if 'other session' not in here.flat():
+        here.click('Sonnet')
+    check.shows('while it responds its row is that of one at work', here, r'▸ api', here.flat)
+    here.type('say hi ;; slow 8')
+    check.shows('this session has a row while it responds', here, r'This session +Sonnet [\d.]+ +thinking', here.flat)
 
 
 @part

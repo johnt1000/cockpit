@@ -36,8 +36,8 @@ PROFILE = '''(version 1)
 (deny process-exec (literal "/usr/bin/security"))
 '''
 
-# the line of the band starts with the icon of the model, at rest or breathing, and its name
-BAND = re.compile(r'\s*[✻✗·✢✳✶✽] (Default|Padrão|Opus|Sonnet|Haiku|Fable)\b')
+# the line of the band starts with its icon, whatever the state of the session, and the name of the model
+BAND = re.compile(r'\s*[✻✗✓·✢✳✶✽] (Default|Padrão|Opus|Sonnet|Haiku|Fable)\b')
 
 
 class Box:
