@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Rhythm, UsageWindow } from '../types'
-import { answeredAt, bar, emptied, isCarriedOn, isOldReading, isOutdated, isSameAccount, lastRead, laterOf, PACED, quotaLevel, stillKnown, timeLabel, toShared, toWindows, windowName } from './band'
+import { answeredAt, bar, emptied, isCarriedOn, isOldReading, isOutdated, isSameAccount, lastRead, laterOf, PACED, quotaLevel, runsOutLabel, stillKnown, timeLabel, toShared, toWindows, windowName } from './band'
 import { MESSAGES } from './i18n'
 import { burstEta, forecast, isOnCourse, paceEta, paceStaleAt, unusedShare, withReading, withStep } from './pace'
 import { answering, at, BAND, bandAt, five, HOUR, MIN, NOW, open, reading, ROOM, screenOf, slotsOf, SLOW_MS, storing, usageOf, wallOf, week } from './testing'
@@ -140,8 +140,52 @@ test('what will go unused is told only when the clock and the hours both say so'
   // the clock leaves 74 of it, and the hours 68: the lesser is told
   expect(unusedShare(weekUntil(local(18, 21), 20), now)).toBe(70)
   expect(unusedShare(weekUntil(local(18, 21), 20), now, rhythmAt(now))).toBe(65)
-  // by the hours alone it would speak on Friday of a week that ends on Monday; by the clock it does not
-  expect(unusedShare(weekUntil(local(21, 9), 40), local(18, 17), rhythmAt(local(18, 17)))).toBe(null)
+  // a week that ends on Monday morning, for whoever rests on the weekend: on Friday at 17 there is an hour of work left to use it in, though
+  // the clock counts on all of the weekend. Not on Friday at 12, with half a day of work to come, nor for someone at work on Saturdays.
+  const friday = (hour: number, isAt = isOffice) => unusedShare(weekUntil(local(21, 9), 40), local(18, hour), rhythmAt(local(18, hour), isAt))
+  expect([friday(17), friday(12), friday(17, one => one.getDay() > 0 && one.getHours() >= 9)]).toEqual([55, null, null])
+  // back from days away the hours say nothing, and it waits for the last day and a half
+  expect(friday(17, one => one.getTime() >= local(16, 9) && isOffice(one))).toBe(null)
+})
+
+// to the ten minutes the work is counted in, which not every time zone lines up with its hours
+const isAround = (at: number | null, expected: number) => Math.abs((at ?? 0) - expected) <= 10 * MIN
+
+test('the week is not named by an hour nobody works', () => {
+  // 88% on Wednesday at 17: at the pace of the clock it is used up in the night, and the next hour of work is Thursday at 9
+  const w = weekUntil(local(21, 9), 88)
+  expect(isAround(forecast(w, local(16, 17), rhythmAt(local(16, 17))).out, local(17, 9))).toBe(true)
+  // a weekly window of one model goes by the same hours
+  expect(isAround(forecast({ ...w, kind: 'seven_day_opus' }, local(16, 17), rhythmAt(local(16, 17))).out, local(17, 9))).toBe(true)
+  // somebody at work at 23, outside their hours, is told of what is an hour away as it is; with no work tonight it moves to the morning
+  const late = local(16, 23)
+  const near = weekUntil(local(21, 9), 98.5)
+  const out = (isAt = isOffice) => forecast(near, late, rhythmAt(late, isAt)).out!
+  expect(out(one => isOffice(one) || one.getTime() >= late - HOUR) - late < HOUR).toBe(true)
+  expect(isAround(out(), local(17, 9))).toBe(true)
+  // with no hour of work left before the reset it is not moved back, to where the quota still lasts: the day alone is named
+  const friday = local(18, 15)
+  const gone = forecast(weekUntil(local(21, 9), 70), friday, { ...rhythmAt(friday), trail: [{ at: friday - 24 * HOUR, percent: 38 }, { at: friday, percent: 70 }] })
+  expect([gone.out, gone.isDayOnly]).toEqual([friday + 22.5 * HOUR, true])
+  expect(runsOutLabel(gone.out ?? 0, friday, MESSAGES.en, gone.isDayOnly)).toBe('Sat')
+})
+
+test('whatever the hour, a week names no moment already past, and is looked at again by the time it names', () => {
+  const wrong: string[] = []
+  const reset = local(21, 9)
+  for (let at = local(14, 9); at < reset; at += 130 * MIN)
+    for (let percent = 20; percent < 100; percent += 3) {
+      const { out, staleAt } = forecast(weekUntil(reset, percent), at, rhythmAt(at))
+      if (out !== null && (out < at || staleAt === null || staleAt < at || staleAt > out)) wrong.push(`${new Date(at).toString().slice(0, 21)} ${percent}%`)
+    }
+  expect(wrong).toEqual([])
+})
+
+test('an hour is named up to six hours ahead, and the weekday alone further than that', () => {
+  const label = (hours: number) => runsOutLabel(NOW + hours * HOUR, NOW, MESSAGES.en)
+  expect(label(5)).toBe(timeLabel(NOW + 5 * HOUR, NOW, MESSAGES.en))
+  expect(label(7)).toBe(MESSAGES.en.days[new Date(NOW + 7 * HOUR).getDay()] ?? '')
+  expect(runsOutLabel(NOW + HOUR, NOW, MESSAGES.en, true)).toBe(MESSAGES.en.days[new Date(NOW + HOUR).getDay()] ?? '')
 })
 
 test('the band goes by the hours of work once there is a week of them, over every session of the machine', { options: { animations: false } }, async ($, on) => {
@@ -211,9 +255,10 @@ test('a heavy Friday is not expected to come again on a day off', () => {
   // someone who works on Saturdays is warned, and so is anyone while a good part of the Friday is still to be worked
   expect(at(local(18, 18), one => one.getHours() >= 9).out).toBe(local(18, 18) + 22.5 * HOUR)
   const { out, staleAt } = at(local(18, 15))
-  expect(out).toBe(local(18, 15) + 22.5 * HOUR)
+  // by another such day it would run out on Saturday, when nobody works: the day is named, and no hour of it
+  expect([out, at(local(18, 15)).isDayOnly]).toEqual([local(18, 15) + 22.5 * HOUR, true])
   // with no more use the warning leaves once less than an hour of work is left of it
-  expect(staleAt).toBe(local(18, 17))
+  expect(isAround(staleAt, local(18, 17))).toBe(true)
   // on course to end near full, the week keeps its warning, day off or not
   const full = forecast(weekUntil(local(21, 9), 75), local(18, 18), { ...rhythmAt(local(18, 18)), trail: [{ at: local(17, 18), percent: 43 }, { at: local(18, 18), percent: 75 }] })
   expect(full.out).toBe(local(18, 18) + 18.75 * HOUR)

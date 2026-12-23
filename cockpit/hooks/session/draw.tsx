@@ -159,7 +159,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     const pieces: Run[][] = [nameParts.map((part, i): Run => ({ key: `name-${i}`, text: part.text, color: part.isParticle ? 'warning' : tone, isBold: !part.isParticle }))]
     const count: Run = { key: 'count', text: `×${atWork}`, color: tone }
     // the count keeps its color: the time is that of one agent, and not of the crew
-    if (atWork) pieces.push(stuck === null ? [count] : [count, { key: 'stuck', text: ` · ${age(stuck)}`, color: 'warning' }])
+    if (atWork) pieces.push(stuck === null ? [count] : [count, { key: 'stuck', text: ` ⚠ ${age(stuck)}`, color: 'warning' }])
     if (failures) pieces.push([{ key: 'failed', text: `✗${failures}`, color: 'error' }])
     if (waiters.length) pieces.push([{ key: 'waiting', text: waiter && d.names ? `◆ ${waiter}` : `◆${waiters.length}`, color: 'warning' }])
     return pieces
@@ -205,7 +205,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     items.push({
       ...item(id, windowName(id, t), percent, { isCalm: isOnCourse(ahead), isGuess }),
       rise: rise > 0 ? `↑${localNumber(rise, t)}` : '',
-      out: ahead.out !== null ? runsOutLabel(ahead.out, now, t) : '',
+      out: ahead.out !== null ? runsOutLabel(ahead.out, now, t, ahead.isDayOnly) : '',
       unused: isGuess ? 0 : (unusedShare(w, now, rhythm) ?? 0),
       reset: resetOf(w),
       isSpent: w === lastFull,
@@ -227,7 +227,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const piecesOf = (one: Item, d: Fit): Run[][] => {
     if (one.isFaint) {
       // the reset it was read with says whether to wait for it; that of the week can wait
-      const reset: Run[][] = one.reset && (one.id !== 'seven_day' || d.resets) ? [[{ key: 'reset', text: `↺ ${one.reset}`, isDim: true }]] : []
+      const reset: Run[][] = one.reset && (one.id !== 'seven_day' || d.weekResets) ? [[{ key: 'reset', text: `↺ ${one.reset}`, isDim: true }]] : []
       return [[{ key: 'label', text: one.label, isDim: true }], [{ key: 'percent', text: one.percent, isDim: true }], ...reset]
     }
     const pieces: Run[][] = [
@@ -245,7 +245,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     if (one.isFresh) pieces.push([{ key: 'fresh', text: '✦', color: 'success' }])
     else if (one.reset && one.isSpent) pieces.push([{ key: 'reset', text: `↺ ${one.reset}`, color: 'error' }])
     // beside a ⚠ it says for how long there would be no quota
-    else if (one.reset && (one.out ? (one.id.startsWith('seven_day') ? d.weekOutReset : d.outReset) : d.resets)) pieces.push([{ key: 'reset', text: `↺ ${one.reset}`, isDim: true }])
+    else if (one.reset && (one.id.startsWith('seven_day') ? (one.out ? d.weekOutReset : d.weekResets) : one.out ? d.outReset : d.resets)) pieces.push([{ key: 'reset', text: `↺ ${one.reset}`, isDim: true }])
     if (one.count && one.isTight) pieces.push([{ key: 'tokens', text: one.count, color: 'warning' }])
     else if (one.count && (d.words || one.isKept)) pieces.push([{ key: 'tokens', text: one.count, isDim: true }])
     return pieces.filter(piece => piece.length > 0)

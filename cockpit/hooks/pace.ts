@@ -11,7 +11,8 @@ const WEEK_SLOTS = WEEK_MS / SLOT_MS
 
 // `out`: when the window runs out, or null when it is not worth a warning. `end`: the percentage it is on course to reach by its reset,
 // null where its length is not known. `staleAt`: with no more use a warning moves away by itself, and this is when it stops being true.
-export type Forecast = { out: number | null; end: number | null; staleAt: number | null }
+// `isDayOnly`: by the hours worked nothing is left to work from `out` to the reset, so it is named by its day alone.
+export type Forecast = { out: number | null; end: number | null; staleAt: number | null; isDayOnly?: boolean }
 
 export function windowDuration(kind: string): number | null {
   if (kind === 'five_hour') return 5 * HOUR_MS
@@ -88,10 +89,10 @@ const HOURS = {
 
 type Week = { slots: { soFar: number; toCome: number[] }; endAt: (at: number, toCome: number) => { clock: number; hours: number; mean: number }; isLit: (at: number, toCome: number) => boolean }
 
-function weekOf(w: UsageWindow, now: number, rhythm: Rhythm | null): Week | null {
-  const reset = resetTime(w)
+// The slots of a week ago as they come again before the window resets, from the one under way. Null where that week says nothing of this one.
+function hoursAhead(reset: number, now: number, rhythm: Rhythm | null): number[] | null {
   // it must have been counting for all of the week it looks back on
-  if (!rhythm || w.kind !== 'seven_day' || !(reset > now) || w.percentUsed <= 0 || rhythm.since > now - WEEK_MS + SLOT_MS) return null
+  if (!rhythm || !(reset > now) || rhythm.since > now - WEEK_MS + SLOT_MS) return null
   const current = Math.floor(now / SLOT_MS)
   const opened = Math.floor((reset - WEEK_MS) / SLOT_MS)
   // with next to nothing in the three days after this moment of last week, the person was away, or out of quota: it says nothing of this one.
@@ -100,9 +101,19 @@ function weekOf(w: UsageWindow, now: number, rhythm: Rhythm | null): Week | null
   const before = current - WEEK_SLOTS
   const after = rhythm.slots.filter(slot => slot > before && slot <= before + HOURS.away.span)
   if (after.length < HOURS.away.least && !after.some(slot => slot <= before + HOURS.away.soon)) return null
-  const soFar = rhythm.slots.filter(slot => slot >= opened && slot <= current).length
   // a week later: the slots still to come
-  const toCome = rhythm.slots.filter(slot => slot < opened && slot > current - WEEK_SLOTS).map(slot => slot + WEEK_SLOTS)
+  return rhythm.slots.filter(slot => slot < opened && slot >= before).map(slot => slot + WEEK_SLOTS)
+}
+
+function weekOf(w: UsageWindow, now: number, rhythm: Rhythm | null): Week | null {
+  const reset = resetTime(w)
+  const ahead = hoursAhead(reset, now, rhythm)
+  if (!rhythm || !ahead || w.kind !== 'seven_day' || w.percentUsed <= 0) return null
+  const current = Math.floor(now / SLOT_MS)
+  const opened = Math.floor((reset - WEEK_MS) / SLOT_MS)
+  const soFar = rhythm.slots.filter(slot => slot >= opened && slot <= current).length
+  // the one under way is counted in the slots so far
+  const toCome = ahead.filter(slot => slot > current)
   if (soFar < HOURS.minWindow || soFar + toCome.length < HOURS.minWeek) return null
   const { percentUsed } = w
   const passedAt = (at: number): number => 1 - (reset - at) / WEEK_MS
@@ -232,6 +243,25 @@ function dayStaleAt(w: UsageWindow, now: number, trail: readonly Seen[], week: W
   return Math.min(at, eta)
 }
 
+// ---------- an hour the person works at ----------
+
+// A warning of the week names no hour the person does not work. An estimate by the clock or by the last day can fall in the night or on a day
+// off: it moves on to the first ten minutes at or after it that were worked a week before. It is never moved back, which would name a time the
+// quota still lasts through: with no work left after it, the day alone is named. Somebody at work right now, outside their hours, is told of
+// what is near as it is.
+const NEAR = { ahead: 2 * HOUR_MS, since: 6 }
+function namedByHours(told: Forecast, reset: number, now: number, rhythm: Rhythm | null): Forecast {
+  const { out } = told
+  if (out === null || !rhythm) return told
+  const slots = hoursAhead(reset, now, rhythm)
+  if (!slots) return told
+  const current = Math.floor(now / SLOT_MS)
+  if (out - now <= NEAR.ahead && rhythm.slots.some(slot => slot > current - NEAR.since && slot <= current)) return told
+  // the slot the estimate falls in, or the one that ends at it
+  const slot = slots.find(one => one >= Math.ceil(out / SLOT_MS) - 1)
+  return slot === undefined ? { ...told, isDayOnly: true } : { ...told, out: Math.max(out, slot * SLOT_MS) }
+}
+
 // ---------- what the band says ----------
 
 export function forecast(w: UsageWindow, now: number, rhythm: Rhythm | null = null): Forecast {
@@ -240,8 +270,9 @@ export function forecast(w: UsageWindow, now: number, rhythm: Rhythm | null = nu
   // what it rose by lately: in the last day for the week, in the last minutes for what can run out in a burst
   const trail = w.kind === 'seven_day' ? rhythm?.trail : undefined
   const late = trail ? (isDayOff(week, now) ? null : dayEta(w, now, trail)) : burstEta(w, now)
-  if (late === null || (steady.out !== null && steady.out <= late)) return steady
-  return { ...steady, out: late, staleAt: trail ? dayStaleAt(w, now, trail, week, late) : burstStaleAt(w, now, late) }
+  const told: Forecast =
+    late === null || (steady.out !== null && steady.out <= late) ? steady : { ...steady, out: late, staleAt: trail ? dayStaleAt(w, now, trail, week, late) : burstStaleAt(w, now, late) }
+  return /^seven_day/.test(w.kind) ? namedByHours(told, resetTime(w), now, rhythm) : told
 }
 
 // Used no faster than it passes: a high figure alone is no news then.
@@ -250,15 +281,21 @@ export const isOnCourse = ({ out, end }: Forecast): boolean => out === null && e
 // The share of the week that will go unused at this pace, in its last day and a half, when it is worth a word. The clock and the hours
 // must both say so, and the one that leaves less is told: it asks the person to spend. To the nearest 5 below, since it is a projection.
 // The 5-hour window always leaves some, so it says nothing.
-const UNUSED = { ahead: 36 * HOUR_MS, min: 25 }
+//
+// A rest that lasts until the reset, such as a weekend, leaves no day to see it on: it speaks before one as well, once last week had three
+// hours of work or less from then on. The clock still counts on that rest, so there the hours tell it alone.
+const UNUSED = { ahead: 36 * HOUR_MS, min: 25, rest: { ahead: 84 * HOUR_MS, slots: 18 } }
 export function unusedShare(w: UsageWindow, now: number, rhythm: Rhythm | null = null): number | null {
   const left = resetTime(w) - now
-  if (w.kind !== 'seven_day' || !(left > 0 && left <= UNUSED.ahead)) return null
+  if (w.kind !== 'seven_day' || !(left > 0 && left <= UNUSED.rest.ahead)) return null
   const steady = steadyEnd(w, now)
   // nor beside a warning that another day like the last one uses it all
   if (!steady || dayEta(w, now, rhythm?.trail ?? []) !== null) return null
   const week = weekOf(w, now, rhythm)
-  const end = week ? Math.max(steady.end, week.endAt(now, week.slots.toCome.length).hours) : steady.end
+  const isResting = left > UNUSED.ahead
+  if (isResting && !(week && week.slots.toCome.length <= UNUSED.rest.slots)) return null
+  const hours = week?.endAt(now, week.slots.toCome.length).hours ?? 0
+  const end = isResting ? hours : Math.max(steady.end, hours)
   const share = 100 - end
   return share >= UNUSED.min ? Math.floor(share / 5) * 5 : null
 }

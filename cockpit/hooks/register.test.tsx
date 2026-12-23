@@ -1386,7 +1386,7 @@ test('where Claude Code names the model the next request goes to, that is what i
   expect(await cold()).toBe('❄ cache 221k')
   await send(SONNET)
   expect(await cold()).toBe(undefined)
-  // with nothing chosen since, a mode says nothing, though it changes where the requests go
+  // for whoever has no such setting, an automatic switch with nothing chosen since says nothing
   await heard('auto', OPUS)
   expect(await cold()).toBe(undefined)
 })
@@ -1399,6 +1399,98 @@ test('opusplan chosen in plan mode says nothing of what sonnet wrote, which a lo
   expect(await cold()).toBe('❄ cache 221k')
   // a model picked for this session alone, by the shortcut
   await heard('picker', SONNET, 'sonnet')
+  expect(await cold()).toBe(undefined)
+})
+
+// Plan mode going on or off, as Claude Code tells it: an automatic switch from one model of the setting to the other, with what is re-sent.
+async function planning($: any, on: any, setting: string, cachedBy: string) {
+  const base = await answered($, on, { cachedBy })
+  base.session.rows = [{ key: 'model', label: 'Model', kind: 'choice', value: setting }]
+  const toggled = (from: string, to: string, tokens = 120_000) =>
+    $.classic.PostModelSwitch({ source: 'auto', from_model: from, to_model: to, requested_model: null, context_tokens: tokens })
+  return { ...base, toggled }
+}
+const HAIKU = 'claude-haiku-5-5'
+
+test('under opusplan, plan mode going on or off says what the next message sends again, with nothing chosen', { options: { animations: false } }, async ($, on) => {
+  const { toggled, send, cold, clock } = await planning($, on, 'opusplan', SONNET)
+  // into plan mode the next request goes to opus, which has none of the conversation
+  await toggled(SONNET, OPUS)
+  expect(await cold()).toBe('❄ cache 221k')
+  // and back out to sonnet, which wrote it
+  await toggled(OPUS, SONNET)
+  expect(await cold()).toBe(undefined)
+  // gone as a message is sent
+  await toggled(SONNET, OPUS)
+  await $.turn.start({ turnId: 't2', text: 'hi' } as never)
+  expect(await cold()).toBe(undefined)
+  await send(OPUS)
+  // sonnet answered a moment ago and finds it, until much was added since
+  await toggled(OPUS, SONNET)
+  expect(await cold()).toBe(undefined)
+  await toggled(SONNET, OPUS)
+  await send(OPUS, 4)
+  await toggled(OPUS, SONNET)
+  expect(await cold()).toBe('❄ cache 221k')
+  // or once its cache is over
+  await toggled(SONNET, OPUS)
+  await send(SONNET)
+  await send(OPUS)
+  await clock.advance(HOUR + MIN)
+  await toggled(OPUS, SONNET)
+  expect(await cold()).toBe('❄ cache 221k')
+})
+
+for (const [setting, tokens, said] of [['opusplan', 200_000, '❄ cache 221k'], ['opusplan', 200_001, undefined], ['opusplan[1m]', 210_000, undefined]] as const) {
+  test(`under ${setting}, plan mode with ${tokens} tokens re-sent ${said ? 'goes to opus' : 'stays on sonnet'}`, { options: { animations: false } }, async ($, on) => {
+    const { toggled, cold } = await planning($, on, setting, SONNET)
+    await toggled(SONNET, OPUS, tokens)
+    expect(await cold()).toBe(said)
+  })
+}
+
+test('under haiku, plan mode going on or off says the same of haiku and sonnet', { options: { animations: false } }, async ($, on) => {
+  const { toggled, send, cold } = await planning($, on, 'haiku', HAIKU)
+  await toggled(HAIKU, SONNET, 120_000)
+  expect(await cold()).toBe('❄ cache 221k')
+  await toggled(SONNET, HAIKU)
+  expect(await cold()).toBe(undefined)
+  await toggled(HAIKU, SONNET)
+  await send(SONNET, 5)
+  await toggled(SONNET, HAIKU)
+  expect(await cold()).toBe('❄ cache 221k')
+})
+
+test('plan mode approved while a response comes in is told of only if the turn ends before the other model answers', { options: { animations: false } }, async ($, on) => {
+  const { toggled, send, step, complete, cold } = await planning($, on, 'opusplan', SONNET)
+  await send(OPUS, 5)
+  await $.turn.start({ turnId: 't2', text: 'hi' } as never)
+  await step(OPUS)
+  await toggled(OPUS, SONNET)
+  await step(SONNET)
+  await complete('answer')
+  expect(await cold()).toBe(undefined)
+  // stopped right there, the next message is the first sonnet reads in a long while
+  await send(OPUS, 5)
+  await $.turn.start({ turnId: 't3', text: 'hi' } as never)
+  await step(OPUS)
+  await toggled(OPUS, SONNET)
+  expect(await cold()).toBe(undefined)
+  await complete('interrupted')
+  expect(await cold()).toBe('❄ cache 221k')
+})
+
+test('a switch Claude Code makes by itself says nothing where it is not plan mode going on or off', { options: { animations: false } }, async ($, on) => {
+  const { toggled, cold } = await planning($, on, 'opusplan', SONNET)
+  // between models that are not the two of the setting
+  await toggled(SONNET, HAIKU)
+  await toggled(HAIKU, OPUS)
+  expect(await cold()).toBe(undefined)
+})
+
+test('for whoever has one model, plan mode says nothing', { options: { animations: false } }, async ($, on) => {
+  const { toggled, cold } = await planning($, on, 'opus', SONNET)
+  await toggled(SONNET, OPUS)
   expect(await cold()).toBe(undefined)
 })
 
@@ -1792,7 +1884,7 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
     tight: [/^⚠ ↓8k$/, /^83%$/],
     compacting: [new RegExp(`^${MESSAGES.en.compacting}$`)],
     compacted: [/^~56\.0k\/400k$/],
-    agents: [/^×3$/, /^ · 12m$/, /^✗1$/],
+    agents: [/^×3$/, /^ ⚠ 12m$/, /^✗1$/],
     waiting: [/^◆ storefront$/],
     rows: [/3 agents · 1 shell/, /^⚠$/, /^▪$/, /^◆$/, /^▸$/, /Review the change/, /Dev server/, /storefront/, /^tools/],
     lens: [/System tools ~14k/, /^┆$/],

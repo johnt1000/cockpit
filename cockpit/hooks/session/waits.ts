@@ -122,34 +122,64 @@ async function noteSwitch($: EngineInterface, switchedTo: string[]): Promise<voi
   await save($, previous => ({ ...previous, switchedTo }))
 }
 
+// Under these settings the session says it is on one model, and in plan mode the requests go to another.
+const PLAN_RULES: Record<string, string[]> = { opusplan: ['opus', 'sonnet'], haiku: ['haiku', 'sonnet'] }
+// Above this many tokens `opusplan` sends to Sonnet in plan mode too, though Claude Code still names Opus as the model of the next request.
+const PLAN_LONG_TOKENS = 200_000
+
+// The setting the person is on, when it is one of those with a model of its own for plan mode; an empty string for any other.
+async function planSetting($: EngineInterface): Promise<string> {
+  try {
+    const row = (await $.config.list()).find(one => one.key === 'model')
+    const name = String(row?.value).replace(/\[.*\]$/, '')
+    return name in PLAN_RULES ? name : ''
+  } catch {
+    return ''
+  }
+}
+
+// Plan mode going on or off moves the requests to the other model of the setting, with nothing chosen: the one the next request goes to, or
+// null for a switch of any other kind.
+async function planSwitch($: EngineInterface, past: Reading, from: string, to: string, tokens: number): Promise<string | null> {
+  const setting = await planSetting($)
+  const [one, other] = PLAN_RULES[setting] ?? []
+  if (!one || !other) return null
+  const is = (model: string, name: string) => isAmong(model, [name], messagesFor(past))
+  if (!(is(from, one) && is(to, other)) && !(is(from, other) && is(to, one))) return null
+  return setting === 'opusplan' && is(to, 'opus') && tokens > PLAN_LONG_TOKENS ? from : to
+}
+
 // Claude Code names the model the next request goes to, as one is chosen and as a rule changes it by itself: `opusplan` and `haiku` on the way
 // in and out of plan mode.
-export async function hearSwitch($: EngineInterface, e: { source: string; to_model?: string; requested_model?: string | null }): Promise<void> {
+export async function hearSwitch(
+  $: EngineInterface,
+  e: { source: string; from_model?: string; to_model?: string; requested_model?: string | null; context_tokens?: number },
+): Promise<void> {
   if (!e.to_model) return
   switches.isHeard = true
   // of a conversation brought back Claude Code says by itself what it sends again
   if (e.source === 'resume') return
-  // a switch of its own is nothing the person chose: it only moves what one of theirs left
-  if (e.source === 'auto' && !(await readReading($))?.switchedTo) return
+  if (e.source === 'auto') {
+    const past = await readReading($)
+    const planned = past && e.from_model ? await planSwitch($, past, e.from_model, e.to_model, e.context_tokens ?? 0) : null
+    if (planned !== null) {
+      await noteSwitch($, [planned])
+      await armCache($)
+      return
+    }
+    // any other switch of its own is nothing the person chose: it only moves what one of theirs left
+    if (!past?.switchedTo) return
+  }
   // of a long conversation `opusplan` sends to Sonnet in plan mode too, and the event still names Opus
   const isSplit = (e.source === 'auto' || e.requested_model === 'opusplan') && /opus/i.test(e.to_model)
   await noteSwitch($, isSplit ? [e.to_model, 'sonnet'] : [e.to_model])
   await armCache($)
 }
 
-// Under these settings the session says it is on one model, and in plan mode the requests go to another.
-const PLAN_RULES: Record<string, string[]> = { opusplan: ['opus', 'sonnet'], haiku: ['haiku', 'sonnet'] }
 // Where the switches are not told, the model the session says it is on stands for them. Under a rule that is either of its two: which one, the
 // permission mode decides, and nothing tells it as it changes.
 async function guessSwitch($: EngineInterface, model: string): Promise<void> {
-  let rule: string[] = []
-  try {
-    const row = (await $.config.list()).find(one => one.key === 'model')
-    rule = PLAN_RULES[String(row?.value).replace(/\[.*\]$/, '')] ?? []
-  } catch {
-    // the model alone
-  }
-  await noteSwitch($, [model, ...rule])
+  await noteSwitch($, [model, ...(PLAN_RULES[await planSetting($)] ?? [])])
 }
 
 // Another model may have been chosen, for good or for this session alone. The countdown of the cache leaves with the one that wrote it, and

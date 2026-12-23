@@ -88,9 +88,10 @@ export function wakeLabel(at: number, now: number, t: Messages): string {
   return at - now < 6 * 24 * HOUR_MS ? label : label.replace(' ', ` ${d.getDate()} `)
 }
 
-// When a window runs out. More than a day ahead, the weekday alone: a projection that long is not good to the minute.
-export function runsOutLabel(at: number, now: number, t: Messages): string {
-  return at - now < 24 * HOUR_MS ? timeLabel(at, now, t) : (t.days[new Date(at).getDay()] ?? '')
+// When a window runs out. More than six hours ahead, which the 5-hour window never is, the weekday alone: a projection that long is
+// not good to the hour.
+export function runsOutLabel(at: number, now: number, t: Messages, isDayOnly = false): string {
+  return !isDayOnly && at - now <= 6 * HOUR_MS ? timeLabel(at, now, t) : (t.days[new Date(at).getDay()] ?? '')
 }
 
 export function localNumber(n: number | string, t: Messages): string {
@@ -537,9 +538,9 @@ export function morphStep(effect: { startedAt: number }, now: number): number {
 }
 
 // What a narrow band gives up, one after the other: the next wake-up, token counts and wording, the word of the effort, whose sign stays,
-// reset times, the name of a session that waits, bars, what each window rose by, and at last the reset beside a ⚠: that of the week first, then
+// the reset time of the week, then the others, the name of a session that waits, bars, what each window rose by, and at last the reset beside a ⚠: that of the week first, then
 // that of a window that comes back sooner. What warns stays, in fewer words.
-const GIVEN_UP = ['wake', 'words', 'effort', 'resets', 'names', 'bars', 'rises', 'weekOutReset', 'outReset'] as const
+const GIVEN_UP = ['wake', 'words', 'effort', 'weekResets', 'resets', 'names', 'bars', 'rises', 'weekOutReset', 'outReset'] as const
 export type Fit = Record<(typeof GIVEN_UP)[number], boolean>
 const without = (n: number): Fit => Object.fromEntries(GIVEN_UP.map((name, i) => [name, i >= n])) as Fit
 const LEAST = without(GIVEN_UP.length)

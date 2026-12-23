@@ -38,7 +38,7 @@ test('one warning alone leaves the bars where they are, and the words come back 
   const [reset, end] = [4.9, 30].map(hours => `↺ ${timeLabel(NOW + hours * HOUR, NOW, MESSAGES.en)}`)
   expect(await seen(120)).toEqual({ texts: [reset, '◌ ~45% will go unused', end, '89.0k/400k'], bars: 3, fits: true })
   expect(await seen(100)).toEqual({ texts: [reset, '◌ ~45%', end], bars: 3, fits: true })
-  expect(await seen(75)).toEqual({ texts: ['◌ ~45%'], bars: 3, fits: true })
+  expect(await seen(75)).toEqual({ texts: [reset, '◌ ~45%'], bars: 3, fits: true })
   expect(await seen(55)).toEqual({ texts: ['◌ ~45%'], bars: 0, fits: true })
 })
 
@@ -85,8 +85,9 @@ test('the word of the effort gives way to the reset beside a ⚠ and to the bars
     return line
   }
   const [reset, end] = [4, 90].map(hours => `↺ ${timeLabel(NOW + hours * HOUR, NOW, MESSAGES.en)}`)
-  // with nothing to warn of, what goes at 80 columns is the two resets, and the word has its room
-  expect(await lineAt(75)).toBe('✻ Opus 5.5  ◕ High  5h ▰▱▱▱▱ 10%  7d ▰▰▱▱▱ 47%  Ctx ▰▱▱▱▱ 22%')
+  // with nothing to warn of, what goes at 80 columns is the reset of the week: that of the 5 hours stays, and the word has its room
+  expect(await lineAt(75)).toBe(`✻ Opus 5.5  ◕ High  5h ▰▱▱▱▱ 10% ${reset}  7d ▰▰▱▱▱ 47%  Ctx ▰▱▱▱▱ 22%`)
+  expect(await lineAt(62)).toBe('✻ Opus 5.5  ◕ High  5h ▰▱▱▱▱ 10%  7d ▰▰▱▱▱ 47%  Ctx ▰▱▱▱▱ 22%')
   // from where the sign alone is what keeps them
   expect(await lineAt(77)).toBe(`✻ Opus 5.5  ◕  5h ▰▱▱▱▱ 10% ${reset}  7d ▰▰▱▱▱ 47% ${end}  Ctx ▰▱▱▱▱ 22%`)
 

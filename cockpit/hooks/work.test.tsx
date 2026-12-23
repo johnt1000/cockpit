@@ -109,7 +109,7 @@ test('an agent that has stopped shows on the band by itself, with the animations
       // just drain the stream
     }
   }
-  const count = async () => (await ui.findAll({ type: 'Text', text: /^×\d|^ · \d+m$/ })).map(one => [one.text, one.props.color])
+  const count = async () => (await ui.findAll({ type: 'Text', text: /^×\d|^ ⚠ \d+m$/ })).map(one => [one.text, one.props.color])
   await start('a1')
   await start('a2')
   await step()
@@ -118,7 +118,7 @@ test('an agent that has stopped shows on the band by itself, with the animations
   expect(await count()).toEqual([['×2', 'claude']])
   // nobody touches the band; the time alone takes the warning color, since it is not that of the crew
   await clock.advance(4 * MIN)
-  expect(await count()).toEqual([['×2', 'claude'], [' · 13m', 'warning']])
+  expect(await count()).toEqual([['×2', 'claude'], [' ⚠ 13m', 'warning']])
   await step()
   await clock.advance(MIN)
   expect(await count()).toEqual([['×2', 'claude']])
@@ -140,13 +140,13 @@ test('an agent whose own agent has just ended is not taken for stuck before it g
   await $.agent.spawn({ prompt: 'inner', description: 'inner', subagentType: 'x', parentAgentId: 'outer' } as never)
   await $.turn.start({ turnId: 'inner', agentId: 'inner', text: '' } as never)
   await clock.advance(20 * MIN)
-  expect(await text(/^ · \d+m$/)).toBe(undefined)
+  expect(await text(/^ ⚠ \d+m$/)).toBe(undefined)
   await end('inner')
   expect(await text(/^×/)).toBe('×1')
-  expect(await text(/^ · \d+m$/)).toBe(undefined)
+  expect(await text(/^ ⚠ \d+m$/)).toBe(undefined)
   // it was given what it waited for: from here on its silence counts
   await clock.advance(11 * MIN)
-  expect(await text(/^ · \d+m$/)).toBe(' · 31m')
+  expect(await text(/^ ⚠ \d+m$/)).toBe(' ⚠ 31m')
 })
 
 test('the animations coming back with agents at work leave the band breathing when these are done', { timeoutMs: SLOW_MS }, async ($, on) => {
