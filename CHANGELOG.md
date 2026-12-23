@@ -2,6 +2,28 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.18.0 (2026-12-23)
+
+A new look. The band is grey while there is nothing to do, and one thing at a time has a color: where there is one, there is something to look at.
+
+### The look
+
+- One color at a time, for the most pressing thing. What else warns keeps its sign and a figure in bold, in the color of the text. The model, the effort and the levels have no color of their own any more.
+- The bars are one line, thick as far as the level, in halves of a cell: `━━╾───`.
+- A stroke across the line of each quota (`┼`) is where it would stand by now at an even pace: by the clock in the 5 hours, and by the hours you work in the week.
+- Nothing shifts from 9% to 10%, and on a wide terminal the items stand further apart.
+- The effort shows as its sign alone.
+- The resets take fewer cells: `40 min` in the last hour, the time within twelve hours, and the day alone beyond. The `↺` stands before one beside a `⚠`, or with the quota used up.
+- The rows under the band follow it: grey, with a color for what is wrong.
+
+### Movement
+
+- A light crosses an item once when it turns into a warning, when its window has just reset, and when another session starts to wait for you. It takes the place of the blinking.
+
+### Settings
+
+- `symbols` set to `plain` draws every sign with characters of any keyboard, for a font that lacks the usual ones.
+
 ## 0.17.0 (2026-12-23)
 
 The band costs much less while Claude responds: it is drawn about ten times a minute, down from some five hundred.
