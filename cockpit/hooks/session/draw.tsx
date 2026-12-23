@@ -53,7 +53,7 @@ import { dueShare, forecast, isOnCourse, unusedShare } from '../pace'
 import { isSpendWindow, spendRows } from '../spend'
 import { quotaRows } from '../quota'
 import { comingWakes, lateBy } from '../wake'
-import { AGENT_ICON, age, agentsOf, clean, crewRise, shownActivity, stuckFor, turnSign, workRows } from '../work'
+import { AGENT_ICON, age, agentsOf, clean, crewRise, shownActivity, stuckFor, tasksOf, turnSign, workRows } from '../work'
 import { pulse } from './crew'
 import { toggleDetail } from './rows'
 import { chosen, gauge, mainTurn, messagesFor, readActivity, readDetail, readEffects, readIsOff, readLive, readNeighbors, readReading, readRhythm, readTick, readWaiters, readWork, sight, signed } from './state'
@@ -109,8 +109,6 @@ type Item = {
   reset?: string
   // the quota is used up until that reset
   isSpent?: boolean
-  // and its bar is the time gone by until then
-  isTimed?: boolean
   count?: string
   isTight?: boolean
   // told on any band: with nothing that moves, the word is all there is
@@ -185,6 +183,8 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   // ---------- the model, and what is at work ----------
   const atWork = agentsOf(jobs).length
   const stuck = stuckFor(jobs, scene ? scene.pulse : pulse, now)
+  const tasks = tasksOf(jobs)
+  const tasksFor = tasks.since !== null && now - tasks.since >= 60_000 ? ` ${age(now - tasks.since)}` : ''
   const failures = jobs.failed.filter(one => one.kind === 'agent').length
   const waiters = scene ? scene.waiters : await readWaiters($)
   const hasNeighbor = scene ? scene.hasNeighbor : (await readNeighbors($)) > 0
@@ -208,6 +208,8 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     const count: Run = { key: 'count', text: `×${atWork}`, isDim: true }
     // the count stays quiet: the time is that of one agent, and not of the crew
     if (atWork) pieces.push(stuck === null ? [count] : [count, { key: 'stuck', text: ` ⚠ ${age(stuck)}`, ...toneOf('stuck', 'warning') }])
+    // a command left running: with the rest of the band still, it is what says that something is going on
+    if (tasks.count) pieces.push([{ key: 'tasks', text: `▪${tasks.count}${d.longBars ? tasksFor : ''}`, isDim: true }])
     if (failures) pieces.push([{ key: 'failed', text: `✗${failures}`, ...toneOf('failed', 'error') }])
     if (hasNeighbor) pieces.push([{ key: 'neighbor', text: '⇄', color: 'text' }])
     if (waiters.length) pieces.push([{ key: 'waiting', text: `${waiter && d.names ? `◆ ${waiter}` : `◆${waiters.length}`}${d.longBars ? waited : ''}`, ...toneOf('waiting', 'warning') }])
@@ -260,13 +262,8 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     const isSoon = ahead.out !== null && ahead.out > now && ahead.out - now <= 3_600_000
     const out = ahead.out === null ? '' : isSoon ? minutesLeft(ahead.out, now, t) : runsOutLabel(ahead.out, now, t, ahead.isDayOnly)
     const base = item(id, windowName(id, t), percent, { isCalm: isOnCourse(ahead), isGuess, due: dueShare(w, now, rhythm) })
-    // null where its length is not known
-    const gone = w === lastFull ? dueShare(w, now) : null
     items.push({
       ...base,
-      // used up, what there is to follow is the time until it is back
-      bar: gone === null ? base.bar : { percent: gone, from: gone, due: null },
-      isTimed: gone !== null,
       rise: rise > 0 ? `↑${localNumber(rise, t)}` : '',
       isHeavy: w.kind === 'five_hour' && rise >= HEAVY_RISE,
       out,
@@ -336,8 +333,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     const pieces: Run[][] = [
       [{ key: 'label', text: one.label, ...quiet }],
       d.bars ? bar(one.bar.percent, { ...one.bar, cells: d.longBars ? CELLS : SHORT_CELLS }).map(({ text, tone: part }, i): Run => ({ key: `${part}-${i}`, text, ...inBar(part) })) : [],
-      // a full figure beside a bar that fills with time would say two things
-      one.isTimed && d.bars ? [] : [{ key: 'percent', text: one.isEstimate && !d.words && !one.isTight ? `~${one.percent.trim()}` : one.percent, color: isHot ? color : 'text', isBold: isHot || one.alert !== null || one.isRising }],
+      [{ key: 'percent', text: one.isEstimate && !d.words && !one.isTight ? `~${one.percent.trim()}` : one.percent, color: isHot ? color : 'text', isBold: isHot || one.alert !== null || one.isRising }],
     ]
     if (one.rise && d.rises) pieces.push([{ key: 'rise', text: one.rise, ...(one.out && isHot ? { color } : one.isHeavy ? { color: 'text', isBold: true } : { isDim: true }) }])
     if (one.out) pieces.push([{ key: 'warning', text: `⚠ ${d.words && !one.isSoon ? `${t.runsOut} ` : ''}${one.out}`, color: isHot ? color : 'text', isBold: isHot }])
@@ -435,6 +431,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
       hasFailed ? t.work.failed : '',
       atWork ? say(t.counts.agent[atWork === 1 ? 0 : 1], { n: String(atWork) }) : '',
       stuck === null ? '' : say(t.spoken.silent, { time: age(stuck) }),
+      tasks.count ? `${say(t.counts.shell[tasks.count === 1 ? 0 : 1], { n: String(tasks.count) })}${tasksFor}` : '',
       failures ? `${say(t.counts.agent[failures === 1 ? 0 : 1], { n: String(failures) })}: ${t.work.failed}` : '',
       hasNeighbor ? t.spoken.neighbor : '',
       ...waiters.map(one => `${clean(one.name)}: ${t.work.waiting}`),

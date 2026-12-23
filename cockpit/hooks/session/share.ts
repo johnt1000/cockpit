@@ -8,9 +8,10 @@ import { syncAgents } from './crew'
 import { explain } from './explain'
 import { followRhythm, tidySpent } from './ledger'
 import { syncAlerts, tellLate } from './notices'
+import { tasksOf } from '../work'
 import { arrive, isPresent, keepWatch, takeUp, tellOthers, WATCH_MS, watchPeers } from './others'
 import { closeDetail } from './rows'
-import { aside, changeIsOff, chosen, gauge, readIsOff, readReading, save } from './state'
+import { aside, changeIsOff, changeTick, chosen, gauge, readIsOff, readReading, readWork, save } from './state'
 import type { Timer } from './state'
 import { armExpiry, armPace, armRise, catchUp } from './waits'
 
@@ -128,6 +129,10 @@ export async function followOthers($: EngineInterface): Promise<void> {
 }
 
 // From here on this session keeps up with the others, and they with it.
+async function followTasks($: EngineInterface): Promise<void> {
+  if (tasksOf(await readWork($)).count > 0) await changeTick($, n => (n + 1) % 1_000_000)
+}
+
 export function startFollowing($: EngineInterface): void {
   arrive()
   shareTimer?.cancel()
@@ -135,6 +140,8 @@ export function startFollowing($: EngineInterface): void {
     aside(explain($))
     // whatever was missed of the agents: one that was stopped, or that is at work with nothing here to tell of it
     aside(syncAgents($))
+    // how long a command has been running moves by the minute, and nothing else draws a band at rest
+    aside(followTasks($))
     aside(followOthers($))
     aside(tellOthers($))
   })

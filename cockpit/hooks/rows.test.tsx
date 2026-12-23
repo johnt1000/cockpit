@@ -361,7 +361,7 @@ test('the work rows open with a click, follow what runs, and give way to the con
   await end('a1')
   await $.session.state({ status: 'idle' } as never)
   // the shell is still there; the agent stays for a minute, as finished
-  expect(await text(/×|✓1|▪1/)).toBe(undefined)
+  expect(await text(/×|✓1/)).toBe(undefined)
   expect(await text(/^ +22k$/)).toBe('    22k')
   expect(await text(/^Work a1/)).toBe('Work a1         ')
   expect(await text(/^finished/)).toMatch(/^finished /)

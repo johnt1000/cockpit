@@ -1880,7 +1880,7 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
     rest: [/^34%$/, /^45%$/],
     response: [/^~\d\d\.\dk\/400k$/, /^2m$/],
     pace: [/^72%$/, /^⚠ (out |\d+ min$)/, /^↺ /],
-    spent: [/^━+╾?$/, /^↺ /],
+    spent: [/^100%$/, /^━{6}$/, /^↺ /],
     fresh: [/^✦$/, /^\s3%$/],
     unused: [/^◌ ~45% will go unused$/],
     cache: [/^◷ cache 0:0\d · 89k$/],

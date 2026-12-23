@@ -13,8 +13,8 @@ const windowOf = (kind: string, percentUsed: number, hours?: number): UsageWindo
 
 test('the rows of the quota say how fast each window goes, where it is heading and when it resets', () => {
   const rows = linesOf(quotaRows([windowOf('five_hour', 62, 2.5), windowOf('seven_day', 40, 84)], null, MESSAGES.en, NOW, 100, 38))
-  expect(rows[0]).toMatch(/^ {2}5h {2}62% {2}1\.2× {2}⚠ out \d\d:\d\d {2,}resets \d\d:\d\d · 2h30/)
-  expect(rows[1]).toMatch(/^ {2}7d {2}40% {2}0\.8× {2}ends at ~80% {2,}resets \S+ \d\d:\d\d · /)
+  expect(rows[0]).toMatch(/^ {2}5h {2}━{6}┿╾─{4} {2}62% {2}1\.2× {2}⚠ out \d\d:\d\d {2,}resets \d\d:\d\d · 2h30/)
+  expect(rows[1]).toMatch(/^ {2}7d {2}[━╾─┼┽┿]{12} {2}40% {2}0\.8× {2}ends at ~80% {2,}resets \S+ \d\d:\d\d · /)
   expect(rows[2]).toBe('  this session: ~38% of what this machine used in the 5 hours')
   // with nothing written down there is no part to tell
   expect(quotaRows([windowOf('five_hour', 62, 2.5)], null, MESSAGES.en, NOW, 100, null).length).toBe(1)
@@ -50,14 +50,12 @@ test('the quota used up is followed by the time until it is back, down to the se
   const { clock } = await open($, on, { context: ROOM, rateLimits: [five(100, 2.5), week(40)] })
   const ui = await $.ui.mount(bandAt(120))
   const line = async () => (await screenOf(ui)).at(-1) ?? ''
-  // half of the window has gone by
-  expect(await line()).toMatch(/5h ━━━─── ↺ \d\d:\d\d/)
-  expect(await line()).not.toMatch(/100%/)
+  expect(await line()).toMatch(/5h ━{6} 100% ↺ \d\d:\d\d/)
   const narrow = await $.ui.mount(bandAt(36))
   expect((await screenOf(narrow)).at(-1)).toMatch(/5h 100% ↺ /)
   await narrow.unmount()
   await clock.advance(2.5 * HOUR - 4 * MIN)
-  expect(await line()).toMatch(/5h ━━━━━[━╾] ↺ [34]:\d\d/)
+  expect(await line()).toMatch(/5h ━{6} 100% ↺ [34]:\d\d/)
   await ui.unmount()
 })
 

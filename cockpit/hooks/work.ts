@@ -202,7 +202,7 @@ export function doingOf(toolUses: readonly { name: string; input?: unknown }[]):
 
 // ---------- the rows ----------
 
-// on a wide terminal a third of it, up to twice as much
+// as long as there is room, all of it
 const LABEL_MAX = 28
 const TOOL_MAX = 12
 // kept wide, so that the figures stay in place as the words change
@@ -289,13 +289,15 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
   const tool = Math.min(TOOL_MAX, widest(one => one.tool))
   const besideTool = (one: Row) => (one.tool ? tool + (one.words || one.suffix ? 2 : 0) : 0)
   const words = Math.min(DOING.max, Math.max(0, ...all.map(one => besideTool(one) + cellWidth(one.words + one.suffix))))
-  const doing = Math.max(DOING.usual, words)
-  const label = Math.min(Math.max(LABEL_MAX, Math.min(LABEL_MAX * 2, Math.floor(columns / 3))), Math.floor(columns * 0.4), widest(one => one.label))
+  // what an agent does changes all the time, and the figures beside it stay in place. With none, they stand by the words
+  const doing = all.some(one => one.model) ? Math.max(DOING.usual, words) : words
   const full = {
     model: widest(one => one.model) && 2 + widest(one => one.model),
     time: all.some(one => one.time) ? 2 + FIGURE : 0,
     tokens: all.some(one => one.tokens > 0) ? 2 + FIGURE : 0,
   }
+  const spare = columns - 6 - full.model - full.time - full.tokens - doing
+  const label = Math.min(widest(one => one.label), Math.max(Math.min(LABEL_MAX, Math.floor(columns * 0.4)), spare))
   const left = columns - 4 - label - 2
   // how long an agent has been at its step, and how many another session has, are told before the figures: cut, they would say others
   const whole = Math.max(DOING.min, ...all.map(one => (one.suffix ? besideTool(one) + cellWidth(one.suffix) : 0)))
@@ -399,4 +401,13 @@ export function turnSign(turn: Turn, now: number): { text: string; isQuiet: bool
   if (turn.toolAt !== null && tool && !NOT_WAITED.test(tool) && now - turn.toolAt >= TURN_LONG_MS) return { text: `${tool} ${age(now - turn.toolAt)}`, isQuiet: false, isLong: false }
   if (turn.toolAt !== null && NOT_WAITED.test(tool)) return null
   return now - turn.startedAt >= TURN_LONG_MS ? { text: age(now - turn.startedAt), isQuiet: false, isLong: false } : null
+}
+
+// ---------- what runs in the background ----------
+
+// Commands and workflows with no agent of their own to follow: how many, and since when the first of them. A monitor is left out: it waits.
+export function tasksOf(w: Work): { count: number; since: number | null } {
+  const all = w.jobs.filter(job => job.kind === 'shell' || job.kind === 'workflow')
+  const starts = all.flatMap(job => (job.startedAt === null ? [] : [job.startedAt]))
+  return { count: all.length, since: starts.length ? Math.min(...starts) : null }
 }

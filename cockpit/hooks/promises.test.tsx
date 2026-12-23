@@ -1,0 +1,79 @@
+import { expect, test } from 'claude-code/testing'
+
+import { bandAt, five, FULL, HOUR, limits, MIN, NOW, open, peer, reading, screenOf, SLOW_MS, storing, week, working } from './testing'
+
+// What the band and its rows are there to tell, one by one, whatever they look like. A sign can change its shape, and the pattern here with it;
+// what it says cannot go without this file being told.
+
+const STILL = { options: { animations: false }, timeoutMs: SLOW_MS }
+const context = (tokens: number, window = 400_000) => ({ tokens, window, percent: Math.round((tokens / window) * 100), breakdown: limits(window, window * 0.85) })
+const bandOf = async (ui: any): Promise<string> => ((await screenOf(ui)).at(-1) ?? '').replace(/\u00a0/g, ' ')
+const missing = (line: string, all: Record<string, RegExp>): string[] => Object.entries(all).filter(([, pattern]) => !pattern.test(line)).map(([what]) => `${what}: ${line}`)
+
+test('at rest: the model, the effort, both windows with their pace and reset, and the context with its tokens', STILL, async ($, on) => {
+  await open($, on, { context: context(120_000), rateLimits: [five(34, 2.5), week(45, 84)] } as never)
+  const ui = await $.ui.mount(bandAt(120))
+  expect(missing(await bandOf(ui), { model: /Opus 5\.5/, effort: /◕/, 'how much of the 5 hours': /5h \S+ 34%/, 'their pace': /5h \S*[┼┽┿]/, 'their reset': /34% \d\d:\d\d/, 'how much of the week': /7d \S+ 45%/, 'its pace': /7d \S*[┼┽┿]/, 'its reset': /45% \w{3}/, context: /Ctx \S+ 30%/, tokens: /120\.0k\/400k/ })).toEqual([])
+})
+
+test('the quota: running out and when, used up and until when, about to go unused', STILL, async ($, on) => {
+  await open($, on, { context: context(120_000), rateLimits: [five(85, 2.5), week(45, 84)] } as never)
+  const ui = await $.ui.mount(bandAt(140))
+  expect(missing(await bandOf(ui), { 'when it runs out': /85% ⚠ (\d+ min|out \d\d:\d\d)/, 'when it is back': /↺ \d\d:\d\d/ })).toEqual([])
+  await reading($, [five(100, 2.4), week(45, 84)], context(120_000))
+  expect(missing(await bandOf(ui), { 'used up': /5h \S+ 100%/, 'until when': /100% (↑\S+ )?↺ \d\d:\d\d/ })).toEqual([])
+  await reading($, [five(10, 4), week(46, 30)], context(120_000))
+  expect(missing(await bandOf(ui), { 'what will go unused': /◌ ~\d+%/ })).toEqual([])
+})
+
+test('the context: the room left near a compaction, and where that is', STILL, async ($, on) => {
+  await open($, on, { context: context(325_000), rateLimits: [five(10, 4), week(45, 84)] } as never)
+  const ui = await $.ui.mount(bandAt(120))
+  expect(missing(await bandOf(ui), { 'room left': /↓15k/, 'where it is compacted': /Ctx \S*[┤┥]/ })).toEqual([])
+})
+
+test('the cache: its last minute, and what the next message sends again', STILL, async ($, on) => {
+  const { clock } = await open($, on, { context: context(120_000), promptCache: { isWarm: true, expiresAt: NOW + 50_000, ttl: '5m', recacheTokens: 120_000 } } as never)
+  const ui = await $.ui.mount(bandAt(120))
+  expect(missing(await bandOf(ui), { countdown: /◷ cache 0:\d\d/, 'how much is at stake': /120k/ })).toEqual([])
+  await clock.advance(MIN)
+  expect(await bandOf(ui)).not.toMatch(/◷/)
+})
+
+test('what is at work: agents, one that failed, a command in the background, another session that waits, and their rows', STILL, async ($, on) => {
+  storing(on, { 'live:x': peer('api', { status: 'waiting', since: NOW - 6 * MIN }) })
+  on('session.id', () => ({ value: 'mine' }))
+  on('session.info', () => ({ value: { transcriptPath: '', state: { status: 'idle' } } }) as never)
+  const { start, end, clock } = await working($, on, { context: { ...context(120_000) } } as never)
+  await start('one')
+  await start('two')
+  await end('two', 'error')
+  await $.tool.run({ tool: 'Bash', command: 'make', description: 'Build the whole thing from the very beginning, slowly', run_in_background: true } as never)
+  // the first of the others is found within half a minute
+  await clock.advance(31_000)
+  const ui = await $.ui.mount(bandAt(160))
+  expect(missing(await bandOf(ui), { agents: /×1/, 'one that failed': /✗1/, 'a command in the background': /▪1/, 'another session, by name and time': /◆ api 6m/ })).toEqual([])
+  await ui.press({ key: 'work' })
+  await clock.advance(1)
+  const rows = (await screenOf(ui)).join('\n')
+  expect(missing(rows, { 'the agent at work': /✶ Work one/, 'its model': /Haiku 5\.5/, 'the one that failed': /✗ Work two.*failed/, 'the command, by its whole name': /▪ Build the whole thing from the very beginning, slowly +shell/, 'the other session': /◆ api.*waiting for you/ })).toEqual([])
+  await ui.unmount()
+})
+
+test('the rows of the context and of the quota', STILL, async ($, on) => {
+  storing(on, { 'spend:o': [{ at: NOW - HOUR, model: 'claude-opus-5-5', fresh: 300_000, load: 3_000_000 }, { at: NOW - HOUR, model: 'claude-haiku-4-5', fresh: 100_000, load: 900_000 }] })
+  on('session.id', () => ({ value: 'mine' }))
+  const { clock } = await working($, on, { context: { tokens: 248_000, window: 400_000, percent: 62, breakdown: FULL }, rateLimits: [five(62, 2.5), week(45, 84)] } as never)
+  const ui = await $.ui.mount(bandAt(140))
+  const rowsOf = async (key: string): Promise<string> => {
+    await ui.press({ key })
+    await clock.advance(1)
+    const rows = (await screenOf(ui)).slice(2).join('\n')
+    await ui.press({ key })
+    await clock.advance(1)
+    return rows
+  }
+  expect(missing(await rowsOf('context'), { 'the room left': /↓~/, 'where it is compacted': /┆/, tools: /tools +~\d+k +\S+ ~\d+k/, messages: /messages/, attachments: /attachments/, fixed: /fixed/ })).toEqual([])
+  expect(missing(await rowsOf('five_hour'), { 'both windows': /5h +\S+ +62%[\s\S]*7d +\S+ +45%/, 'how fast': /1\.2×/, 'where it leads': /⚠ out|ends at/, 'when it resets': /resets/, 'by model': /Opus 5\.5[\s\S]*Haiku 4\.5/ })).toEqual([])
+  await ui.unmount()
+})
