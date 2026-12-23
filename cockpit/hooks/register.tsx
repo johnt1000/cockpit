@@ -7,7 +7,7 @@ import type { Locale } from './i18n'
 import { leftAfter, wakesOf } from './wake'
 import { agentsOf, clean, doingOf, forgiven, limitOf, NONE, noticeEnd, settled, shellLabel } from './work'
 import { changeModel, playLevels } from './session/changes'
-import { attend, enter, sleep } from './session/clock'
+import { play, attend, enter, sleep } from './session/clock'
 import { detectLocale, isStilled, modelNow, refreshContextLimit } from './session/config'
 import { dropContext, measureFixed, measureRequest, saveGrowth, settleLive } from './session/context'
 import { agentRunsOn, agentStarted, begun, carryOver, jobEnded, pulse, restoreCarried, restWork, resumeWork, spawned, SPAWNED_MAX, taskStarted } from './session/crew'
@@ -15,7 +15,7 @@ import { drawBand } from './session/draw'
 import { followRhythm, recordSpent, saveSpent, tidySpent } from './session/ledger'
 import { alertContext, syncAlerts } from './session/notices'
 import { announce, isDrawn, isPresent, leaveOthers, noteFailure, setPresence, takeUp, toStatus, watchPeers } from './session/others'
-import { closeDetail, followCompaction, followSpend, lensOnShow, refreshDetail, toggleDetail } from './session/rows'
+import { forgetLens, closeDetail, followCompaction, followSpend, lensOnShow, refreshDetail, toggleDetail } from './session/rows'
 import { applyOff, followOthers, recallNoQuota, rememberNoQuota, shareQuota, startFollowing, stopFollowing, timed, welcome } from './session/share'
 import {
   answered,
@@ -313,7 +313,8 @@ export const register: Register = (on, options) => {
   on('turn.start', async ($, e, next) => {
     if (!e.agentId) {
       await stopDemo($)
-      mainTurn.isOpen = true
+      const startedAt = await $.clock.now()
+      Object.assign(mainTurn, { isOpen: true, startedAt, heardAt: startedAt, isStreaming: false, toolAt: null })
       startedOn = await modelNow($)
       mainTurn.doing = null
       announce($)
@@ -330,7 +331,7 @@ export const register: Register = (on, options) => {
       if (chosen.isAnimated) await enter($, 'working')
       else {
         sleep()
-        if (agentsOf(await readWork($)).length) attend($)
+        attend($)
         await changeTick($, n => (n + 1) % 1_000_000)
       }
     } else {
@@ -391,7 +392,7 @@ export const register: Register = (on, options) => {
     answered.requests += 1
     if (e.model) answered.last.set(e.model, { at: await $.clock.now(), n: answered.requests })
 
-    mainTurn.doing = null
+    Object.assign(mainTurn, { doing: null, heardAt: await $.clock.now(), isStreaming: true, toolAt: null })
     announce($)
     const stream = next(e)
     const { said } = gauge
@@ -413,8 +414,11 @@ export const register: Register = (on, options) => {
       }
       yield chunk
     }
-    const r = await stream.result
+    const r = await stream.result.finally(() => {
+      mainTurn.isStreaming = false
+    })
     mainTurn.doing = doingOf(r?.toolUses ?? [])
+    mainTurn.toolAt = mainTurn.doing ? await $.clock.now() : null
     announce($)
     return r
   })
@@ -445,7 +449,10 @@ export const register: Register = (on, options) => {
       lastKnown: isRead ? null : previous.lastKnown,
       hasNoQuota: isRead ? false : hasNone || previous.hasNoQuota,
       context: context ?? (gauge.compactions > 0 || previous.context?.isEstimate ? previous.context : null),
+      // another model can come with a window of another size
+      windowWas: context && previous.context && context.window !== previous.context.window ? { size: previous.context.window, at: now } : previous.windowWas,
     }))
+    if (chosen.isAnimated && context && before?.context && context.window !== before.context.window) await play($, { kind: 'glint', id: 'context', startedAt: now })
     // a figure is back: stop the fall to the estimate
     if (context) await changeEffects($, list => list.filter(one => one.kind !== 'level' || one.id !== 'context' || one.to > one.from))
     const after = await readReading($)
@@ -509,8 +516,7 @@ export const register: Register = (on, options) => {
       await jobEnded($, e.agentId, e.reason === 'answer' ? 'done' : e.reason === 'error' || e.reason === 'refusal' ? 'failed' : 'stopped')
       pulse.delete(e.agentId)
     } else {
-      mainTurn.isOpen = false
-      mainTurn.doing = null
+      Object.assign(mainTurn, { isOpen: false, doing: null, isStreaming: false, toolAt: null })
       announce($)
       const endedAt = await $.clock.now()
       await noteWakes($, wakes => leftAfter(wakes, endedAt, e.reason === 'aborted'))
@@ -543,6 +549,7 @@ export const register: Register = (on, options) => {
     if (r.skip !== undefined) return r
     await restoreCarried($)
     await closeDetail($)
+    forgetLens()
     forgetLive()
     let context: ContextUsage | null = null
     try {
@@ -552,7 +559,7 @@ export const register: Register = (on, options) => {
       context = null
     }
     await changeLive($, () => null)
-    await save($, previous => ({ ...previous, growth: null, endedAt: null, context, resumedTokens: back.tokens }))
+    await save($, previous => ({ ...previous, growth: null, growths: [], endedAt: null, cached: null, windowWas: null, context, resumedTokens: back.tokens }))
     await armExpiry($)
     await armCache($)
     return r
@@ -567,6 +574,7 @@ export const register: Register = (on, options) => {
     await leaveOthers($)
     mainTurn.doing = null
     await closeDetail($)
+    forgetLens()
     forgetLive()
     gauge.compactions = 0
     back.tokens = null
@@ -585,7 +593,7 @@ export const register: Register = (on, options) => {
         for (const one of [spawned, begun, pulse]) one.clear()
         await changeWork($, () => NONE)
       }
-      await save($, previous => ({ ...previous, growth: null, endedAt: null, context: null, cacheExpiresAt: null, recacheTokens: null, coldTokens: null, cachedBy: null, switchedTo: null, resumedTokens: null, wakes: e.reason === 'clear' || isBranching ? previous.wakes : [] }))
+      await save($, previous => ({ ...previous, growth: null, growths: [], endedAt: null, cached: null, windowWas: null, context: null, cacheExpiresAt: null, recacheTokens: null, coldTokens: null, cachedBy: null, switchedTo: null, resumedTokens: null, wakes: e.reason === 'clear' || isBranching ? previous.wakes : [] }))
       if (isSwapped) {
         await armWakes($)
         await armExpiry($)

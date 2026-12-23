@@ -375,3 +375,21 @@ export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: read
   const rest = peers.length - others.length
   return { rows: [...top, dim(`${t.work.others}${rest ? ` · +${rest}` : ''}`), ...lines.slice(shown.length)], breaks: [0, ...(top.length ? [top.length] : []), ...(heads && top.length > 1 ? [1] : [])] }
 }
+
+// ---------- the turn of the conversation ----------
+
+// What the band says of a response that takes its time: that nothing has come for a while, the tool it waits for, or how long it has been at it.
+export type Turn = { isOpen: boolean; doing: Doing | null; startedAt: number; heardAt: number; isStreaming: boolean; toolAt: number | null }
+const TURN_LONG_MS = 60_000
+const SILENCE_MS = 30_000
+// these wait for the person, or are counted on their own
+const NOT_WAITED = /^(Agent|Task|Workflow|AskUserQuestion|ExitPlanMode|EnterPlanMode)$/
+export function turnSign(turn: Turn, now: number): { text: string; isQuiet: boolean; isLong: boolean } | null {
+  if (!turn.isOpen) return null
+  const quiet = now - turn.heardAt
+  if (turn.isStreaming && quiet >= SILENCE_MS) return { text: `… ${age(quiet)}`, isQuiet: true, isLong: quiet >= TURN_LONG_MS }
+  const tool = turn.doing?.tool ?? ''
+  if (turn.toolAt !== null && tool && !NOT_WAITED.test(tool) && now - turn.toolAt >= TURN_LONG_MS) return { text: `${tool} ${age(now - turn.toolAt)}`, isQuiet: false, isLong: false }
+  if (turn.toolAt !== null && NOT_WAITED.test(tool)) return null
+  return now - turn.startedAt >= TURN_LONG_MS ? { text: age(now - turn.startedAt), isQuiet: false, isLong: false } : null
+}

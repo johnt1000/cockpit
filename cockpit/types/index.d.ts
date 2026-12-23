@@ -47,6 +47,14 @@ export type Reading = {
   // the exact total at the end of the last turn, and how much that turn added
   endedAt?: number | null
   growth?: number | null
+  // what the last few turns added, oldest first: how many more fit goes by them
+  growths?: number[]
+  // what the last request left in the prompt cache: the rest of the context goes out for the first time with the next one
+  cached?: number | null
+  // the size of the window before the last change of it, and when that was
+  windowWas?: { size: number; at: number } | null
+  // the setting is `opusplan` and plan mode is on, as Claude Code told of it
+  isPlanOn?: boolean
   locale?: string
   // the alert level each item stands at: 70, 80 for a window on course to run out, 90
   alerted?: Record<string, number>
@@ -117,6 +125,8 @@ export type Lens = {
   compactAt: number | null
   // the words of the conversation these parts already count, on the mod's own count: what is said later is told apart by it
   said?: number
+  // what each part gained since the rows were last looked at
+  grew?: Record<LensPart, number>
 }
 
 // the tokens each model used, one figure for each of the windows, as the sessions of this machine wrote them down
@@ -149,7 +159,11 @@ export type Peer = {
   failedAt?: number
   // it was the quota, used up, that stopped it, and this is when that comes back
   freeAt?: number
+  // a fingerprint of the folder it is open in, which says whether two are in the same one and not which
+  place?: string
 }
+// a session stopped until the person acts, by the folder of its project, and since when
+export type Waiter = { name: string; since: number }
 
 // the rows open under the band, one kind at a time
 export type Detail = { kind: 'work'; peers: Peer[] } | { kind: 'context'; lens: Lens } | { kind: 'spend'; spend: Spend }
@@ -174,7 +188,9 @@ declare module 'claude-code' {
       work: Work
       detail: Detail | null
       // the other sessions stopped until the person acts, by the folder of their project
-      waiters: string[]
+      waiters: Waiter[]
+      // how many other sessions work in the very folder of this one
+      neighbors: number
       // turned off with /cockpit
       isOff: boolean
       // context tokens on screen while they climb ahead of the last measurement

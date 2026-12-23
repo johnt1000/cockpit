@@ -24,6 +24,7 @@ import {
   isRunning,
   levelAt,
   levels,
+  limitsOf,
   liveContext,
   localNumber,
   minutesLeft,
@@ -52,11 +53,12 @@ import { dueShare, forecast, isOnCourse, unusedShare } from '../pace'
 import { isSpendWindow, spendRows } from '../spend'
 import { quotaRows } from '../quota'
 import { comingWakes, lateBy } from '../wake'
-import { AGENT_ICON, age, agentsOf, clean, crewRise, shownActivity, stuckFor, workRows } from '../work'
+import { AGENT_ICON, age, agentsOf, clean, crewRise, shownActivity, stuckFor, turnSign, workRows } from '../work'
 import { pulse } from './crew'
 import { toggleDetail } from './rows'
-import { chosen, gauge, mainTurn, messagesFor, readActivity, readDetail, readEffects, readIsOff, readLive, readReading, readRhythm, readTick, readWaiters, readWork, sight, signed } from './state'
+import { chosen, gauge, mainTurn, messagesFor, readActivity, readDetail, readEffects, readIsOff, readLive, readNeighbors, readReading, readRhythm, readTick, readWaiters, readWork, sight, signed } from './state'
 import { demoScene } from './tour'
+import { PLAN_LONG_TOKENS } from './waits'
 
 // The band, and the rows open under it.
 
@@ -66,6 +68,8 @@ const DETAIL_ROWS = 7
 const WORK_ROWS = 10
 // of the name of another session, on the band
 const NAME_CELLS = 16
+// from this much of the context on, the bar shows where it is compacted
+const STOP_FROM = 50
 
 // `isCalm`: a window used no faster than it passes, where a high figure is no warning until it is near the end
 const alertOf = (p: number, top = 90, isCalm = false) => (p >= top ? 'error' : p >= 70 && !isCalm ? 'warning' : null)
@@ -84,7 +88,7 @@ type Item = {
   label: string
   // the level it has reached
   alert: 'warning' | 'error' | null
-  bar: { percent: number; from: number; due: number | null }
+  bar: { percent: number; from: number; due: number | null; stop?: number | null }
   percent: string
   isRising: boolean
   // the window has just reset
@@ -183,22 +187,41 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const stuck = stuckFor(jobs, scene ? scene.pulse : pulse, now)
   const failures = jobs.failed.filter(one => one.kind === 'agent').length
   const waiters = scene ? scene.waiters : await readWaiters($)
+  const hasNeighbor = !scene && (await readNeighbors($)) > 0
+  // a response that takes its time. With the animations off nothing hears it come in, so it is not said to have gone quiet
+  const turn = scene ? null : turnSign({ ...mainTurn, isStreaming: mainTurn.isStreaming && chosen.isAnimated }, now)
   const change = running.find(one => one.kind === 'model')
   const nameParts =
     change?.kind === 'model'
       ? morphFrame({ from: change.from, to: change.to, step: morphStep(change, now) })
       : [{ text: modelName(data.model, t), isParticle: false }]
   // one other session alone goes by its name, which tells where to look
-  const waiter = waiters.length === 1 ? fit([{ text: clean(waiters[0] ?? '') }], NAME_CELLS).map(one => one.text).join('') : ''
+  const waiter = waiters.length === 1 ? fit([{ text: clean(waiters[0]?.name ?? '') }], NAME_CELLS).map(one => one.text).join('') : ''
+  const waitedFor = Math.max(0, ...waiters.map(one => now - one.since))
+  const waited = waitedFor >= 60_000 ? ` ${age(waitedFor)}` : ''
+  // past this many tokens `opusplan` plans with Sonnet, while Claude Code goes on naming Opus
+  const isPlanLong = data.isPlanOn === true && (data.context?.tokens ?? 0) > PLAN_LONG_TOKENS
   const headOf = (d: Fit): Run[][] => {
     const pieces: Run[][] = [nameParts.map((part, i): Run => ({ key: `name-${i}`, text: part.text, color: part.isParticle ? 'warning' : change ? tone : 'text', isBold: !part.isParticle }))]
+    if (isPlanLong) pieces.push([{ key: 'plan', text: '>200k', isDim: true }])
+    if (turn && (turn.isQuiet || d.words)) pieces.push([{ key: 'turn', text: turn.text, ...(turn.isLong ? toneOf('turn', 'warning') : turn.isQuiet ? { color: 'text' as const } : { isDim: true }) }])
     const count: Run = { key: 'count', text: `×${atWork}`, isDim: true }
     // the count stays quiet: the time is that of one agent, and not of the crew
     if (atWork) pieces.push(stuck === null ? [count] : [count, { key: 'stuck', text: ` ⚠ ${age(stuck)}`, ...toneOf('stuck', 'warning') }])
     if (failures) pieces.push([{ key: 'failed', text: `✗${failures}`, ...toneOf('failed', 'error') }])
-    if (waiters.length) pieces.push([{ key: 'waiting', text: waiter && d.names ? `◆ ${waiter}` : `◆${waiters.length}`, ...toneOf('waiting', 'warning') }])
+    if (hasNeighbor) pieces.push([{ key: 'neighbor', text: '⇄', color: 'text' }])
+    if (waiters.length) pieces.push([{ key: 'waiting', text: `${waiter && d.names ? `◆ ${waiter}` : `◆${waiters.length}`}${d.longBars ? waited : ''}`, ...toneOf('waiting', 'warning') }])
     return pieces
   }
+
+  // ---------- the prompt cache at rest ----------
+  const cacheLeft = data.cacheExpiresAt ? data.cacheExpiresAt - now : 0
+  // with the animations off the activity stays idle, and the turn tells by itself
+  const isResting = !isWorking && !isCompacting && (scene !== null || !mainTurn.isOpen)
+  const isCounting = isResting && cacheLeft > 0 && cacheLeft <= (data.cacheCountMs ?? CACHE_COUNTDOWN_MS) && (data.recacheTokens ?? 0) >= COLD_MIN_TOKENS
+  // of a session left open, or of a conversation brought back
+  const cold = data.coldTokens ?? data.resumedTokens
+  const isCold = isResting && cacheLeft <= 0 && Boolean(cold)
 
   // ---------- the quota and the context ----------
   const item = (id: string, label: string, percent: number, { isLive = false, isCalm = false, isGuess = false, due = null as number | null } = {}): Item => {
@@ -262,20 +285,18 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   if (context) {
     const count = contextCount(context, data, t)
     const base = item('context', t.context, context.percent, { isLive: true })
-    items.push(isCompacting ? { ...base, count: t.compacting, isKept: true } : { ...base, count: count.text, isTight: count.isWarning, isEstimate: data.context?.isEstimate })
+    const took = now - state.since
+    const isResized = data.windowWas != null && now - data.windowWas.at < RISE_VISIBLE_MS && data.windowWas.size !== context.window
+    const said = isResized ? `${shortTokens(data.windowWas?.size ?? 0, t)} → ${shortTokens(context.window, t)}` : count.text
+    const { compactAt } = limitsOf(data)
+    // what is not in the prompt cache is lit: the next message sends it for the first time, or all of it again once that has expired
+    const kept = isCold ? 0 : data.cached == null ? context.percent : Math.min(context.percent, (data.cached / context.window) * 100)
+    const line = { ...base.bar, ...(base.isRising ? {} : { from: Math.min(base.bar.percent, kept) }), stop: compactAt && context.percent >= STOP_FROM ? (compactAt / context.window) * 100 : null }
+    items.push(isCompacting ? { ...base, bar: line, count: `${t.compacting}${took >= 10_000 && !scene ? ` ${age(took)}` : ''}`, isKept: true } : { ...base, bar: line, count: said, isTight: count.isWarning, isEstimate: data.context?.isEstimate })
   } else if (running.some(one => one.kind === 'level' && one.id === 'context')) {
     // draining after a compaction
     items.push(item('context', t.context, 0))
   }
-
-  // ---------- the prompt cache at rest ----------
-  const cacheLeft = data.cacheExpiresAt ? data.cacheExpiresAt - now : 0
-  // with the animations off the activity stays idle, and the turn tells by itself
-  const isResting = !isWorking && !isCompacting && (scene !== null || !mainTurn.isOpen)
-  const isCounting = isResting && cacheLeft > 0 && cacheLeft <= (data.cacheCountMs ?? CACHE_COUNTDOWN_MS) && (data.recacheTokens ?? 0) >= COLD_MIN_TOKENS
-  // of a session left open, or of a conversation brought back
-  const cold = data.coldTokens ?? data.resumedTokens
-  const isCold = isResting && cacheLeft <= 0 && Boolean(cold)
 
   // ---------- the one that stands out ----------
   // The band is grey: a color says there is something to do, and only one thing at a time has it. What else warns keeps its sign and stands in
@@ -289,6 +310,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     // of two windows, the one that runs out first
     items.filter(one => one.id !== 'context' && isWarned(one)).sort((a, b) => (a.outAt ?? now) - (b.outAt ?? now))[0]?.id,
     stuck === null ? undefined : 'stuck',
+    turn?.isLong ? 'turn' : undefined,
     failures ? 'failed' : undefined,
     items.find(one => one.alert && !one.isFaint)?.id,
     isCounting && cacheLeft <= CACHE_COUNTDOWN_MS ? 'cache' : undefined,

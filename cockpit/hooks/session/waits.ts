@@ -58,7 +58,7 @@ export async function armPace($: EngineInterface): Promise<void> {
   const known = data?.lastKnown
   const moments = [
     ...(data?.windows ?? []).flatMap(w => [...nextChange(w, now, rhythm), ...[staleAt(w, now, rhythm)].filter(at => at !== null)]),
-    ...[data?.readAt === undefined ? 0 : data.readAt + READING_OLD_MS, ...(known?.windows ?? []).flatMap(w => [known ? known.at + knownFor(w.kind) : 0, w.resetsAt ? Date.parse(w.resetsAt) : 0])].filter(at => at > now),
+    ...[data?.readAt === undefined ? 0 : data.readAt + READING_OLD_MS, data?.windowWas ? data.windowWas.at + RISE_VISIBLE_MS : 0, ...(known?.windows ?? []).flatMap(w => [known ? known.at + knownFor(w.kind) : 0, w.resetsAt ? Date.parse(w.resetsAt) : 0])].filter(at => at > now),
   ]
   paceTimer?.cancel()
   paceTimer = null
@@ -143,7 +143,7 @@ async function noteSwitch($: EngineInterface, switchedTo: string[]): Promise<voi
 // Under these settings the session says it is on one model, and in plan mode the requests go to another.
 const PLAN_RULES: Record<string, string[]> = { opusplan: ['opus', 'sonnet'], haiku: ['haiku', 'sonnet'] }
 // Above this many tokens `opusplan` sends to Sonnet in plan mode too, though Claude Code still names Opus as the model of the next request.
-const PLAN_LONG_TOKENS = 200_000
+export const PLAN_LONG_TOKENS = 200_000
 
 // The setting the person is on, when it is one of those with a model of its own for plan mode; an empty string for any other.
 async function planSetting($: EngineInterface): Promise<string> {
@@ -181,6 +181,8 @@ export async function hearSwitch(
     const past = await readReading($)
     const planned = past && e.from_model ? await planSwitch($, past, e.from_model, e.to_model, e.context_tokens ?? 0) : null
     if (planned !== null) {
+      const isPlanOn = /opus/i.test(e.to_model) && (await planSetting($)) === 'opusplan'
+      await save($, previous => ({ ...previous, isPlanOn }))
       await noteSwitch($, [planned])
       await armCache($)
       return
@@ -188,6 +190,7 @@ export async function hearSwitch(
     // any other switch of its own is nothing the person chose: it only moves what one of theirs left
     if (!past?.switchedTo) return
   }
+  if ((await readReading($))?.isPlanOn) await save($, previous => ({ ...previous, isPlanOn: false }))
   // of a long conversation `opusplan` sends to Sonnet in plan mode too, and the event still names Opus
   const isSplit = (e.source === 'auto' || e.requested_model === 'opusplan') && /opus/i.test(e.to_model)
   await noteSwitch($, isSplit ? [e.to_model, 'sonnet'] : [e.to_model])

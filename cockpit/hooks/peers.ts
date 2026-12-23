@@ -1,4 +1,4 @@
-import type { Peer } from '../types'
+import type { Peer, Waiter } from '../types'
 import { isAhead } from './band'
 
 // Pure logic of what the open sessions of this machine tell each other. Claude Code gives a mod no list of them,
@@ -28,6 +28,7 @@ export function readPeer(value: unknown): Peer | null {
     (one.model === null || typeof one.model === 'string') &&
     (one.status === 'busy' || one.status === 'waiting') &&
     (one.failedAt === undefined || typeof one.failedAt === 'number') &&
+    (one.place === undefined || typeof one.place === 'string') &&
     (one.freeAt === undefined || typeof one.freeAt === 'number') &&
     (one.doing === null || (typeof one.doing?.tool === 'string' && typeof one.doing.target === 'string'))
   return isWhole ? (one as Peer) : null
@@ -44,13 +45,23 @@ const GOES_ON_MS = 5 * 60_000
 export const isHeld = (one: Peer, now: number): boolean => one.freeAt !== undefined && now < one.freeAt + GOES_ON_MS
 
 // The sessions stopped until the person acts, for the band. With the quota used up a failure is no news: the band says until when.
-export const waitersOf = (peers: readonly Peer[], now: number, isSpent: boolean): string[] =>
+export const waitersOf = (peers: readonly Peer[], now: number, isSpent: boolean): Waiter[] =>
   peers
     .filter(one => {
       const since = one.freeAt === undefined ? one.failedAt : one.freeAt + GOES_ON_MS
       return one.status === 'waiting' && (since === undefined || (!isSpent && !isHeld(one, now) && now - since < FAILED_MS))
     })
-    .map(one => one.name)
+    .map(({ name, since }) => ({ name, since }))
+
+// A folder by a number made of its path: two sessions in one have the same, and it says nothing else of it.
+export function placeOf(root: string): string {
+  let hash = 0x811c9dc5
+  for (const c of root.replace(/[\\/]+$/, '')) hash = Math.imul(hash ^ (c.codePointAt(0) ?? 0), 0x01000193) >>> 0
+  return hash.toString(36)
+}
+
+// How many others are at work in that very folder.
+export const neighborsOf = (peers: readonly Peer[], place: string | null): number => peers.filter(one => place !== null && one.place === place && one.status === 'busy').length
 
 // Those that wait for the person first, then the ones that failed; the rest by how long they have been at it.
 export function livePeers(all: readonly (Peer | null)[], now: number): Peer[] {

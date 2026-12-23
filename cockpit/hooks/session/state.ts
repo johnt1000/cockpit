@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { Activity, Detail, Doing, Effect, Reading, Rhythm, Work } from '../../types'
+import type { Activity, Detail, Doing, Effect, Reading, Rhythm, Waiter, Work } from '../../types'
 import { plain } from '../band'
 import { MESSAGES } from '../i18n'
 import type { Locale, Messages } from '../i18n'
@@ -18,6 +18,7 @@ const effects = atom({ plugin: 'cockpit', key: 'effects' } as const, [])
 const work = atom({ plugin: 'cockpit', key: 'work' } as const, NONE)
 const detail = atom({ plugin: 'cockpit', key: 'detail' } as const, null)
 const waiters = atom({ plugin: 'cockpit', key: 'waiters' } as const, [])
+const neighbors = atom({ plugin: 'cockpit', key: 'neighbors' } as const, 0)
 const live = atom({ plugin: 'cockpit', key: 'live' } as const, null)
 const rhythm = atom({ plugin: 'cockpit', key: 'rhythm' } as const, null)
 const isOff = atom({ plugin: 'cockpit', key: 'isOff' } as const, false)
@@ -63,12 +64,20 @@ export function changeDetail($: EngineInterface, change: (previous: Detail | nul
   return update($, detail, change)
 }
 
-export function readWaiters($: EngineInterface): Promise<string[]> {
+export function readWaiters($: EngineInterface): Promise<Waiter[]> {
   return read($, waiters)
 }
 
-export function changeWaiters($: EngineInterface, change: (previous: string[]) => string[]): Promise<unknown> {
+export function changeWaiters($: EngineInterface, change: (previous: Waiter[]) => Waiter[]): Promise<unknown> {
   return update($, waiters, change)
+}
+
+export function readNeighbors($: EngineInterface): Promise<number> {
+  return read($, neighbors)
+}
+
+export function changeNeighbors($: EngineInterface, change: (previous: number) => number): Promise<unknown> {
+  return update($, neighbors, change)
 }
 
 export function readLive($: EngineInterface): Promise<number | null> {
@@ -127,7 +136,8 @@ export async function save($: EngineInterface, change: (previous: Reading) => Re
 }
 
 // The turn of the main conversation: whether one is open (its requests keep the cache warm), and what it is doing.
-export const mainTurn: { isOpen: boolean; doing: Doing | null } = { isOpen: false, doing: null }
+// `startedAt`: when it began. `heardAt`: when the model was last heard, while a request is `isStreaming`. `toolAt`: since when it waits for a tool.
+export const mainTurn: { isOpen: boolean; doing: Doing | null; startedAt: number; heardAt: number; isStreaming: boolean; toolAt: number | null } = { isOpen: false, doing: null, startedAt: 0, heardAt: 0, isStreaming: false, toolAt: null }
 
 // The tokens a conversation brought back sends again, as told before the band had a reading to keep them in.
 export const back: { tokens: number | null } = { tokens: null }

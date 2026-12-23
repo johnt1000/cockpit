@@ -383,13 +383,23 @@ export function isCut(exact: number, before: number | null): boolean {
 // What stands after the context percentage: the count, or the room left once automatic compaction is near.
 // It is a warning, with the sign that every warning has, when the last turn added more than was left at its end: two measured figures, not a forecast.
 const ROOM_SHARE = 0.1
-export function contextCount(c: ContextUsage, data: Pick<Reading, 'context' | 'contextLimit' | 'compactAt' | 'endedAt' | 'growth'>, t: Messages): { text: string; isWarning: boolean } {
+// How many more turns fit in that room, by what the last ones added. Two of them say nothing yet of a third.
+const TURNS_MIN = 3
+export const GROWTHS_KEPT = 5
+function turnsLeft(room: number, growths: readonly number[] | undefined, t: Messages): string {
+  if (!growths || growths.length < TURNS_MIN) return ''
+  const mean = growths.reduce((n, one) => n + one, 0) / growths.length
+  const n = mean > 0 ? Math.floor(room / mean) : 0
+  return n < 1 || n > 20 ? '' : ` · ${(t.turns[n === 1 ? 0 : 1] ?? '').replace('{n}', String(n))}`
+}
+
+export function contextCount(c: ContextUsage, data: Pick<Reading, 'context' | 'contextLimit' | 'compactAt' | 'endedAt' | 'growth' | 'growths'>, t: Messages): { text: string; isWarning: boolean } {
   const mark = c.isEstimate ? '~' : ''
   const { compactAt } = limitsOf(data)
   if (compactAt) {
     const room = Math.max(0, compactAt - c.tokens)
     const isWarning = data.endedAt != null && (data.growth ?? 0) > compactAt - data.endedAt
-    if (isWarning || room <= c.window * ROOM_SHARE) return { text: `${isWarning ? '⚠ ' : ''}↓${mark}${shortTokens(room, t)}`, isWarning }
+    if (isWarning || room <= c.window * ROOM_SHARE) return { text: `${isWarning ? '⚠ ' : ''}↓${mark}${shortTokens(room, t)}${isWarning ? '' : turnsLeft(room, data.growths, t)}`, isWarning }
   }
   return { text: `${mark}${liveTokens(c.tokens, t)}/${shortTokens(c.window, t)}`, isWarning: false }
 }
@@ -469,16 +479,19 @@ export function halvesOf(percent: number, cells = CELLS): number {
 // the level would be at an even pace, a stroke across the line.
 export type Tone = 'filled' | 'gained' | 'empty' | 'due'
 export type BarPart = { text: string; tone: Tone }
-export type BarOptions = { from?: number; due?: number | null; cells?: number }
-export function bar(percent: number, { from = percent, due = null, cells = CELLS }: BarOptions = {}): BarPart[] {
+// `stop`: where the line ends in practice, as for the context, which is compacted there
+export type BarOptions = { from?: number; due?: number | null; stop?: number | null; cells?: number }
+export function bar(percent: number, { from = percent, due = null, stop = null, cells = CELLS }: BarOptions = {}): BarPart[] {
   const all = halvesOf(percent, cells)
   const kept = Math.min(all, halvesOf(from, cells))
-  const at = due === null || all === cells * 2 ? -1 : Math.max(0, Math.min(cells - 1, Math.floor((due / 100) * cells)))
+  const place = (share: number | null): number => (share === null || all === cells * 2 ? -1 : Math.max(0, Math.min(cells - 1, Math.floor((share / 100) * cells))))
+  const at = place(due)
+  const end = place(stop)
   const parts: BarPart[] = []
   for (let i = 0; i < cells; i += 1) {
     const halves = Math.max(0, Math.min(2, all - i * 2))
-    const text = (i === at ? '┼┽┿' : '─╾━').charAt(halves)
-    const tone: Tone = halves > 0 ? (all > kept && (i + 1) * 2 > kept ? 'gained' : 'filled') : i === at ? 'due' : 'empty'
+    const text = (i === at ? '┼┽┿' : i === end ? '┤┥┥' : '─╾━').charAt(halves)
+    const tone: Tone = halves > 0 ? (all > kept && (i + 1) * 2 > kept ? 'gained' : 'filled') : i === at || i === end ? 'due' : 'empty'
     const last = parts.at(-1)
     if (last?.tone === tone) last.text += text
     else parts.push({ text, tone })
@@ -490,7 +503,7 @@ export function bar(percent: number, { from = percent, due = null, cells = CELLS
 
 // Every sign of the band with one of any keyboard in its place, as wide as it.
 const PLAIN: Record<string, string> = {
-  '─': '-', '╾': '=', '━': '=', '┼': '|', '┽': '|', '┿': '|', '┆': '|', '░': '.', '▒': ':', '▓': '%', '█': '#',
+  '─': '-', '╾': '=', '━': '=', '┼': '|', '┽': '|', '┿': '|', '┤': '|', '┥': '|', '┆': '|', '⇄': '=', '→': '>', '░': '.', '▒': ':', '▓': '%', '█': '#',
   '✢': '+', '✶': '*', '✻': '*', '✽': '*', '⋆': '*', '✧': '*', '✦': '+', '○': '0', '◔': '1', '◑': '2', '◕': '3', '●': '4', '◉': '5',
   '⚠': '!', '↺': '@', '◌': 'o', '❄': '#', '◷': '&', '☾': 'z', '◆': '?', '✗': 'X', '✓': 'v', '▸': '>', '▪': '-', '▶': '>', '↑': '^', '↓': 'v', '×': 'x', '·': '.', '…': '~',
 }

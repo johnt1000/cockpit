@@ -31,6 +31,8 @@ export type Messages = {
   decimal: string
   // what is left before a reset, in its last hour
   minutes: string
+  // how many more turns fit before the conversation is compacted: one, and more than one
+  turns: [string, string]
   // Sunday first, as Date.getDay() counts.
   days: readonly [string, string, string, string, string, string, string]
   effort: { low: string; medium: string; high: string; xhigh: string; max: string }
@@ -71,6 +73,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     quotaPending: 'Quota: shows up after the first response',
     decimal: '.',
     minutes: '{n} min',
+    turns: ['~1 turn', '~{n} turns'],
     days: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
     effort: { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Max' },
     lens: { tools: 'tools', messages: 'messages', attachments: 'attachments', fixed: 'fixed' },
@@ -123,6 +126,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     quotaPending: 'Cota: aparece depois da primeira resposta',
     decimal: ',',
     minutes: '{n} min',
+    turns: ['~1 turno', '~{n} turnos'],
     days: ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
     effort: { low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Muito alto', max: 'Máximo' },
     lens: { tools: 'ferramentas', messages: 'mensagens', attachments: 'anexos', fixed: 'fixo' },
@@ -175,6 +179,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     quotaPending: 'Cuota: aparece tras la primera respuesta',
     decimal: ',',
     minutes: '{n} min',
+    turns: ['~1 turno', '~{n} turnos'],
     days: ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'],
     effort: { low: 'Bajo', medium: 'Medio', high: 'Alto', xhigh: 'Muy alto', max: 'Máximo' },
     lens: { tools: 'herramientas', messages: 'mensajes', attachments: 'adjuntos', fixed: 'fijo' },
@@ -227,6 +232,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     quotaPending: 'Quota : s’affiche après la première réponse',
     decimal: ',',
     minutes: '{n} min',
+    turns: ['~1 tour', '~{n} tours'],
     days: ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'],
     effort: { low: 'Faible', medium: 'Moyen', high: 'Élevé', xhigh: 'Très élevé', max: 'Maximal' },
     lens: { tools: 'outils', messages: 'messages', attachments: 'pièces jointes', fixed: 'fixe' },
@@ -279,6 +285,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     quotaPending: 'Kontingent: erscheint nach der ersten Antwort',
     decimal: ',',
     minutes: '{n} min',
+    turns: ['~1 Runde', '~{n} Runden'],
     days: ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'],
     effort: { low: 'Niedrig', medium: 'Mittel', high: 'Hoch', xhigh: 'Sehr hoch', max: 'Maximal' },
     lens: { tools: 'Werkzeuge', messages: 'Nachrichten', attachments: 'Anhänge', fixed: 'fest' },
@@ -331,6 +338,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     quotaPending: '使用量：最初の応答後に表示されます',
     decimal: '.',
     minutes: '{n}分',
+    turns: ['約1ターン', '約{n}ターン'],
     days: ['日曜', '月曜', '火曜', '水曜', '木曜', '金曜', '土曜'],
     effort: { low: '低', medium: '中', high: '高', xhigh: '非常に高い', max: '最大' },
     lens: { tools: 'ツール', messages: 'メッセージ', attachments: '添付', fixed: '固定' },
@@ -383,6 +391,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     quotaPending: '额度：首次回复后显示',
     decimal: '.',
     minutes: '{n}分钟',
+    turns: ['约 1 轮', '约 {n} 轮'],
     days: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'],
     effort: { low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' },
     lens: { tools: '工具', messages: '消息', attachments: '附件', fixed: '固定' },
@@ -435,6 +444,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     quotaPending: '사용량: 첫 응답 후 표시됩니다',
     decimal: '.',
     minutes: '{n}분',
+    turns: ['약 1턴', '약 {n}턴'],
     days: ['(일)', '(월)', '(화)', '(수)', '(목)', '(금)', '(토)'],
     effort: { low: '낮음', medium: '보통', high: '높음', xhigh: '매우 높음', max: '최대' },
     lens: { tools: '도구', messages: '메시지', attachments: '첨부', fixed: '고정' },

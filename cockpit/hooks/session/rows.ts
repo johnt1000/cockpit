@@ -2,7 +2,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Detail, Lens } from '../../types'
 import { isCut, limitsOf } from '../band'
-import { imageExcess, lensOf, lensTotal } from '../lens'
+import { grownSince, imageExcess, lensOf, lensTotal } from '../lens'
 import { comingWakes } from '../wake'
 import { doneOf } from '../work'
 import { forgetRise, measureSpend, SPEND_MS } from './ledger'
@@ -18,6 +18,12 @@ let detailTurn = 0
 let refreshTurn = 0
 let opening: Detail['kind'] | null = null
 
+// the parts of the context as they were when its rows were last closed
+let looked: Lens | null = null
+export function forgetLens(): void {
+  looked = null
+}
+
 export async function closeDetail($: EngineInterface, kind?: Detail['kind']): Promise<void> {
   const open = await readDetail($)
   if (kind && open && open.kind !== kind) return
@@ -26,6 +32,7 @@ export async function closeDetail($: EngineInterface, kind?: Detail['kind']): Pr
   detailTimer?.cancel()
   detailTimer = null
   forgetRise()
+  if (open?.kind === 'context') looked = open.lens
   if (open) await changeDetail($, () => null)
 }
 
@@ -48,7 +55,8 @@ async function measureLens($: EngineInterface): Promise<Lens | null> {
     const missing = Math.max(0, (liveTarget() ?? data.context.tokens) - lensTotal(lens))
     // the rows are of the window in force, as the count on the band
     const { contextLimit, compactAt } = limitsOf(data)
-    return { ...lens, window: contextLimit ? lens.window : data.context.window, compactAt: compactAt ?? null, said: gauge.said - missing }
+    if (looked && lensTotal(lens) < lensTotal(looked)) looked = null
+    return { ...lens, ...(looked ? { grew: grownSince(lens, looked) } : {}), window: contextLimit ? lens.window : data.context.window, compactAt: compactAt ?? null, said: gauge.said - missing }
   } catch {
     return null
   }

@@ -1,7 +1,7 @@
 import type { EngineInterface, ModelUsage } from 'claude-code'
 
 import type { ContextUsage } from '../../types'
-import { fixedTokens, isCut, liveContext, withLimit } from '../band'
+import { fixedTokens, GROWTHS_KEPT, isCut, liveContext, withLimit } from '../band'
 import { play, wake } from './clock'
 import { refreshContextLimit } from './config'
 import { back, changeLive, chosen, forgetLive, gauge, liveTarget, readLive, readReading, save } from './state'
@@ -16,11 +16,14 @@ export async function measureRequest($: EngineInterface, usage: ModelUsage, one:
   gauge.anchor = total
   gauge.streamed = 0
   gauge.isMeasured = true
+  // a request that names none says nothing of what is there
+  const cached = usage.cache_read_input_tokens + usage.cache_creation_input_tokens || null
   // Claude Code settles the window it compacts at while the first turn starts, and tells that of the model until then
   if (one.isFirst) await refreshContextLimit($)
   if (!(await readReading($))?.context) await openContext($, total)
   const opened = one.isFirst && before !== null ? Math.max(0, total - before - usage.output_tokens) : 0
   gauge.said = one.said + opened + Math.max(0, usage.output_tokens - one.calls)
+  if ((await readReading($))?.cached !== cached) await save($, previous => ({ ...previous, cached }))
   if (isCut(total, before)) await correctContext($, total)
   // nothing climbs with the animations off: the figure moves once for each request
   else if (!chosen.isAnimated) await changeLive($, () => total)
@@ -48,11 +51,10 @@ export async function settleLive($: EngineInterface): Promise<void> {
 // What the turn added: the difference between two exact totals, or nothing.
 export async function saveGrowth($: EngineInterface): Promise<void> {
   const total = gauge.isMeasured && gauge.streamed === 0 ? gauge.anchor : null
-  await save($, previous => ({
-    ...previous,
-    endedAt: total,
-    growth: total !== null && previous.endedAt != null ? Math.max(0, total - previous.endedAt) : null,
-  }))
+  await save($, previous => {
+    const growth = total !== null && previous.endedAt != null ? Math.max(0, total - previous.endedAt) : null
+    return { ...previous, endedAt: total, growth, growths: growth === null ? previous.growths : [...(previous.growths ?? []), growth].slice(-GROWTHS_KEPT) }
+  })
 }
 
 // The size of what a compaction leaves alone, estimated locally.
@@ -82,7 +84,7 @@ export async function dropContext($: EngineInterface, before: ContextUsage | nul
   back.tokens = null
   gauge.anchor = after?.tokens ?? null
   await changeLive($, () => null)
-  await save($, previous => ({ ...previous, growth: null, endedAt: null, context: after, recacheTokens: null, coldTokens: null, resumedTokens: null }))
+  await save($, previous => ({ ...previous, growth: null, endedAt: null, cached: null, context: after, recacheTokens: null, coldTokens: null, resumedTokens: null }))
   if (!shown || !chosen.isAnimated) return
   const to = after ? withLimit(after, data?.contextLimit).percent : 0
   await play($, { kind: 'level', id: 'context', startedAt: await $.clock.now(), from: shown.percent, to })

@@ -4,6 +4,7 @@ import type { Peer } from '../types'
 import { alertLevel, bar, plain, modelColor, cellWidth, coldCache, contextCount, estimateTokens, icon, isSameAccount, loadedContext, morphFrame, readShared, runsOutLabel, shortTokens, resetLabel, timeLabel, topLevel } from './band'
 import { demoLength, playlist, SCENES, sceneAt, sceneTime } from './demo'
 import type { SceneName } from './demo'
+import { placeOf } from './peers'
 import { MESSAGES, resolveLocale } from './i18n'
 import { paceEta, unusedShare } from './pace'
 import { readSpent, spendRows, sumSpent, toSpent, windowStart, withSpent } from './spend'
@@ -1676,7 +1677,7 @@ test('a session at work tells the others, and takes its line away when it rests'
   await step()
   await start('a1')
   await clock.advance(2_100)
-  expect(held['live:mine']).toEqual({ at: NOW + 2_000, name: 'cockpit', model: 'claude-opus-5-5', status: 'busy', since: NOW, doing: { tool: 'Bash', target: '' }, isInTurn: true, agents: 1 })
+  expect(held['live:mine']).toEqual({ at: NOW + 2_000, name: 'cockpit', place: placeOf('/home/me/cockpit'), model: 'claude-opus-5-5', status: 'busy', since: NOW, doing: { tool: 'Bash', target: '' }, isInTurn: true, agents: 1 })
 
   // it sees the other one, and not itself
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
@@ -1730,10 +1731,10 @@ test('the band tells which other sessions wait for the person, and a click shows
   await clock.advance(30_100)
   // a light crosses it as it comes
   await clock.advance(1_500)
-  expect(await text(/◆/)).toBe('◆ storefront')
+  expect(await text(/◆/)).toMatch(/^◆ storefront( \S+)?$/)
   await start('a1')
   expect(await text(/×/)).toBe('×1')
-  expect(await text(/◆/)).toBe('◆ storefront')
+  expect(await text(/◆/)).toMatch(/^◆ storefront( \S+)?$/)
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   await ui.press({ key: 'work' })

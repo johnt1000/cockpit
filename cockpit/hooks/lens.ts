@@ -150,6 +150,14 @@ export function lensCells(lens: Pick<Lens, 'parts' | 'window'>, length: number):
   return cells
 }
 
+// What each part gained since `past`. What it lost is no news.
+export function grownSince(lens: Lens, past: Lens): Record<LensPart, number> {
+  const of = (id: LensPart): number => Math.max(0, lens.parts[id] - past.parts[id])
+  return { fixed: of('fixed'), attachments: of('attachments'), messages: of('messages'), tools: of('tools') }
+}
+// less than this is the estimates moving
+const GREW_MIN = 1_000
+
 function lensBar(lens: Lens, length: number): Span[] {
   const cells = lensCells(lens, length)
   const free = FREE.repeat(cells[PARTS.length] ?? 0)
@@ -173,9 +181,13 @@ export function lensRows(lens: Lens, t: Messages, columns: number, rows: number)
   const parts = [...PARTS].reverse().filter(({ id }) => lens.parts[id] > 0)
   const nameCells = Math.max(0, ...parts.map(({ id }) => cellWidth(t.lens[id])))
   const figureCells = Math.max(0, ...parts.map(({ id }) => cellWidth(shortTokens(lens.parts[id], t)) + 1))
+  const rises = new Map(parts.flatMap(({ id }) => ((lens.grew?.[id] ?? 0) >= GREW_MIN ? [[id, `↑${shortTokens(lens.grew?.[id] ?? 0, t)}`] as const] : [])))
+  const riseCells = Math.max(0, ...[...rises.values()].map(cellWidth))
   const body = parts.map(({ id, glyph, color }): Span[] => {
     const name = t.lens[id] + ' '.repeat(nameCells - cellWidth(t.lens[id]))
     const row: Span[] = [{ text: '  ' }, { text: glyph, color }, { text: ` ${name}  ${`~${shortTokens(lens.parts[id], t)}`.padStart(figureCells)}` }]
+    const rise = `  ${(rises.get(id) ?? '').padEnd(riseCells)}`
+    if (riseCells > 0 && spanWidth(row) + cellWidth(rise) <= columns) row.push({ text: rise, isBold: true })
     const names = id === 'tools' || id === 'fixed' ? lens.tops[id].map(one => `${one.name} ~${shortTokens(one.tokens, t)}`) : []
     while (names.length > 0 && spanWidth(row) + 2 + cellWidth(names.join(' · ')) > columns) names.pop()
     return names.length > 0 ? [...row, { text: `  ${names.join(' · ')}`, isDim: true }] : row

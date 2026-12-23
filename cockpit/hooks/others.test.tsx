@@ -20,7 +20,7 @@ test('one session that waits goes by its name, and more of them by their number'
   session(on)
   const { text, clock } = await working($, on, { context: ROOM })
   await clock.advance(5_100)
-  expect(await text(/◆/)).toBe('◆ storefront')
+  expect(await text(/◆/)).toMatch(/^◆ storefront( \S+)?$/)
   // on a terminal of 80 columns the name outlasts the counts and the reset times, and a narrower one has room for the number alone
   await reading($, [five(10, 4), week(35)])
   await clock.advance(2_000)
@@ -37,15 +37,15 @@ test('one session that waits goes by its name, and more of them by their number'
 
   held['live:a'] = peer('a-folder-with-a-very-long-name', { status: 'waiting' })
   await clock.advance(5_100)
-  expect(await text(/◆/)).toBe('◆ a-folder-with-a…')
+  expect(await text(/◆/)).toMatch(/^◆ a-folder-with-a…( \S+)?$/)
   held['live:b'] = peer('tools', { status: 'waiting' })
   await clock.advance(5_100)
-  expect(await text(/◆/)).toBe('◆2')
+  expect(await text(/◆/)).toMatch(/^◆2( \S+)?$/)
   // one that has no name to go by
   delete held['live:b']
   held['live:a'] = peer(' \u0007 ', { status: 'waiting' })
   await clock.advance(5_100)
-  expect(await text(/◆/)).toBe('◆1')
+  expect(await text(/◆/)).toMatch(/^◆1( \S+)?$/)
 })
 
 // ---------- how often the store is read for them ----------
@@ -75,7 +75,7 @@ test('alone, a session looks for others twice a minute; with one at work it foll
   expect(await during(count, clock, MIN)).toBe(12)
   await line('waiting')
   await clock.advance(5_000)
-  expect(await text(/◆/)).toBe('◆ storefront')
+  expect(await text(/◆/)).toMatch(/^◆ storefront( \S+)?$/)
 
   // between two of its turns it has no line, and the next one can stop on a question at once
   delete held['live:a']
@@ -84,7 +84,7 @@ test('alone, a session looks for others twice a minute; with one at work it foll
   await clock.advance(45_000)
   await line('waiting')
   await clock.advance(5_000)
-  expect(await text(/◆/)).toBe('◆ storefront')
+  expect(await text(/◆/)).toMatch(/^◆ storefront( \S+)?$/)
 
   delete held['live:a']
   expect(await during(count, clock, MIN)).toBe(12)
@@ -95,7 +95,7 @@ test('a session that was killed leaves the band as its line grows old, and the l
   const { count } = counting(on, { 'live:a': peer('storefront', { status: 'waiting' }) })
   const { text, clock } = await working($, on, { context: ROOM })
   await clock.advance(75_000)
-  expect(await text(/◆/)).toBe('◆ storefront')
+  expect(await text(/◆/)).toMatch(/^◆ storefront( \S+)?$/)
   await clock.advance(5_000)
   expect(await text(/◆/)).toBe(undefined)
   await clock.advance(MIN)
@@ -112,14 +112,14 @@ test('after the machine sleeps a session looks at once, and goes on looking unti
 
   held['live:a'] = peer('storefront', { status: 'waiting', at: await clock.now() + wall.ahead })
   await clock.advance(30_000)
-  expect(await text(/◆/)).toBe('◆ storefront')
+  expect(await text(/◆/)).toMatch(/^◆ storefront( \S+)?$/)
   wall.ahead += 2 * HOUR
   await clock.advance(5_000)
   expect(await text(/◆/)).toBe(undefined)
   await clock.advance(25_000)
   held['live:a'] = peer('storefront', { status: 'waiting', at: await clock.now() + wall.ahead })
   await clock.advance(5_000)
-  expect(await text(/◆/)).toBe('◆ storefront')
+  expect(await text(/◆/)).toMatch(/^◆ storefront( \S+)?$/)
 })
 
 test('with the band off nobody is looked for, and once it is back on they are told within seconds', { timeoutMs: SLOW_MS }, async ($, on) => {
@@ -130,7 +130,7 @@ test('with the band off nobody is looked for, and once it is back on they are to
   held['live:a'] = peer('storefront', { status: 'waiting', at: await clock.now() })
   await $.command.run({ command: 'cockpit', args: 'on' } as never)
   await clock.advance(5_000)
-  expect(await text(/◆/)).toBe('◆ storefront')
+  expect(await text(/◆/)).toMatch(/^◆ storefront( \S+)?$/)
 })
 
 // ---------- a session that failed ----------
@@ -181,7 +181,7 @@ test('a session whose folder has no name is counted, and leaves the band when it
     Object.assign(held, more)
     // and past the light that crosses the sign
     await clock.advance(8_000)
-    seen.push(await text(/◆/))
+    seen.push((await text(/◆/))?.split(' ')[0])
   }
   expect(seen).toEqual(['◆1', '◆2', '◆1', undefined])
 })
@@ -191,10 +191,10 @@ test('the others see a session that failed for half an hour on the band, and for
   session(on)
   const { text, clock } = await working($, on, { context: ROOM })
   await clock.advance(5_100)
-  expect(await text(/◆/)).toBe('◆ storefront')
+  expect(await text(/◆/)).toMatch(/^◆ storefront( \S+)?$/)
   held['live:a'] = failed('storefront', 0, { at: NOW + 29 * MIN })
   await clock.advance(29 * MIN)
-  expect(await text(/◆/)).toBe('◆ storefront')
+  expect(await text(/◆/)).toMatch(/^◆ storefront( \S+)?$/)
   held['live:a'] = failed('storefront', 0, { at: NOW + 31 * MIN })
   await clock.advance(2 * MIN)
   expect(await text(/◆/)).toBe(undefined)
@@ -207,7 +207,7 @@ test('with the quota used up a failure is no news on the band', async ($, on) =>
   await reading($, [five(100, 2), week(40)])
   await clock.advance(5_100)
   // the one that waits for an answer is told as ever
-  expect(await text(/◆/)).toBe('◆ tools')
+  expect(await text(/◆/)).toMatch(/^◆ tools( \S+)?$/)
   delete held['live:b']
   await clock.advance(5_100)
   expect(await text(/◆/)).toBe(undefined)
@@ -222,7 +222,7 @@ test('a session that failed stands after those that wait and before those at wor
     `  ✗ storefront  Opus 5.5  failed ${timeLabel(NOW - 12 * MIN, NOW, MESSAGES.en)}                      12m`,
     '  ▸ busy        Opus 5.5  thinking                         9h00',
   ])
-  expect(waitersOf(live, NOW, false)).toEqual(['waits', 'storefront'])
+  expect(waitersOf(live, NOW, false)).toEqual([{ name: 'waits', since: NOW - MIN }, { name: 'storefront', since: NOW - 12 * MIN }])
   // what an older version of the mod wrote, and what no version did
   expect(readPeer(peer('a', { status: 'waiting' }))).toEqual(peer('a', { status: 'waiting' }))
   expect(readPeer(failed('a', 1))).toEqual(failed('a', 1))
@@ -384,7 +384,7 @@ test('a session drawn by an app follows the others and is told to them from when
   held['live:a'] = peer('storefront', { status: 'waiting', at: NOW + 80_000 })
   held.quota = { at: NOW + 70_000, windows: [five(55), week(40)] }
   await clock.advance(30_000)
-  expect([await text(/◆/), await text(/^5\d%$/)]).toEqual(['◆ storefront', '55%'])
+  expect([await text(/◆/), await text(/^5\d%$/)]).toEqual([expect.stringMatching(/^◆ storefront/), '55%'])
   // a second page changes nothing
   looks = 0
   await clock.advance(MIN)
@@ -404,5 +404,5 @@ test('the mod loaded again in a session an app is already drawing goes on follow
   inApp(on, ['desktop'])
   const { text, clock } = await open($, on, { context: ROOM }, false)
   await clock.advance(5_100)
-  expect(await text(/◆/)).toBe('◆ storefront')
+  expect(await text(/◆/)).toMatch(/^◆ storefront( \S+)?$/)
 })

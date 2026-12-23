@@ -1,4 +1,4 @@
-import type { Activity, Detail, Effect, Reading, UsageWindow, Work } from '../types'
+import type { Activity, Detail, Effect, Reading, UsageWindow, Waiter, Work } from '../types'
 import { modelName } from './band'
 import type { Messages } from './i18n'
 import type { Pulse } from './work'
@@ -10,7 +10,7 @@ export type Scene = {
   state: Activity
   effects: Effect[]
   jobs: Work
-  waiters: string[]
+  waiters: Waiter[]
   live: number | null
   // the time left of the demo
   left: string
@@ -215,7 +215,7 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
     state,
     effects,
     jobs,
-    waiters: is('waiting', 'rows') ? ['storefront'] : [],
+    waiters: is('waiting', 'rows') ? [{ name: 'storefront', since: at('waiting') - 40_000 }] : [],
     live: is('response') ? Math.round(72_000 + share * 17_000) : null,
     left: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`,
     caption: `${n + 1}/${list.length} · ${t.demo[name]}`,

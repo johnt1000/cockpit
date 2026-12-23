@@ -11,7 +11,9 @@ import {
   changeTick,
   chosen,
   IDLE,
+  gauge,
   liveTarget,
+  mainTurn,
   readActivity,
   readDetail,
   readEffects,
@@ -38,6 +40,7 @@ let isAdvancing = false
 const BEAT_TICKS = Math.round(6_000 / TICK_MS)
 const ROWS_TICKS = Math.round(1_000 / TICK_MS)
 let steps = 0
+let heardCount = 0
 
 export function wake($: EngineInterface): void {
   wakes += 1
@@ -63,7 +66,7 @@ export function attend($: EngineInterface): void {
 
 async function passMinute($: EngineInterface): Promise<void> {
   // the other clock may be on for something else, or be back in its place
-  if (chosen.isAnimated || agentsOf(await readWork($)).length === 0) {
+  if (chosen.isAnimated || (agentsOf(await readWork($)).length === 0 && !mainTurn.isOpen)) {
     slowTicker?.cancel()
     slowTicker = null
     return
@@ -94,6 +97,9 @@ async function advance($: EngineInterface): Promise<void> {
     const seen = wakes
     const now = await $.clock.now()
     const step = await behind($)
+    // the text coming in is counted as it comes: a count that moved is the model being heard
+    if (heardCount !== gauge.streamed) mainTurn.heardAt = now
+    heardCount = gauge.streamed
     const all = await readEffects($)
     const running = all.filter(one => isRunning(one, now))
     if (running.length < all.length) {

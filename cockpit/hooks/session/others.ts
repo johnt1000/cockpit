@@ -3,10 +3,10 @@ import type { EngineInterface, SessionState } from 'claude-code'
 import type { Peer } from '../../types'
 import { freedLast } from '../band'
 import { resetTime } from '../pace'
-import { HEARTBEAT_MS, isSamePeer, isSilent, livePeers, PEER_PREFIX, readPeer, shortTarget, waitersOf } from '../peers'
+import { HEARTBEAT_MS, isSamePeer, isSilent, livePeers, neighborsOf, PEER_PREFIX, placeOf, readPeer, shortTarget, waitersOf } from '../peers'
 import { agentsOf, clean } from '../work'
 import { play } from './clock'
-import { aside, changeWaiters, chosen, mainTurn, readIsOff, readReading, readWaiters, readWork } from './state'
+import { aside, changeNeighbors, changeTick, changeWaiters, chosen, mainTurn, readIsOff, readNeighbors, readReading, readWaiters, readWork } from './state'
 import type { Timer } from './state'
 
 // What the sessions of this machine tell each other, through the store: this one writes its line, and reads those of the others.
@@ -99,9 +99,11 @@ export async function tellOthers($: EngineInterface): Promise<void> {
       const full = freedLast((await readReading($))?.windows ?? [])
       freeAt = full ? resetTime(full) : undefined
     }
+    const root = await $.session.root()
     const peer: Peer = {
       at: now,
-      name: clean((await $.session.root()).split(/[\\/]/).filter(Boolean).pop() ?? ''),
+      name: clean(root.split(/[\\/]/).filter(Boolean).pop() ?? ''),
+      place: placeOf(root),
       model: (await readReading($))?.model ?? null,
       status: status === 'busy' ? 'busy' : 'waiting',
       since: stoppedAt ?? since,
@@ -153,6 +155,15 @@ export async function keepWatch($: EngineInterface): Promise<void> {
   await watchPeers($)
 }
 
+let waitedFor = 0
+async function placeHere($: EngineInterface): Promise<string | null> {
+  try {
+    return placeOf(await $.session.root())
+  } catch {
+    return null
+  }
+}
+
 export async function readPeers($: EngineInterface): Promise<Peer[]> {
   try {
     const now = await $.clock.now()
@@ -165,6 +176,12 @@ export async function readPeers($: EngineInterface): Promise<Peer[]> {
     const before = await readWaiters($)
     if (JSON.stringify(before) !== JSON.stringify(waiters)) await changeWaiters($, () => waiters)
     if (chosen.isAnimated && waiters.length > before.length) await play($, { kind: 'glint', id: 'waiting', startedAt: now })
+    const near = neighborsOf(peers, await placeHere($))
+    if ((await readNeighbors($)) !== near) await changeNeighbors($, () => near)
+    // how long they have waited moves by the minute, and nothing else draws a band at rest
+    const minute = Math.floor(Math.max(0, ...waiters.map(one => now - one.since)) / 60_000)
+    if (minute !== waitedFor) await changeTick($, n => (n + 1) % 1_000_000)
+    waitedFor = minute
     return peers
   } catch {
     return []
