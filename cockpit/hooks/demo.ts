@@ -127,7 +127,6 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
     coldTokens: is('cold', 'model') ? tokens : null,
     wakes: is('wake') ? [{ at: origin + 1.5 * HOUR, isRecurring: true }] : [],
     isPlanOn: is('lens'),
-    readAt: is('spend') ? began - 14 * 60_000 : undefined,
   }
 
   // the response: a model that has gone quiet, then a tool, then it is over
@@ -216,11 +215,8 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
             spend: {
               windows: ['five_hour', 'seven_day'],
               from: origin - 96 * HOUR,
-              mine: 38,
-              most: { name: 'storefront', share: 41 },
-              now: { name: 'api', share: 70 },
               models: [
-                { name: modelName(BEFORE, t), fresh: [420_000, 6_100_000], share: [83, 85] },
+                { name: modelName(BEFORE, t), fresh: [420_000, 6_100_000], share: [83, 85], rise: 12_000, roseAt: began },
                 { name: modelName(AFTER, t), fresh: [130_000, 2_400_000], share: [15, 13] },
                 { name: modelName(SMALL, t), fresh: [64_000, 900_000], share: [2, 2] },
               ],

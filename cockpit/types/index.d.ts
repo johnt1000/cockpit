@@ -135,16 +135,11 @@ export type Lens = {
 }
 
 // the tokens each model used, one figure for each of the windows, as the sessions of this machine wrote them down
+// `rise`: what the longest window gained in the latest burst of work, and `roseAt` when it last grew; told for a minute, as on the band
 // `share`: its part of what this machine used of each window, by weight, from 0 to 100; with none, its part of the tokens
-export type ModelSpend = { name: string; fresh: number[]; share?: number[] }
+export type ModelSpend = { name: string; fresh: number[]; share?: number[]; rise?: number; roseAt?: number }
 // `from`: when the longest window began, or when the mod began to write, if later
-// `mine`: the part of this session in what this machine used of the 5-hour window, by weight, from 0 to 100; null with nothing used
-// `most`: the other session that has the largest part of it, by the folder of its project, where that is known
-export type Spend = { windows: string[]; from: number; models: ModelSpend[]; mine?: number | null; most?: Part | null; now?: Part | null }
-// `isNamesake`: that folder has the name of the one of this session; `isMine`: it is this session
-export type Part = { name: string; share: number; isNamesake?: boolean; isMine?: boolean }
-// the folder of the project of a session, kept in $.store beside what it wrote down. `of`: the id it had before the last /clear
-export type Folder = { name: string; of?: string }
+export type Spend = { windows: string[]; from: number; models: ModelSpend[] }
 
 // tokens by what became of them: `fresh`, read for the first time or written by the model; `again`, what was there before and had to be sent
 // anew because the cache of it was lost; `reread`, found in the cache

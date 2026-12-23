@@ -1611,8 +1611,6 @@ test('the quota opens what each model used, over every session of the machine', 
   expect(held['spend:mine']).toBe(undefined)
   await click('five_hour')
   expect((held['spend:mine'] as Spent[]).map(one => one.fresh)).toEqual([600_000])
-  // where each window stands comes first, and the part of this session in the 5 hours: by the tokens, since one of them has no weight
-  expect(await text(/this session/)).toBe('  on this machine, in the 5 hours: this session ~67%')
   expect(await text(/tokens by model/)).toMatch(/^ {2}tokens by model since /)
   expect(await text(/^ {4}5h/)).toMatch(/^ {4}5h +$/)
   expect(await text(/^600k$/)).toBe('600k')
@@ -1626,6 +1624,11 @@ test('the quota opens what each model used, over every session of the machine', 
   await clock.advance(10_500)
   expect(await text(/^10\.2M$/)).toBe('10.2M')
   expect(await text(/^400k$/)).toBe('400k')
+  // what each has just gained, for a minute after the last of it
+  expect(await text(/↑600k$/)).toBe('    ↑600k')
+  expect(await text(/↑100k$/)).toBe('    ↑100k')
+  await clock.advance(70_000)
+  expect(await text(/↑/)).toBe(undefined)
 
   // either window closes them
   await click('seven_day')
@@ -1886,7 +1889,7 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
     waiting: [/^✗ api 2m$/, /^⇄$/],
     rows: [/^×2$/, /^ ⚠ 12m$/, /^✗1$/, /2 agents · 1 shell · 1 other session at work/, /this message/, /^This session/, /^⚠$/, /^▪$/, /^◆$/, /^▸$/, /^✓$/, /asks for permission/, /Review the change/, /Dev server/, /storefront/, /^docs/, /^tools/],
     lens: [/System tools ~14k/, /^┆$/, /↑38k/, /cache written again 2m ago: 238k · effort changed/, />200k/],
-    spend: [/Opus 5\.5/, /6\.1M/, /storefront ~41%/, /quota read 14m ago/],
+    spend: [/Opus 5\.5/, /6\.1M/, /↑12k/],
     wake: [/^☾ ~/, /wakes by itself · repeats/],
     model: [/^Sonnet 5\.5$/, /^❄/],
   }

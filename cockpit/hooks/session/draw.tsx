@@ -47,7 +47,6 @@ import { fit, grownLens, HEADED, lensNotes, lensRows, rowGaps } from '../lens'
 import type { Span, View } from '../lens'
 import { dueShare, forecast, unusedShare } from '../pace'
 import { isSpendWindow, spendRows } from '../spend'
-import { quotaRows } from '../quota'
 import { CALL_SIGNS } from '../peers'
 import { comingWakes, lateBy } from '../wake'
 import { AGENT_ICON, age, agentsAge, agentsOf, clean, crewAge, crewRise, hereOf, shownActivity, stuckFor, tasksOf, turnSign, workRows } from '../work'
@@ -461,7 +460,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
         one.rise ? say(t.spoken.rise, { n: one.rise.slice(1) }) : '',
         one.out ? `${t.runsOut} ${one.out}` : '',
         one.unused ? t.unused.replace('{n}', String(one.unused)) : '',
-        one.reset ? say(t.quota.resets, { time: one.reset }) : '',
+        one.reset ? say(t.spoken.resets, { time: one.reset }) : '',
         one.count ? (one.count.includes('↓') ? say(t.spoken.left, { n: one.count.replace(/^[^↓]*↓/, '') }) : one.count) : '',
         one.isTight ? t.spoken.tight : '',
       ],
@@ -482,12 +481,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const under = (): View => {
     if (open?.kind === 'work') return workRows(jobs, scene ? scene.pulse : pulse, open.peers, t, now, columns, room, beat, wakes, scene ? scene.here : hereOf(mainTurn, data.model), message)
     if (open?.kind === 'spend') {
-      // where each window stands, and under it what was used of them
-      // on a short terminal the models have their rows first: the band has the windows as well, and the part of this session goes before them
-      const forUsed = Math.min(DETAIL_ROWS, maxRows - 1, Math.max(2, open.spend.models.length + 2))
-      const quota = quotaRows(data.windows, rhythm, t, now, columns, open.spend.mine ?? null, isOld, { most: open.spend.most, latest: open.spend.now, readAt: data.readAt }).slice(0, Math.max(0, maxRows - 1 - forUsed))
-      const used = spendRows(open.spend, t, now, columns, forUsed, modelName(data.model, t), workingModels(!isResting, jobs, data, t), beat)
-      return { rows: [...quota, ...used], breaks: [0, quota.length, quota.length + 1] }
+      return { rows: spendRows(open.spend, t, now, columns, room, modelName(data.model, t), workingModels(!isResting, jobs, data, t), beat), breaks: HEADED }
     }
     // of a message that is over it is news for an hour
     const last = message?.turns.miss

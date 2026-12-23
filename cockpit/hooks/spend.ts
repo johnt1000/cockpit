@@ -1,5 +1,5 @@
-import type { Folder, Loop, ModelSpend, Part, Spend, Spending, Turns, UsageWindow } from '../types'
-import { bar, CELLS, COLD_MIN_TOKENS, cellWidth, isAhead, shortTokens, timeLabel, windowName } from './band'
+import type { Loop, ModelSpend, Spend, Spending, Turns, UsageWindow } from '../types'
+import { bar, CELLS, COLD_MIN_TOKENS, cellWidth, isAhead, RISE_VISIBLE_MS, shortTokens, timeLabel, windowName } from './band'
 import type { Messages } from './i18n'
 import { fit, spanWidth } from './lens'
 import type { Span } from './lens'
@@ -98,59 +98,8 @@ export function sumSpent(all: readonly Spent[], starts: readonly number[], nameO
     .sort((a, b) => last(b) - last(a) || a.name.localeCompare(b.name))
 }
 
-// The part one session has in what all of them used since `start`, by weight, from 0 to 100; null with nothing used. Where an older version of the
-// mod wrote some of it, with no weight, it goes by the tokens.
-export function shareOf(mine: readonly Spent[], all: readonly Spent[], start: number): number | null {
-  const isIn = (one: Spent): boolean => one.at >= slotOf(start)
-  const isWeighed = all.every(one => !isIn(one) || one.load !== undefined)
-  const sum = (list: readonly Spent[]): number => list.filter(isIn).reduce((n, one) => n + (isWeighed ? (one.load ?? 0) * familyWeight(one.model) : one.fresh), 0)
-  const total = sum(all)
-  return total > 0 ? Math.min(100, (sum(mine) / total) * 100) : null
-}
-
-// ---------- the sessions of this machine ----------
-
+// the names of the project folders 0.22 and 0.23 kept beside what each session spent: nothing reads them any more
 export const FOLDER_PREFIX = 'folder:'
-export function readFolder(value: unknown): Folder | null {
-  const one = value as Partial<Folder> | null | undefined
-  return typeof one?.name === 'string' && (one.of === undefined || typeof one.of === 'string') ? (one as Folder) : null
-}
-
-// What one session wrote down. A /clear gives it another id: `of` says which it had before.
-export type Session = { id: string; spent: readonly Spent[]; folder: Folder | null }
-// The ids a session has had, up to the first. One opened again under an older id does not come upon the later ones.
-function linesUp(id: string, sessions: ReadonlyMap<string, Session>): string[] {
-  const ids = [id]
-  for (let of = sessions.get(id)?.folder?.of; of !== undefined && !ids.includes(of); of = sessions.get(of)?.folder?.of) ids.push(of)
-  return ids
-}
-
-// The part of this session, under every id it has had, and of the other one that spent most since `start`. `ids`: those this one is known by.
-// With no name for that one, it goes with the rest: naming the one after it would say what is not so.
-export function partsOf(sessions: readonly Session[], ids: ReadonlySet<string>, start: number, now: number): { mine: number | null; most: Part | null } {
-  const all = withSpent(sessions.flatMap(one => one.spent), [], now)
-  const byId = new Map(sessions.map(one => [one.id, one]))
-  const mine = new Set([...ids].flatMap(id => linesUp(id, byId)))
-  const isMine = (one: Session): boolean => mine.has(one.id)
-  const others = new Map<string, Session[]>()
-  for (const one of sessions) {
-    if (isMine(one) || one.id === PAST) continue
-    const first = linesUp(one.id, byId).at(-1) ?? one.id
-    others.set(first, [...(others.get(first) ?? []), one])
-  }
-  const spentBy = (list: readonly Session[]): number | null => shareOf(list.flatMap(one => one.spent), all, start)
-  const [first] = [...others.values()].map(list => ({ name: list.find(one => one.folder?.name)?.folder?.name ?? '', share: spentBy(list) ?? 0 })).sort((a, b) => b.share - a.share)
-  return { mine: spentBy(sessions.filter(isMine)), most: first && first.name !== '' && first.share > 0 ? first : null }
-}
-
-// Who spends most right now: in the ten minutes under way and the ten before, which is as close as what was written down tells. Nobody, where nothing
-// was spent since or the one that did has no name.
-export function mostNow(sessions: readonly Session[], ids: ReadonlySet<string>, now: number): Part | null {
-  const { mine, most } = partsOf(sessions, ids, slotOf(now) - SLOT_MS, now)
-  if (mine === null) return null
-  if (mine >= 50 || mine >= (most?.share ?? 100)) return { name: '', share: mine, isMine: true }
-  return most && most.share > mine ? most : null
-}
 
 // ---------- what a message took ----------
 
@@ -217,7 +166,7 @@ const BAR = CELLS
 
 // What the figures cover, the windows, then one row for each model with its share of each window.
 // A narrow band gives up the bars. With few rows the title goes first; a single one goes to the first model.
-// The model of this session stands in the color it has on the band.
+// The model of this session stands out, and what one gained in the latest burst of work is told beside it for a minute.
 // A model at work right now, in the conversation or in an agent, breathes as the icon on the band does.
 export function spendRows(
   spend: Spend,
@@ -267,6 +216,9 @@ export function spendRows(
       const figure = (part.figures[k] ?? '').padStart(part.width)
       line.push(filled > 0 ? { text: figure, isBold: true } : { text: figure, isDim: true })
     }
+    const rise = one.rise && one.roseAt !== undefined && now - one.roseAt < RISE_VISIBLE_MS ? `    ↑${shortTokens(one.rise, t)}` : ''
+    // cut in the middle it would say another figure
+    if (rise && spanWidth(line) + cellWidth(rise) <= columns) line.push({ text: rise, isDim: true })
     return fit(line.filter(span => span.text !== ''), columns)
   })
   const missing = models.length > shown.length ? `+${models.length - shown.length}` : ''

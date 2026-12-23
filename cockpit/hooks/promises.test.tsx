@@ -109,7 +109,7 @@ test('the rows of the context and of the quota', STILL, async ($, on) => {
     return rows
   }
   expect(missing(await rowsOf('context'), { 'the room left': /↓~/, 'where it is compacted': /┆/, tools: /tools +~\d+k +\S+ ~\d+k/, messages: /messages/, attachments: /attachments/, fixed: /fixed/ })).toEqual([])
-  expect(missing(await rowsOf('five_hour'), { 'both windows': /5h +\S+ +62%[\s\S]*7d +\S+ +45%/, 'how fast': /1\.2×/, 'where it leads': /⚠ out|ends at/, 'when it resets': /resets/, 'by model': /Opus 5\.5[\s\S]*Haiku 4\.5/ })).toEqual([])
+  expect(missing(await rowsOf('five_hour'), { 'both windows': /5h +7d/, 'by model, in tokens': /Opus 5\.5[\s\S]*Haiku 4\.5/, 'how much of each window': /Opus 5\.5 +[━╾─]+ +\S+ +[━╾─]+ +\S+/, 'since when': /tokens by model since/ })).toEqual([])
   await ui.unmount()
 })
 
@@ -164,6 +164,5 @@ test('where the tokens go: what the message took, by whom, what the cache had to
   }
   expect(missing(await rowsOf('work'), { 'what is new in this message': /this message · 24k new/, 'what the cache had to take again': /\+208k cached again/, 'the new tokens of the agent': /Work one.* 21k$/m })).toEqual([])
   expect(missing(await rowsOf('context'), { 'the cache written again, when, how much and why': /❄ cache written again 12m ago: 208k · model changed/, 'plan mode past 200k tokens': />200k +plan mode goes to Sonnet/ })).toEqual([])
-  expect(missing(await rowsOf('five_hour'), { 'who used the 5 hours': /this session ~\d+% · api ~\d+%/ })).toEqual([])
   await ui.unmount()
 })

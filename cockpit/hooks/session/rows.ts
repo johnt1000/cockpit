@@ -8,7 +8,7 @@ import { isSamePeer } from '../peers'
 import { doneOf } from '../work'
 import { isAwake } from './clock'
 import { syncAgents } from './crew'
-import { measureSpend, SPEND_MS } from './ledger'
+import { forgetRise, measureSpend, SPEND_MS } from './ledger'
 import { isPresent, noteReturn, PEERS_EVERY, readPeers } from './others'
 import { aside, changeDetail, changeTick, gauge, liveTarget, mainTurn, readDetail, readIsOff, readReading, readWork } from './state'
 import type { Timer } from './state'
@@ -49,6 +49,7 @@ export async function closeDetail($: EngineInterface, kind?: Detail['kind']): Pr
   opening = null
   detailTimer?.cancel()
   detailTimer = null
+  forgetRise()
   if (open) await changeDetail($, () => null)
 }
 

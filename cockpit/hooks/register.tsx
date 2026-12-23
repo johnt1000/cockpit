@@ -12,7 +12,7 @@ import { detectLocale, effortSet, isInTurn, isReadAloud, isStilled, modelNow, re
 import { dropContext, measureFixed, measureRequest, saveGrowth, settleLive } from './session/context'
 import { agentRunsOn, agentStarted, aliveIds, begun, carryOver, jobEnded, pulse, restoreCarried, restWork, resumeWork, spawned, SPAWNED_MAX, taskStarted } from './session/crew'
 import { drawBand } from './session/draw'
-import { changeId, followRhythm, recordSpent, saveSpent, tidySpent } from './session/ledger'
+import { followRhythm, recordSpent, saveSpent, tidySpent } from './session/ledger'
 import { alertContext, syncAlerts } from './session/notices'
 import { announce, forgetEnding, isDrawn, isPresent, leaveOthers, noteEnding, noteFailure, noteReturn, setPresence, takeUp, watchPeers } from './session/others'
 import { forgetLens, markLens, closeDetail, followCompaction, followSpend, lensOnShow, refreshDetail, toggleDetail } from './session/rows'
@@ -613,7 +613,6 @@ export const register: Register = (on, options) => {
     stopWaits()
     await saveSpent($)
     const isSwapped = e.reason === 'clear' || e.reason === 'resume'
-    if (isSwapped) await changeId($, e.reason === 'clear' || isBranching)
     forgetEnding()
     await leaveOthers($)
     mainTurn.doing = null
