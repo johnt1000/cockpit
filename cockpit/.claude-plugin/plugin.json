@@ -1,6 +1,6 @@
 {
   "name": "cockpit",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "description": "A band above the prompt with the current model, effort, plan quota (5-hour and weekly) and context usage.",
   "author": { "name": "johnt1000" },
   "homepage": "https://github.com/johnt1000/cockpit#readme",
@@ -32,7 +32,7 @@
     "alerts": {
       "type": "boolean",
       "title": "Alerts",
-      "description": "A notice, and a light that crosses the item, when the 5-hour window is on course to run out, and when a quota window or the context gets near its end.",
+      "description": "A notice, and a light that crosses the item, when the 5-hour window is on course to run out, and when a quota window or the context gets near its end; and what each sign means, once, the first time it shows.",
       "default": true
     }
   }

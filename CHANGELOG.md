@@ -2,6 +2,21 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.21.0 (2026-12-23)
+
+Easier to get to know, and to hear.
+
+- The first time a sign shows on this machine, a notice says once what it means. `alerts` set to false turns that off as well.
+- A level picked in the menu of `/effort` shows at once. For that the mod reads one more setting, the effort of each model.
+- A click on `◷` or `❄` opens what fills the context, and one on `☾` what is at work.
+- With a screen reader on, the band is written in words, with no lines and no signs.
+- Agents are counted by Claude Code's own list as well: one that the band had missed or lost comes back within half a minute, and at once as you open the rows of what is at work. One that waits for a message is not at work.
+- On a wide terminal the rows of what is at work cut fewer names.
+- `Bash 3m` leaves out the time a permission took to be given, and names no tool where several run at once. `… 45s` takes a color from three minutes on.
+- The room left before a compaction is told at once when the window shrinks, and `1M → 200k` only when the window the band goes by has changed.
+- The rows of the quota foretell no end for a window that has just opened, and those of the context keep what has grown when others take their place.
+- `/cockpit demo` takes 45 seconds, half of what it did, and shows the signs of the last versions.
+
 ## 0.20.0 (2026-12-23)
 
 What holds you up, and what the context is about to do.
