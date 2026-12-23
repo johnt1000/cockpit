@@ -43,19 +43,19 @@ for (const animations of [true, false]) {
   })
 }
 
-test('nothing is said to be over while something it started goes on', () => {
+test('nothing is said to be over while its agents or a workflow go on, and a command left running holds nothing back', () => {
   const [now, over] = [MIN, { phase: 'done', since: 0 } as const]
   const job = (kind: 'shell' | 'monitor' | 'workflow') => ({ id: kind, kind, label: kind, startedAt: 0 })
   const shown = (jobs: any[]) => shownActivity(over, { jobs, failed: [], from: null, since: 0 }, now).phase
-  expect([shown([]), shown([job('monitor')]), shown([job('shell')]), shown([job('workflow')]), shown([agent('a')])]).toEqual(['done', 'done', 'idle', 'idle', 'working'])
+  expect([shown([]), shown([job('monitor')]), shown([job('shell')]), shown([job('workflow')]), shown([agent('a')])]).toEqual(['done', 'done', 'done', 'idle', 'working'])
 })
 
-test('a command left running keeps the sign of the end off the band', { timeoutMs: SLOW_MS }, async ($, on) => {
+test('a response that leaves a command running has ended all the same, as the other sessions are told', { timeoutMs: SLOW_MS }, async ($, on) => {
   const { ui, complete } = await working($, on, { context: ROOM })
   await say($)
   await shell($)
   await complete('answer')
-  expect((await iconOf(ui)).sign).toBe('✻')
+  expect((await iconOf(ui)).sign).toBe('✓')
   expect(await lineOf(ui)).toMatch(/▪1/)
 })
 

@@ -518,7 +518,7 @@ test('a row of another session is clear by itself at any width: the time goes be
   expect(cli(95)).toMatch(/^failed \d\d:\d\d · another session$/)
 })
 
-test('a session that failed goes by its name on any band, with how many more', { ...STILL }, async ($, on) => {
+for (const language of ['en', 'pt-BR', 'de'] as const) test(`a session that failed goes by its name on any band, with how many more, in ${language}`, { ...STILL, options: { ...STILL.options, language } }, async ($, on) => {
   const held = storing(on, { 'live:a': failed('storefront', 6) })
   session(on)
   const { clock, start, end } = await working($, on, { context: { tokens: 248_000, window: 400_000, percent: 62 } })
@@ -531,7 +531,7 @@ test('a session that failed goes by its name on any band, with how many more', {
     await ui.unmount()
     return line
   }
-  for (const [more, pattern] of [[{}, /✗1 +✗ storefront(?! \+)/], [{ 'live:b': failed('api', 2) }, /✗1 +✗ storefront \+1/], [{ 'live:a': failed('', 6), 'live:b': undefined }, /✗1 +✗ (another session|another s…)/]] as const) {
+  for (const [more, pattern] of [[{}, /✗1 +✗ storefront(?! \+)/], [{ 'live:b': failed('api', 2) }, /✗1 +✗ storefront \+1/], [{ 'live:a': failed('', 6), 'live:b': undefined }, new RegExp(`✗1 +✗ ${MESSAGES[language].needs.elsewhere.slice(0, 9)}`)]] as const) {
     Object.assign(held, more)
     for (const one of Object.values(held)) if ((one as Peer | undefined)?.name !== undefined) (one as Peer).at = await clock.now()
     await clock.advance(11_000)

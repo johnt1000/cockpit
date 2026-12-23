@@ -141,12 +141,12 @@ export function stuckFor(w: Work, pulse: ReadonlyMap<string, Pulse>, now: number
   return steps.length ? Math.max(...steps) : null
 }
 
-// Agents keep the icon breathing while the conversation rests; a compaction or a failure still shows over them. What is over is said to be only
-// once nothing it left behind goes on: a command in the background has a sign of its own, and the icon rests beside it.
+// Agents keep the icon breathing while the conversation rests; a compaction or a failure still shows over them. What is over is said to be once
+// no workflow of its own goes on. A command left running, as a server, holds nothing back: it has a sign of its own, and the other sessions are told the same.
 export function shownActivity(activity: Activity, w: Work, now: number): Activity {
   if (activity.phase !== 'done' && activity.phase !== 'idle') return activity
   if (agentsOf(w).length) return { phase: 'working', since: w.since }
-  return isActive(activity, now) && tasksOf(w).count === 0 ? activity : { phase: 'idle', since: activity.since }
+  return isActive(activity, now) && !w.jobs.some(job => job.kind === 'workflow') ? activity : { phase: 'idle', since: activity.since }
 }
 
 // ---------- words ----------

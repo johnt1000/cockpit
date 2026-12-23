@@ -207,7 +207,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   // with more, a tool that has lasted a minute stands beside the agents. The time of a command in the background is then in the rows alone.
   const headOf = (d: Fit, room: 0 | 1 | 2): Run[][] => {
     const pieces: Run[][] = [nameParts.map((part, i): Run => ({ key: `name-${i}`, text: part.text, color: part.isParticle ? 'warning' : change ? tone : 'text', isBold: !part.isParticle }))]
-    if (turn && (turn.isQuiet || (room > 0 && !atWork) || (room === 2 && turn.isLasting))) pieces.push([{ key: 'turn', text: turn.text, ...(turn.isLong ? toneOf('turn', 'warning') : { color: 'text' as const }) }])
+    if (turn && (turn.isQuiet || ((room > 0 || scene !== null) && !atWork) || (room === 2 && turn.isLasting))) pieces.push([{ key: 'turn', text: turn.text, ...(turn.isLong ? toneOf('turn', 'warning') : { color: 'text' as const }) }])
     const count: Run = { key: 'count', text: `×${atWork}`, color: 'text' }
     // of one that has stopped the ⚠ says for how long, and that alone: the count stays out of its color
     if (atWork) pieces.push([count, stuck === null ? { key: 'crew', text: room ? agentsAge(jobs, now) : '', color: 'text' as const } : { key: 'stuck', text: ` ⚠ ${age(stuck)}`, ...toneOf('stuck', 'warning') }].filter(run => run.text !== ''))

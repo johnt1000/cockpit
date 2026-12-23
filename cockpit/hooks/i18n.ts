@@ -141,7 +141,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     work: { empty: 'nada rodando', failed: 'falhou', thinking: 'pensando', shell: 'shell', monitor: 'monitor', workflow: 'workflow', done: 'terminou', waiting: 'esperando você', others: 'outras sessões', wake: 'acorda sozinha', repeats: 'se repete' },
     needs: { permission: 'pede permissão', answer: 'espera sua resposta', here: 'esta sessão', elsewhere: 'outra sessão', held: 'sem cota até {time}', sessions: ['{n} outra sessão', '{n} outras sessões'] },
     counts: { agent: ['{n} agente', '{n} agentes'], shell: ['{n} shell', '{n} shells'], monitor: ['{n} monitor', '{n} monitores'], workflow: ['{n} workflow', '{n} workflows'] },
-    message: { now: 'esta mensagem', last: 'última mensagem', fresh: '{n} novos', again: '+{n} de volta ao cache', reread: '{n} relidos' },
+    message: { now: 'esta mensagem', last: 'última mensagem', fresh: '{n} novos', again: '+{n} refeitos no cache', reread: '{n} relidos' },
     spend: { since: 'tokens por modelo desde {time}, nesta máquina', empty: 'nada registrado ainda' },
     quota: { ends: 'termina em ~{n}%', resets: 'renova {time}', here: ['nesta máquina, nas 5 horas:', 'nesta máquina, 5h:'], mine: 'esta sessão ~{n}%', another: 'outra sessão', read: 'cota lida há {time}' },
     spoken: { effort: 'esforço {level}', left: 'faltam {n} para compactar', cold: 'cache expirado, {n}', silent: 'um parado há {time}', neighbor: 'outra sessão trabalhando nesta pasta', responding: 'respondendo', fresh: 'acabou de renovar', rise: 'subiu {n}', tight: 'menos do que a última resposta usou', late: 'atraso de {time}' },

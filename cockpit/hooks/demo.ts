@@ -100,14 +100,15 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
   const before = FIVE[list[n - 1]?.name ?? name] ?? percent
   const isClimbing = is('pace', 'spent')
   const five: UsageWindow = from('fresh')
-    ? { kind: 'five_hour', percentUsed: percent, resetsAt: iso(at('fresh') + 5 * HOUR) }
+    // the rows of the quota are of a window that has been open for a while: their figures are not of this minute
+    ? { kind: 'five_hour', percentUsed: percent, resetsAt: iso(at('fresh') + (is('spend') ? 3 : 5) * HOUR) }
     : { kind: 'five_hour', percentUsed: percent, resetsAt: iso(origin + 2.5 * HOUR), ...(isClimbing ? { rise: percent - before, roseAt: began } : {}) }
   // the week is half used; in one scene it is about to reset with much left
   const week: UsageWindow = { kind: 'seven_day', percentUsed: 45, resetsAt: iso(origin + (is('unused') ? 30 : 72) * HOUR) }
 
   const share = (elapsed - start) / Math.max(1, end - start)
   // the rows of the context are of a long conversation, with plan mode gone to another model
-  const tokens = is('lens') ? 248_000 : from('waiting') ? 56_000 : from('tight') ? 332_000 : from('pace') ? 89_000 : 72_000
+  const tokens = is('lens', 'rows') ? 248_000 : from('waiting') ? 56_000 : from('tight') ? 332_000 : from('pace') ? 89_000 : 72_000
   const data: Reading = {
     windows: [five, week],
     lastKnown: null,

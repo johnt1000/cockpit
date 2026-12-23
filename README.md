@@ -71,7 +71,7 @@ On a narrow terminal the items stand closer, and the same signs come with fewer 
 
 | Item | Meaning |
 | --- | --- |
-| `✻` | The model in use, behind the icon of the session. The icon breathes, in color and bold, while a response comes in, the conversation is compacted or agents are at work, and gives that color up as soon as something else on the band has one; where nothing moves, as with the animations off, it is a lit `✶`. A response that ended well leaves a `✓` until your next message, or for ten minutes, and not while agents, a workflow or a background command go on. One that failed leaves a `✗` until your next message. At rest, and after a response you stopped, it is a dim `✻`. The name breaks into particles when you switch models, in the color of the new one's family for that moment. |
+| `✻` | The model in use, behind the icon of the session. The icon breathes, in color and bold, while a response comes in, the conversation is compacted or agents are at work, and gives that color up as soon as something else on the band has one; where nothing moves, as with the animations off, it is a lit `✶`. A response that ended well leaves a `✓` until your next message, or for ten minutes, and not while agents or a workflow go on. One that failed leaves a `✗` until your next message. At rest, and after a response you stopped, it is a dim `✻`. The name breaks into particles when you switch models, in the color of the new one's family for that moment. |
 | `◔ ◑ ◕ ● ◉` | Effort level, from low to max: that of the last request, or the one you have given to `/effort` since. While nobody says which one it is, it is left out: before the first request of a session, and after you change the model, until the next one. One chosen in the menu of `/effort` shows at once; one chosen there for this session alone comes with the next request. A level changed by a shortcut, such as `Shift+Up`, shows with the next request. |
 | `━━╾─┼─` | How much is used, in halves of a cell; the last half fills only at 100%. The stroke (`┼`, or `┿` and `┽` over the thick part) is where the quota would stand by now at an even pace: by the clock in the 5-hour window, and by your hours in the week, once the mod has counted a week of them, so that a weekend ahead leaves nothing to spare. The context has none. |
 | `5h` | Usage of the 5-hour quota window. One nobody has used yet has no end, and says where there is room that it starts with your next message. |
@@ -110,7 +110,7 @@ These items open into rows under the band. Click one, or press its shortcut at t
 
 | Click | Shortcut | Shows |
 | --- | --- | --- |
-| The model and what stands beside it (`×2`, `▪1`, `✗1`, `◆`), or `☾` | `ctrl+x`, then `j` | What is at work |
+| The model and what stands beside it (`×2`, `▪1`, `✗1`, `⇄`, and `◆`, `✗` or `✓` of another session), or `☾` | `ctrl+x`, then `j` | What is at work |
 | `Ctx`, `◷` or `❄` | `ctrl+x`, then `l` | What fills the context |
 | `5h` or `7d` | `ctrl+x`, then `u` | Where the quota stands, and what each model used |
 
@@ -219,7 +219,7 @@ The quota comes as one figure for the whole account, with no word on which model
 - The figures are what each model read for the first time or wrote. The bar is its share of what this machine used in the window, by weight, as Claude Code counts it to tell in `/usage` what your usage went to: against a token read again from the prompt cache, one read for the first time weighs 10, one written to the cache 12.5 and one the model writes 50, and the family multiplies that: Haiku by 1, Opus by 5, Fable by 10, Sonnet and any other by 3. The rows are in that order, so a model can come first with fewer tokens, and one that is alone there has no bar. A window that holds what an older version of cockpit wrote goes by the tokens: for up to a week after an update, or while a session still runs the older one.
 - The model of this session stands in bold and the others are dimmed, and a model at work right now, in the conversation or in an agent, breathes beside its name as the icon on the band does. The rows follow each request as it ends, of the conversation or of an agent. A change of model makes the new one write the whole conversation into its cache, which shows as a jump in its tokens.
 - None of this is a share of the quota: Anthropic does not say how a plan counts these tokens.
-- Not counted: other machines, the Claude apps, sessions without this mod, the small requests Claude Code makes for itself, such as the one for a title, and whatever came before it was installed or updated to 0.7.0. The sessions of another account on this machine are. The first row says since when it counts.
+- Not counted: other machines, the Claude apps, sessions without this mod, the small requests Claude Code makes for itself, such as the one for a title, and whatever came before it was installed or updated to 0.7.0. The sessions of another account on this machine are. The title of these rows says since when it counts.
 
 </details>
 
@@ -371,14 +371,14 @@ With a Team or an Enterprise login, or on a machine an organization manages, Cla
 | Claude Code says the limit of Fable is reached, and the band warns of nothing | On some plans Fable has a weekly limit of its own, which Claude Code does not tell mods. `/usage` shows it. |
 | The icon does not move while Claude works | With the animations off, Reduce motion, a screen reader or in an app it is a still `✶`. Where it stands still by itself in a terminal, its drawing failed: `/reload-plugins` brings it back. |
 | No tool name beside the model | It comes after 5 seconds of one tool, with no agents at work, and only where it fits beside everything else: on a narrow terminal it mostly does not. |
-| No `✓` after a response | There is none while an agent, a workflow or a background command still runs, nor after a response you stopped. |
+| No `✓` after a response | There is none while an agent or a workflow still runs, nor after a response you stopped. |
 | Another session finished, and no `✓` came | It says so when you were elsewhere as it came to rest, by the focus of its terminal; where the terminal does not tell, only a response of a minute or more counts. One that goes on by itself, as in a `/loop`, has not finished. Both sessions need 0.22.0 or later. |
 | A figure has a `~` before it | On the quota: nobody has read it in the last hour, its window reset with nobody at work, or this session is new and shows what another one read last. The next response brings the real one. On the context: it is an estimate, until a request measures it. |
 | No effort, or no `Ctx` yet | They come with the first response as well. After a change of model the effort is back with the next one. |
 | A click opens nothing | Clicks work in Claude Code's full-screen mode: run `/tui fullscreen`, or use the shortcuts. With a screen reader, and in the `tmux -CC` of iTerm2, there are only the shortcuts. |
 | A shortcut does nothing | The shortcuts need 2.1.337 or later, and give way to anything else you have bound to the same keys. Before the first response of a new session `ctrl+x l` and `ctrl+x u` have nothing to open, nor has `ctrl+x u` on an account without a plan quota. |
 | You updated and nothing changed | Run `/reload-plugins` in each open window: every session loads the mod by itself. |
-| The tokens by model look low | They are counted on this machine only, by sessions with this mod, since the time the first row says. |
+| The tokens by model look low | They are counted on this machine only, by sessions with this mod, since the time the title over them says. |
 | The times are hours off | Claude Code runs on another machine or in a container, and goes by the clock there. Add `"env": { "TZ": "Europe/Dublin" }`, with your own time zone, to its `settings.json`. The commands Claude runs get it as well. |
 | Too much movement | Set `animations` to false in `/plugin configure cockpit@cockpit`. |
 | You are not sure what a symbol means | Run `/cockpit demo`: each scene says what it shows. |
