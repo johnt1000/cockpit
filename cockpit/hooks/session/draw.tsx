@@ -13,12 +13,13 @@ import {
   effortLabel,
   FAILED_ICON,
   freedLast,
+  cellOf,
   icon,
+  isBreathing,
   isActive,
   isBlinkOn,
   isOldReading,
   isRunning,
-  isTipOn,
   levelAt,
   levels,
   liveContext,
@@ -30,9 +31,9 @@ import {
   pickFit,
   REST_ICON,
   RISE_VISIBLE_MS,
+  TICK_MS,
   runsOutLabel,
   shortTokens,
-  squeezedBar,
   stillKnown,
   timeLabel,
   topLevel,
@@ -121,9 +122,11 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const data = scene ? scene.data : held
   if (e.props.hasSurvey || data === null || (!scene && (await readIsOff($)))) return next(e)
   // on the screen, so the clock keeps its pace
-  if (e.surface === 'terminal' && !e.props.isCollapsed) sight.ticks = 0
+  if (e.surface === 'terminal' && !e.props.isCollapsed) sight.isRefused = false
 
   const { Box, Button, Text } = $.ui.resolve(e)
+  // only a terminal has the cell that is painted over, and a demo draws its own frames
+  const { Raster } = e.surface === 'terminal' ? $.ui.resolve(e) : { Raster: null }
   // elsewhere a Button is drawn as a native one; in a demo nothing opens
   const isClickable = e.surface === 'terminal' && !scene
   const now = await $.clock.now()
@@ -137,8 +140,6 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const open = scene ? scene.open : isClickable ? await readDetail($) : null
   const caption = scene ? scene.caption : ''
   const shownState = shownActivity(state, jobs, now)
-  // agents spend the quota, not this conversation's context
-  const hasTip = (id: string) => chosen.isAnimated && isTipOn(id === 'context' ? state : shownState, now)
   const hasFailed = state.phase === 'failed' && isActive(state, now)
   // the model of the conversation, in the color of its family
   const tone = modelColor(data.model)
@@ -217,7 +218,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   if (context) {
     const count = contextCount(context, data, t)
     const base = item('context', t.context, context.percent, { isLive: true })
-    items.push(isCompacting ? { ...base, bar: chosen.isAnimated ? squeezedBar(context.percent, state, now) : base.bar, count: t.compacting, isKept: !chosen.isAnimated } : { ...base, count: count.text, isTight: count.isWarning, isEstimate: data.context?.isEstimate })
+    items.push(isCompacting ? { ...base, count: t.compacting, isKept: true } : { ...base, count: count.text, isTight: count.isWarning, isEstimate: data.context?.isEstimate })
   } else if (running.some(one => one.kind === 'level' && one.id === 'context')) {
     // draining after a compaction
     items.push(item('context', t.context, 0))
@@ -233,9 +234,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     const pieces: Run[][] = [
       [{ key: 'label', text: one.label, color: one.color, isInverse: one.isBlinking }],
       d.bars
-        ? barParts(one.bar, hasTip(one.id)).map(({ text, tone: part }): Run =>
-            part === 'empty' ? { key: part, text, isDim: true } : { key: part, text, color: part === 'filled' ? one.color : tone, isDim: part === 'tip' },
-          )
+        ? barParts(one.bar).map(({ text, tone: part }): Run => (part === 'empty' ? { key: part, text, isDim: true } : { key: part, text, color: part === 'filled' ? one.color : tone }))
         : [],
       [{ key: 'percent', text: one.isEstimate && !d.words && !one.isTight ? `~${one.percent}` : one.percent, color: one.isRising ? tone : one.color, isBold: true }],
     ]
@@ -290,6 +289,9 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     ].filter(cells => cells > 0)
     return groups.reduce((n, cells) => n + cells, 2 * (groups.length - 1))
   })
+  const isMoving = !scene && !hasFailed && chosen.isAnimated && isBreathing(shownState, now)
+  // a drawing for an app, beside the terminal's, leaves the terminal's icon to be painted
+  if (e.surface === 'terminal') sight.site = isMoving && Raster ? e.requestId : null
   const cache = cacheText(shape)
   const wake = wakeText(shape)
   const mark = markOf(shape)
@@ -313,7 +315,8 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const maxRows = (e.props.maxRows ?? 24) - (caption ? 1 : 0)
   const room = Math.min(open?.kind === 'work' ? WORK_ROWS : DETAIL_ROWS, maxRows - 1)
   const columns = e.props.bodyColumns ?? 80
-  const beat = chosen.isAnimated ? breath(now) : AGENT_ICON
+  // rows are drawn again once a second: a frame for each, in place of whichever the clock happens to be on
+  const beat = chosen.isAnimated ? breath(Math.floor(now / 1_000) * TICK_MS) : AGENT_ICON
   const under = (): View => {
     if (open?.kind === 'work') return workRows(jobs, scene ? scene.pulse : pulse, open.peers, t, now, columns, room, beat, wakes)
     if (open?.kind === 'spend') return { rows: spendRows(open.spend, t, now, columns, room, modelName(data.model, t), workingModels(!isResting, jobs, data, t), beat), breaks: HEADED }
@@ -330,9 +333,13 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
       <Box columnGap="md" flexWrap="wrap">
         {mark ? <Text color="suggestion">{mark}</Text> : null}
         <Box gap="xs">
-          <Text color={hasFailed ? 'error' : tone} bold>
-            {hasFailed ? FAILED_ICON : chosen.isAnimated ? icon(shownState, now) : REST_ICON}
-          </Text>
+          {isMoving && Raster ? (
+            <Raster key="icon" columns={1} rows={1} cells={cellOf(icon(shownState, now))} />
+          ) : (
+            <Text color={hasFailed ? 'error' : tone} bold>
+              {hasFailed ? FAILED_ICON : chosen.isAnimated ? icon(shownState, now) : REST_ICON}
+            </Text>
+          )}
           {isClickable ? (
             <Box key="work-hover">
               <Button key="work" plain hover={CALM} onPress={() => toggleDetail($, 'work')}>

@@ -106,7 +106,7 @@ export function changeTick($: EngineInterface, change: (previous: number) => num
 export const chosen: { hasAlerts: boolean; isAnimated: boolean } = { hasAlerts: true, isAnimated: true }
 
 // How many steps the clock has taken since the band was last drawn where it can be seen: on a terminal, and not collapsed.
-export const sight: { ticks: number } = { ticks: 0 }
+export const sight: { ticks: number; site: string | null; isRefused: boolean } = { ticks: 0, site: null, isRefused: false }
 
 export type Timer = { cancel: () => void }
 

@@ -1,14 +1,14 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { Peer } from '../types'
-import { alertLevel, bar, barParts, modelColor, cellWidth, coldCache, contextCount, estimateTokens, icon, isSameAccount, isTipOn, loadedContext, morphFrame, readShared, runsOutLabel, shortTokens, timeLabel, topLevel } from './band'
+import { alertLevel, bar, barParts, modelColor, cellWidth, coldCache, contextCount, estimateTokens, icon, isSameAccount, loadedContext, morphFrame, readShared, runsOutLabel, shortTokens, timeLabel, topLevel } from './band'
 import { demoLength, playlist, SCENES, sceneAt, sceneTime } from './demo'
 import type { SceneName } from './demo'
 import { MESSAGES, resolveLocale } from './i18n'
 import { paceEta, unusedShare } from './pace'
 import { readSpent, spendRows, sumSpent, toSpent, windowStart, withSpent } from './spend'
 import type { Spent } from './spend'
-import { answering, askEffort, at, BAND, bandAt, CONFIG_ROWS, configRows, FULL, HOUR, inApp, limits, linesOf, MIN, NOW, onModel, open, peer, ROOM, SLOW_MS, spent, storing, usageOf, WEEK_RESET, working } from './testing'
+import { answering, askEffort, at, BAND, bandAt, CONFIG_ROWS, configRows, FULL, HOUR, inApp, limits, linesOf, MIN, NOW, onModel, open, peer, ROOM, SLOW_MS, spent, storing, usageOf, WEEK_RESET, working, painting } from './testing'
 import { NONE, crewRise, doingOf } from './work'
 
 test('shows model, effort and quota windows with bars on every surface', async ($, on) => {
@@ -58,17 +58,9 @@ test('bar has 5 cells, and tells apart the ones it has just gained', () => {
   expect(bar(0)).toEqual({ filled: '', gained: '', empty: '▱▱▱▱▱' })
 })
 
-test('the next cell of a bar blinks while working, told apart from the level', () => {
-  const blinks = [0, 240, 360, 600, 720].map(at => isTipOn({ phase: 'working', since: 0 }, at))
-  expect(blinks).toEqual([true, true, false, false, true])
-  expect(isTipOn({ phase: 'idle', since: 0 }, 0)).toBe(false)
-  expect(barParts(bar(37), false)).toEqual([{ text: '▰▰', tone: 'filled' }, { text: '▱▱▱', tone: 'empty' }])
-  expect(barParts(bar(37), true)).toEqual([
-    { text: '▰▰', tone: 'filled' },
-    { text: '▰', tone: 'tip' },
-    { text: '▱▱', tone: 'empty' },
-  ])
-  expect(barParts(bar(100), true)).toEqual([{ text: '▰▰▰▰▰', tone: 'filled' }])
+test('a bar is told in its parts', () => {
+  expect(barParts(bar(37))).toEqual([{ text: '▰▰', tone: 'filled' }, { text: '▱▱▱', tone: 'empty' }])
+  expect(barParts(bar(100))).toEqual([{ text: '▰▰▰▰▰', tone: 'filled' }])
 })
 
 test('the icon breathes while working, blooms when done and rests', () => {
@@ -606,7 +598,7 @@ test('a compaction that reports no size drains the context bar, then the item le
 const BREAKDOWN = { totalTokens: 320_000, rawMaxTokens: 400_000, categories: [{ id: 'messages', tokens: 220_000 }, { id: 'system_tools', tokens: 100_000 }] }
 
 for (const outcome of ['compacted', 'skipped', 'failed'] as const) {
-  test(`the context bar moves during a compaction, and stays on the band after one that ${outcome}`, async ($, on) => {
+  test(`the context bar stands still during a compaction, and stays on the band after one that ${outcome}`, async ($, on) => {
     const clock = mock.clock(on, { now: NOW })
     on('session.start', (_, e) => ({ cwd: e.cwd }))
     on('config.list', () => ({ value: CONFIG_ROWS }))
@@ -632,9 +624,9 @@ for (const outcome of ['compacted', 'skipped', 'failed'] as const) {
     const compaction = $.session.compact({ trigger: 'manual', messages: kept } as never).catch(() => null)
     await clock.advance(360)
     expect(await ui.find({ type: 'Text', text: /^compacting$/ })).toBeTruthy()
-    expect((await ui.find({ type: 'Text', text: /^▰+$/ }))?.text).toBe('▰▰▰')
+    expect((await ui.find({ type: 'Text', text: /^▰+$/ }))?.text).toBe('▰▰▰▰')
     await clock.advance(360)
-    expect((await ui.find({ type: 'Text', text: /^▰+$/ }))?.text).toBe('▰▰')
+    expect((await ui.find({ type: 'Text', text: /^▰+$/ }))?.text).toBe('▰▰▰▰')
     // a reading without a context figure does not take the item away meanwhile
     await $.session.measure({ context: { window: 1_000_000 }, rateLimits: [], changed: ['context'] } as never)
     expect(await ui.find({ type: 'Text', text: /^Ctx$/ })).toBeTruthy()
@@ -685,13 +677,14 @@ for (const animations of [true, false]) {
     expect((first.value as { text?: string }).text?.length).toBe(8_000)
     await clock.advance(240)
     const early = await count()
-    // 25% is one cell; the blinking tip is the second one
-    expect((await ui.find({ type: 'Text', text: /^▱+$/ }))?.text).toBe(animations ? '▱▱▱' : '▱▱▱▱')
+    // 25% is one cell
+    expect((await ui.find({ type: 'Text', text: /^▱+$/ }))?.text).toBe('▱▱▱▱')
     // same color while working: undimmed, it would take the terminal's own text color
     expect((await ui.find({ type: 'Text', text: /\/400k$/ }))?.props.dimColor).toBe(true)
+    // not at once: at the next beat, a few seconds on
+    expect(early).toBe('100.0k/400k')
     await clock.advance(6_000)
     // 8,000 characters are about 2,000 tokens
-    expect(early === '100.0k/400k').toBe(!animations)
     expect(await count()).toBe(animations ? '~102.0k/400k' : '100.0k/400k')
 
     for (let r = await stream.next(); !r.done; r = await stream.next()) {
@@ -987,6 +980,7 @@ for (const [language, effort, context, used] of EXPECTED) {
 for (const animations of [true, false]) {
   test(`agents at work show on the band while the conversation rests${animations ? '' : ', still when animations are off'}`, { options: { animations }, timeoutMs: SLOW_MS }, async ($, on) => {
     const clock = mock.clock(on)
+    const painted = painting(on)
     const ids = ['a1', 'a2']
     on('session.start', (_, e) => ({ cwd: e.cwd }))
     on('config.list', () => ({ value: CONFIG_ROWS }))
@@ -1007,12 +1001,10 @@ for (const animations of [true, false]) {
     const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
     const text = async (pattern: RegExp) => (await ui.find({ type: 'Text', text: pattern }))?.text
     const icons = async () => {
-      const seen = new Set<string | undefined>()
-      for (let i = 0; i < 6; i++) {
-        seen.add(await text(/^[·✢✶✻✽]$/))
-        await clock.advance(120)
-      }
-      return seen.size
+      painted()
+      await clock.advance(720)
+      // standing still it is drawn and not painted
+      return Math.max(1, new Set(painted()).size)
     }
 
     // an agent nobody started: a fork of the engine's own
@@ -1722,7 +1714,8 @@ test('the band tells which other sessions wait for the person, and a click shows
   expect(await text(/◆/)).toBe(undefined)
   held['live:a'] = peer('storefront', { status: 'waiting' })
   held['live:b'] = peer('tools')
-  await clock.advance(5_100)
+  // the first of them takes up to half a minute to be found, and from then on the news takes seconds
+  await clock.advance(30_100)
   expect(await text(/◆/)).toBe('◆ storefront')
   await start('a1')
   expect(await text(/×/)).toBe('×1')
@@ -1733,7 +1726,7 @@ test('the band tells which other sessions wait for the person, and a click shows
   await clock.advance(1)
   expect((await ui.find({ type: 'Text', text: /^storefront/ }))?.text).toMatch(/^storefront/)
   await ui.unmount()
-  held['live:a'] = peer('storefront', { at: NOW + 5_000 })
+  held['live:a'] = peer('storefront', { at: NOW + 30_000 })
   await clock.advance(5_100)
   expect(await text(/◆/)).toBe(undefined)
 

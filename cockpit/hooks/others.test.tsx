@@ -49,6 +49,91 @@ test('one session that waits goes by its name, and more of them by their number'
   expect(await text(/◆/)).toBe('◆1')
 })
 
+// ---------- how often the store is read for them ----------
+
+// The store of the mod, and how many times it was gone over for the names of the others.
+const counting = (on: any, held: Record<string, unknown> = {}) => {
+  const count = { looks: 0 }
+  storing(on, new Proxy(held, { ownKeys: it => ((count.looks += 1), Reflect.ownKeys(it)) }))
+  session(on)
+  return { held, count }
+}
+const during = async (count: { looks: number }, clock: { advance: (ms: number) => Promise<unknown> }, ms: number) => {
+  const before = count.looks
+  await clock.advance(ms)
+  return count.looks - before
+}
+
+test('alone, a session looks for others twice a minute; with one at work it follows every five seconds, until a minute after the last has gone', { timeoutMs: SLOW_MS }, async ($, on) => {
+  const { held, count } = counting(on)
+  const { text, clock } = await working($, on, { context: ROOM })
+  expect(await during(count, clock, 5 * MIN)).toBe(10)
+
+  const line = async (status: 'busy' | 'waiting') => (held['live:a'] = peer('storefront', { status, at: await clock.now() }))
+  await line('busy')
+  expect(await during(count, clock, 30_000)).toBe(1)
+  await line('busy')
+  expect(await during(count, clock, MIN)).toBe(12)
+  await line('waiting')
+  await clock.advance(5_000)
+  expect(await text(/◆/)).toBe('◆ storefront')
+
+  // between two of its turns it has no line, and the next one can stop on a question at once
+  delete held['live:a']
+  await clock.advance(5_000)
+  expect(await text(/◆/)).toBe(undefined)
+  await clock.advance(45_000)
+  await line('waiting')
+  await clock.advance(5_000)
+  expect(await text(/◆/)).toBe('◆ storefront')
+
+  delete held['live:a']
+  expect(await during(count, clock, MIN)).toBe(12)
+  expect(await during(count, clock, 5 * MIN)).toBe(10)
+})
+
+test('a session that was killed leaves the band as its line grows old, and the line it left keeps nobody looking', { timeoutMs: SLOW_MS }, async ($, on) => {
+  const { count } = counting(on, { 'live:a': peer('storefront', { status: 'waiting' }) })
+  const { text, clock } = await working($, on, { context: ROOM })
+  await clock.advance(75_000)
+  expect(await text(/◆/)).toBe('◆ storefront')
+  await clock.advance(5_000)
+  expect(await text(/◆/)).toBe(undefined)
+  await clock.advance(MIN)
+  expect(await during(count, clock, 5 * MIN)).toBe(10)
+})
+
+test('after the machine sleeps a session looks at once, and goes on looking until the others have renewed their lines', { timeoutMs: SLOW_MS }, async ($, on) => {
+  const { held, count } = counting(on)
+  const { wall, on: beneath } = wallOf(on)
+  const { text, clock } = await working($, beneath, { context: ROOM })
+  await clock.advance(30_000)
+  wall.ahead += HOUR
+  expect(await during(count, clock, 5_000)).toBe(1)
+
+  held['live:a'] = peer('storefront', { status: 'waiting', at: await clock.now() + wall.ahead })
+  await clock.advance(30_000)
+  expect(await text(/◆/)).toBe('◆ storefront')
+  wall.ahead += 2 * HOUR
+  await clock.advance(5_000)
+  expect(await text(/◆/)).toBe(undefined)
+  await clock.advance(25_000)
+  held['live:a'] = peer('storefront', { status: 'waiting', at: await clock.now() + wall.ahead })
+  await clock.advance(5_000)
+  expect(await text(/◆/)).toBe('◆ storefront')
+})
+
+test('with the band off nobody is looked for, and once it is back on they are told within seconds', { timeoutMs: SLOW_MS }, async ($, on) => {
+  const { held, count } = counting(on)
+  const { text, clock } = await working($, on, { context: ROOM })
+  await $.command.run({ command: 'cockpit', args: 'off' } as never)
+  expect(await during(count, clock, 2 * MIN)).toBe(0)
+  held['live:a'] = peer('storefront', { status: 'waiting', at: await clock.now() })
+  await $.command.run({ command: 'cockpit', args: 'on' } as never)
+  await clock.advance(5_000)
+  expect(await text(/◆/)).toBe('◆ storefront')
+})
+
 // ---------- a session that failed ----------
 
 const failed = (name: string, minutesAgo: number, more: Partial<Peer> = {}) => peer(name, { status: 'waiting', since: NOW - minutesAgo * MIN, failedAt: NOW - minutesAgo * MIN, isInTurn: false, ...more })

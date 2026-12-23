@@ -3,8 +3,11 @@ import { expect, test } from 'claude-code/testing'
 import type { Rhythm, UsageWindow } from '../types'
 import { answeredAt, bar, emptied, isCarriedOn, isOldReading, isOutdated, isSameAccount, lastRead, laterOf, PACED, quotaLevel, runsOutLabel, stillKnown, timeLabel, toShared, toWindows, windowName } from './band'
 import { MESSAGES } from './i18n'
-import { burstEta, forecast, isOnCourse, paceEta, paceStaleAt, unusedShare, withReading, withStep } from './pace'
+import { burstEta, forecast as forecastOf, isOnCourse, paceEta, paceStaleAt, staleAt as staleOf, unusedShare, withReading, withStep } from './pace'
 import { answering, at, BAND, bandAt, five, HOUR, MIN, NOW, open, reading, ROOM, screenOf, slotsOf, SLOW_MS, storing, usageOf, wallOf, week } from './testing'
+
+// what the band says and, beside it, until when that holds, which only the timer asks for
+const forecast = (w: UsageWindow, now: number, rhythm: Rhythm | null = null) => ({ ...forecastOf(w, now, rhythm), staleAt: staleOf(w, now, rhythm) })
 
 const windowOf = (kind: string, percentUsed: number, hoursLeft: number): UsageWindow => ({ kind, percentUsed, resetsAt: new Date(NOW + hoursLeft * HOUR).toISOString() })
 

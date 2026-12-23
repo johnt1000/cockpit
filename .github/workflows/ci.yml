@@ -37,7 +37,7 @@ jobs:
         run: |
           calls=$(claude plugin validate ./cockpit --json | jq -r '.contents[].modules[]?.uses.calls[]')
           if [ -z "$calls" ]; then echo "::error::Claude Code listed no call of the mod."; exit 1; fi
-          if grep -vxE '(clock|state|store)\.[a-zA-Z]+|ui\.(resolve|toast)|command\.register|config\.list|env\.get|session\.(id|info|messages|model|root|surfaces|usage)' <<< "$calls"; then
+          if grep -vxE '(clock|state|store)\.[a-zA-Z]+|ui\.(resolve|toast|blit)|command\.register|config\.list|env\.get|session\.(id|info|messages|model|root|surfaces|usage)' <<< "$calls"; then
             echo "::error::These calls are new. If they stay, 'What it reads' in both READMEs has to tell of them, and this list as well."
             exit 1
           fi

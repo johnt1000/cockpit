@@ -12,6 +12,13 @@ import type { Timer } from './state'
 
 export const PEERS_EVERY = 3
 export const WATCH_MS = 5_000
+// With no other session about, the store is read this often: a look goes to the disk, and there is most often nobody to find.
+const ALONE_MS = 30_000
+// How many turns of the timer go by with nobody seen before it slows down. A line is taken away between two turns of its session, and once the
+// machine has slept every line is too old to count until its session renews it.
+const QUIET_TURNS = 12
+let quietTurns = QUIET_TURNS
+let lookedAt: number | null = null
 const ANNOUNCE_MS = 2_000
 // what this session says of itself; one with no one at the keyboard says nothing
 export let isPresent = false
@@ -136,12 +143,23 @@ export async function watchPeers($: EngineInterface): Promise<void> {
   if (!(await readIsOff($))) await readPeers($)
 }
 
+// At each turn of the timer: a look at the others, or none while there is nobody to look at.
+export async function keepWatch($: EngineInterface): Promise<void> {
+  // by the time gone since, and not by the turns: a machine that slept looks as soon as it wakes. Half a turn is for a timer that comes early
+  const isRecent = lookedAt !== null && Math.abs((await $.clock.now()) - lookedAt) < ALONE_MS - WATCH_MS / 2
+  if (quietTurns >= QUIET_TURNS && isRecent) return
+  quietTurns += 1
+  await watchPeers($)
+}
+
 export async function readPeers($: EngineInterface): Promise<Peer[]> {
   try {
     const now = await $.clock.now()
     const mine = `${PEER_PREFIX}${await $.session.id()}`
     const names = (await $.store.keys()).filter(one => one.startsWith(PEER_PREFIX) && one !== mine)
     const peers = livePeers(await Promise.all(names.map(async one => readPeer(await $.store.get(one)))), now)
+    lookedAt = now
+    if (peers.length > 0) quietTurns = 0
     const waiters = waitersOf(peers, now, freedLast((await readReading($))?.windows ?? []) !== null)
     if (JSON.stringify(await readWaiters($)) !== JSON.stringify(waiters)) await changeWaiters($, () => waiters)
     return peers

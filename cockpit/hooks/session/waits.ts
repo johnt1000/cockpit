@@ -3,7 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Reading, Wake } from '../../types'
 import { CACHE_COUNTDOWN_MS, COLD_MIN_TOKENS, coldCache, emptied, isExpired, knownFor, modelName, READING_OLD_MS, RISE_VISIBLE_MS, TTL_MS } from '../band'
 import type { Messages } from '../i18n'
-import { forecast } from '../pace'
+import { staleAt } from '../pace'
 import { comingWakes, goneAt } from '../wake'
 import { changeModel, playLevels } from './changes'
 import { modelNow, refreshContextLimit } from './config'
@@ -39,7 +39,7 @@ export async function armPace($: EngineInterface): Promise<void> {
   const rhythm = await readRhythm($)
   const known = data?.lastKnown
   const moments = [
-    ...(data?.windows ?? []).flatMap(w => forecast(w, now, rhythm).staleAt ?? []),
+    ...(data?.windows ?? []).flatMap(w => staleAt(w, now, rhythm) ?? []),
     ...[data?.readAt === undefined ? 0 : data.readAt + READING_OLD_MS, ...(known?.windows ?? []).flatMap(w => [known ? known.at + knownFor(w.kind) : 0, w.resetsAt ? Date.parse(w.resetsAt) : 0])].filter(at => at > now),
   ]
   paceTimer?.cancel()

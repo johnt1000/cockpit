@@ -1,8 +1,8 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Activity, Effect } from '../../types'
-import { EFFECT_MS, isActive, isRunning, liveContext, TICK_MS } from '../band'
-import { agentsOf } from '../work'
+import { cellOf, EFFECT_MS, icon, isActive, isBreathing, isRunning, TICK_MS } from '../band'
+import { agentsOf, shownActivity } from '../work'
 import {
   aside,
   changeActivity,
@@ -13,6 +13,7 @@ import {
   IDLE,
   liveTarget,
   readActivity,
+  readDetail,
   readEffects,
   readIsOff,
   readLive,
@@ -30,6 +31,12 @@ let slowTicker: Timer | null = null
 const SLOW_MS = 60_000
 let wakes = 0
 let isAdvancing = false
+
+// The band is drawn again for what has changed on it, and not at every step of the clock: while something plays, once a second with rows open,
+// and otherwise every few seconds, which is when the live count, the ages and what expires catch up.
+const BEAT_TICKS = Math.round(6_000 / TICK_MS)
+const ROWS_TICKS = Math.round(1_000 / TICK_MS)
+let steps = 0
 
 export function wake($: EngineInterface): void {
   wakes += 1
@@ -63,56 +70,55 @@ async function passMinute($: EngineInterface): Promise<void> {
   await changeTick($, n => (n + 1) % 1_000_000)
 }
 
-// The next step of the count towards its target: where it stood and where it goes, or null with nothing to climb. It never goes back during a
-// response; the correction waits for the end.
-async function climb($: EngineInterface, now: number): Promise<{ from: number | null; to: number } | null> {
+// The count on its way to its target: where it stood and where it goes, or null with nothing to add. It never goes back during a response;
+// the correction waits for the end.
+async function behind($: EngineInterface): Promise<{ from: number | null; to: number } | null> {
   const target = liveTarget()
   if (target === null) return null
   const data = await readReading($)
   const shown = await readLive($)
-  const from = shown ?? data?.context?.tokens ?? target
-  const gap = target - from
-  if (gap <= 0) return null
-  // the band writes tenths of a thousand: what is left under that is one step
-  const next = gap < 100 ? target : from + Math.ceil(gap * 0.25)
-  if (data) {
-    const before = liveContext(data, from)?.percent
-    const after = liveContext(data, next)?.percent
-    if (before !== undefined && after !== undefined && after > before) {
-      const rise: Effect = { kind: 'level', id: 'context', startedAt: now, from: before, to: after }
-      await changeEffects($, list => [...list.filter(one => one.kind !== 'level' || one.id !== 'context'), rise])
-    }
-  }
-  return { from: shown, to: next }
+  return target > (shown ?? data?.context?.tokens ?? target) ? { from: shown, to: target } : null
 }
 
-// While nothing of the band is on the screen, as behind a question or once the person has collapsed it, it takes one step a second.
+// While nothing of the band is on the screen, as behind a question or once the person has collapsed it, the icon is tried once a second.
 const UNSEEN_TICKS = Math.round(1_000 / TICK_MS)
 
 async function advance($: EngineInterface): Promise<void> {
   if (isAdvancing) return
   sight.ticks += 1
-  if (sight.ticks > UNSEEN_TICKS && sight.ticks % UNSEEN_TICKS !== 0) return
   isAdvancing = true
   try {
     // nothing is drawn: turning the band on starts the clock again
     if (await readIsOff($)) return sleep()
     const seen = wakes
     const now = await $.clock.now()
-    const step = await climb($, now)
-    const isClimbing = step !== null && step.to < (liveTarget() ?? 0)
-    const running = (await readEffects($)).filter(one => isRunning(one, now))
-    if (running.length < (await readEffects($)).length) {
+    const step = await behind($)
+    const all = await readEffects($)
+    const running = all.filter(one => isRunning(one, now))
+    if (running.length < all.length) {
       await changeEffects($, list => list.filter(one => isRunning(one, now)))
     }
     const state = await readActivity($)
     const isBusy = isActive(state, now)
     if (!isBusy && state.phase !== 'idle') await changeActivity($, one => (one.since === state.since ? IDLE : one))
-    // one write for each step, since the band is drawn again at each of them. A count taken back meanwhile, as by a /clear, stays as it is
-    await (step === null ? changeTick($, n => (n + 1) % 1_000_000) : changeLive($, was => (was === step.from ? step.to : was)))
+    const jobs = await readWork($)
+    // the icon is painted over where it stands. A refusal says the band is not on the screen
+    const shown = shownActivity(state, jobs, now)
+    if (chosen.isAnimated && sight.site !== null && isBreathing(shown, now) && (!sight.isRefused || sight.ticks % UNSEEN_TICKS === 0)) {
+      // a call that fails must not take the rest of the step with it
+      const painted = await $.ui.blit({ requestId: sight.site, key: 'icon', cells: cellOf(icon(shown, now)) }).catch(() => ({ deny: 'failed' }))
+      sight.isRefused = painted.deny !== undefined
+    }
+    steps += 1
+    // one write for each drawing. A ✦ stands still: it is drawn when it comes and when it goes
+    const isPlaying = running.some(one => one.kind !== 'fresh')
+    const isDue = steps % BEAT_TICKS === 0 || (steps % ROWS_TICKS === 0 && (await readDetail($)) !== null)
+    // a count taken back meanwhile, as by a /clear, stays as it is
+    if (isDue && step !== null) await changeLive($, was => (was === step.from ? step.to : was))
+    else if (isPlaying || isDue) await changeTick($, n => (n + 1) % 1_000_000)
     // a wake that came meanwhile has something new to play
-    const hasAgents = agentsOf(await readWork($)).length > 0
-    if (isBusy || (hasAgents && chosen.isAnimated) || isClimbing || running.length > 0 || seen !== wakes) return
+    const hasAgents = agentsOf(jobs).length > 0
+    if (isBusy || (hasAgents && chosen.isAnimated) || step !== null || running.length > 0 || seen !== wakes) return
     sleep()
     if (hasAgents) attend($)
   } finally {

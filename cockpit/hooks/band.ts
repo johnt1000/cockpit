@@ -116,8 +116,17 @@ export function liveTokens(n: number, t: Messages): string {
 // Terminal cells a text takes: CJK characters take two, and a sign written over another letter, as in Thai or Hindi, takes none.
 const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff00-\uff60]/
 const OVER = /[\p{Mn}\p{Me}]/u
+// Fitting the band tries one level after another, with mostly the same texts in each: every one is measured once. They are few, but the figures
+// in them change for as long as the session runs, so the list starts over when it grows.
+const measured = new Map<string, number>()
 export function cellWidth(text: string): number {
-  return [...text].reduce((n, c) => n + (OVER.test(c) ? 0 : WIDE.test(c) ? 2 : 1), 0)
+  let cells = measured.get(text)
+  if (cells !== undefined) return cells
+  cells = 0
+  for (const c of text) cells += OVER.test(c) ? 0 : WIDE.test(c) ? 2 : 1
+  if (measured.size >= 500) measured.clear()
+  measured.set(text, cells)
+  return cells
 }
 
 // ---------- quota windows ----------
@@ -441,30 +450,15 @@ export function bar(percent: number, from = percent): { filled: string; gained: 
   return { filled: '▰'.repeat(kept), gained: '▰'.repeat(all - kept), empty: '▱'.repeat(CELLS - all) }
 }
 
-// While the model responds, the next empty cell of each bar blinks.
-const TIP_MS = TICK_MS * 3
-export function isTipOn(activity: Activity, now: number): boolean {
-  return activity.phase === 'working' && Math.floor(Math.max(0, now - activity.since) / TIP_MS) % 2 === 0
-}
-
-// The bar in runs of one tone. The blinking tip is told apart, so the level stays readable.
-export type Tone = 'filled' | 'gained' | 'tip' | 'empty'
-export function barParts(b: { filled: string; gained: string; empty: string }, hasTip: boolean): { text: string; tone: Tone }[] {
-  const tip = hasTip && b.empty !== '' ? 1 : 0
+// The bar in runs of one tone.
+export type Tone = 'filled' | 'gained' | 'empty'
+export function barParts(b: { filled: string; gained: string; empty: string }): { text: string; tone: Tone }[] {
   const parts: { text: string; tone: Tone }[] = [
     { text: b.filled, tone: 'filled' },
     { text: b.gained, tone: 'gained' },
-    { text: '▰'.repeat(tip), tone: 'tip' },
-    { text: b.empty.slice(tip), tone: 'empty' },
+    { text: b.empty, tone: 'empty' },
   ]
   return parts.filter(part => part.text !== '')
-}
-
-// While the conversation is compacted, the bar empties cell by cell from its level, over and over.
-export function squeezedBar(percent: number, activity: Activity, now: number): { filled: string; gained: string; empty: string } {
-  const all = cellsOf(percent)
-  const left = all - (Math.floor(Math.max(0, now - activity.since) / TIP_MS) % (all + 1))
-  return { filled: '', gained: '▰'.repeat(left), empty: '▱'.repeat(CELLS - left) }
 }
 
 // The icon breathes while the model responds or compacts, blooms once when it is done, and rests.
@@ -474,6 +468,17 @@ export const REST_ICON = '✻'
 export const FAILED_ICON = '✗'
 // The same breath, for one agent at work.
 export const breath = (now: number): string => BREATH[Math.floor(now / TICK_MS) % BREATH.length] ?? REST_ICON
+// Whether the icon is on the move: in a response, a compaction, and the bloom that ends them.
+export const isBreathing = (activity: Activity, now: number): boolean => activity.phase === 'working' || activity.phase === 'compacting' || (activity.phase === 'done' && now - activity.since < TICK_MS * 3)
+
+// The cell of a Raster one column wide, in the colors of the terminal: what `$.ui.blit` paints over without the band being drawn again. A
+// Raster takes no color of the theme, so the default is the one that reads in a light terminal and in a dark one.
+const DEFAULT_COLOR = 0x01000000
+export function cellOf(text: string): string {
+  const words = Uint32Array.of(text.codePointAt(0) ?? 32, DEFAULT_COLOR, DEFAULT_COLOR)
+  return (new Uint8Array(words.buffer) as Uint8Array & { toBase64(): string }).toBase64()
+}
+
 export function icon(activity: Activity, now: number): string {
   const elapsed = Math.max(0, now - activity.since)
   if (activity.phase === 'working' || activity.phase === 'compacting') return BREATH[Math.floor(elapsed / TICK_MS) % BREATH.length] ?? REST_ICON

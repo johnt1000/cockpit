@@ -6,7 +6,7 @@ import { playLevels } from './changes'
 import { wake } from './clock'
 import { followRhythm, tidySpent } from './ledger'
 import { syncAlerts, tellLate } from './notices'
-import { arrive, isPresent, takeUp, tellOthers, WATCH_MS, watchPeers } from './others'
+import { arrive, isPresent, keepWatch, takeUp, tellOthers, WATCH_MS, watchPeers } from './others'
 import { closeDetail } from './rows'
 import { aside, changeIsOff, chosen, gauge, readIsOff, readReading, save } from './state'
 import type { Timer } from './state'
@@ -136,7 +136,7 @@ export function startFollowing($: EngineInterface): void {
   watchTimer?.cancel()
   watchTimer = $.clock.every(WATCH_MS, () => {
     aside(catchUp($))
-    aside(watchPeers($))
+    aside(keepWatch($))
   })
 }
 

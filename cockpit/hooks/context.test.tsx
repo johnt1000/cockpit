@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { MESSAGES } from './i18n'
 import { grownLens, lensOf, lensTotal } from './lens'
 import type { Spent } from './spend'
-import { at, BAND, bandAt, breakdown, FULL, HOUR, limits, MIN, NOW, open, ROOM, screenOf, SLOW_MS, storing, usageOf } from './testing'
+import { at, BAND, bandAt, breakdown, FULL, HOUR, limits, MIN, NOW, open, ROOM, screenOf, SLOW_MS, storing, usageOf, painting } from './testing'
 
 // ---------- past the window Claude Code tells ----------
 
@@ -418,6 +418,7 @@ for (const [endedAt, what] of [[101_000, 'as measured'], [null, 'as the estimate
 test('a screen reader turned on with the session open stills the band at the next turn, and hears the countdown four times', async ($, on) => {
   let isScreenReader = false
   storing(on)
+  const painted = painting(on)
   on('session.info', () => ({ value: { transcriptPath: '', isScreenReader } }) as never)
   const { text, clock, complete } = await open($, on, { context: { tokens: 90_000, window: 400_000, percent: 23 }, promptCache: cacheFor(120_000) } as never)
   const seen = async (pattern: RegExp, ms: number, times: number) => {
@@ -429,11 +430,14 @@ test('a screen reader turned on with the session open stills the band at the nex
     return [...all]
   }
   await $.turn.start({ turnId: 't1', text: 'hi' } as never)
-  expect((await seen(/^[·✢✶✻✽]$/, 120, 6)).length > 1).toBe(true)
+  await clock.advance(720)
+  expect(new Set(painted()).size > 1).toBe(true)
   await complete('answer')
   isScreenReader = true
   await $.turn.start({ turnId: 't2', text: 'hi' } as never)
+  painted()
   expect(await seen(/^[·✢✶✻✽]$/, 120, 6)).toEqual(['✻'])
+  expect(painted()).toEqual([])
   await complete('answer')
   // read again as a response would have it read
   await $.session.measure({ changed: ['promptCache'], context: { tokens: 90_000, window: 400_000, percent: 23 }, rateLimits: [] } as never)
@@ -442,12 +446,12 @@ test('a screen reader turned on with the session open stills the band at the nex
 
 // ---------- the color of the model ----------
 
-test('what moves on the band takes the color of the model, and not always that of Opus', async ($, on) => {
+test('what moves in a bar takes the color of the model, and not always that of Opus', async ($, on) => {
   requests(on, [{ total: 104_000 }])
   const { clock } = await open($, on, { context: { tokens: 100_000, window: 400_000, percent: 25 }, rateLimits: [{ kind: 'five_hour', percentUsed: 10, resetsAt: at(3 * HOUR) }] })
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   const colors = async () => {
-    const all = await ui.findAll({ type: 'Text', text: /^▰+$|^\d+%$|^[·✢✶✻✽]$/ })
+    const all = await ui.findAll({ type: 'Text', text: /^▰+$|^\d+%$/ })
     return [...new Set(all.map(one => one.props.color as string))].sort()
   }
   for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'claude-sonnet-5-5', messageCount: 1 } as never)) {
@@ -455,8 +459,8 @@ test('what moves on the band takes the color of the model, and not always that o
   }
   await clock.advance(3_000)
   await $.turn.start({ turnId: 't2', text: 'hi' } as never)
-  // the icon and the blinking cells beside the green of the levels
-  expect(await colors()).toEqual(['ide', 'success'])
+  // at rest or not, the levels alone have their green
+  expect(await colors()).toEqual(['success'])
   await $.session.measure({ changed: ['rateLimits'], context: { tokens: 104_000, window: 400_000, percent: 26 }, rateLimits: [{ kind: 'five_hour', percentUsed: 50, resetsAt: at(3 * HOUR) }] } as never)
   await clock.advance(240)
   // the cells just gained and the figure on its way up

@@ -198,6 +198,17 @@ export async function working($: any, on: any, options: { context?: object } = {
   return { ...base, start, end }
 }
 
+// The icon is painted over and not drawn: every cell it was painted with since last asked, and none where the band is not on the screen.
+export function painting(on: any) {
+  const cells: string[] = []
+  const painted = Object.assign(() => cells.splice(0), { isHidden: false })
+  on('ui.blit', (_: unknown, e: { cells: string }) => {
+    cells.push(e.cells)
+    return { value: painted.isHidden ? { deny: 'not on the screen' } : {} }
+  })
+  return painted
+}
+
 // A session drawn by an app: none of its pages is there as it starts, and each says so as it comes. `now`: where the session is drawn.
 export function inApp(on: any, now: string[]) {
   on('session.surfaces', () => ({ value: now }))

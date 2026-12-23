@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { BAND, five, reading, ROOM, SLOW_MS, storing, usageOf, week, working } from './testing'
+import { BAND, five, reading, ROOM, SLOW_MS, storing, usageOf, week, working, painting } from './testing'
 
 // What moves on the band, how often, and when nothing does.
 
@@ -21,12 +21,13 @@ const writing = (on: any) => {
 // On a slow machine the clock may miss a step, and it never takes one twice.
 const isAbout = (steps: number, n: number) => n <= steps && n > steps * 0.7
 
-test('while a response comes in, each step of the clock writes one value, and so asks for one drawing', { timeoutMs: SLOW_MS }, async ($, on) => {
+test('a minute of a response asks for few drawings, while the icon is painted over at every step', { timeoutMs: SLOW_MS }, async ($, on) => {
   const writes = writing(on)
+  const painted = painting(on)
   const held: { clock?: { sleep: (ms: number) => Promise<void> } } = {}
   on('turn.step', async function* (_: unknown, e: { turnId: string; index: number }) {
     // some sixty tokens a second
-    for (let i = 0; i < 48; i++) {
+    for (let i = 0; i < 280; i++) {
       yield { kind: 'text', text: 'some fifteen tokens come in with each one of these small pieces', index: 0 } as never
       await held.clock?.sleep(250)
     }
@@ -43,12 +44,15 @@ test('while a response comes in, each step of the clock writes one value, and so
   await clock.advance(1_200)
   const before = await text(/\/400k$/)
   writes()
-  await clock.advance(9_600)
+  painted()
+  await clock.advance(60_000)
   const { live, tick } = writes()
-  expect(isAbout(80, live + tick)).toBe(true)
-  expect(live > 20).toBe(true)
+  // what the band is drawn again for: ten times a minute, and once more for the edge of it
+  expect(live + tick <= 11).toBe(true)
+  expect(live > 5).toBe(true)
+  expect(isAbout(500, painted().length)).toBe(true)
   expect((await text(/\/400k$/)) !== before).toBe(true)
-  await clock.advance(5_000)
+  await clock.advance(15_000)
   await over
 })
 
@@ -63,10 +67,7 @@ test('a count that has less to climb than it writes gets there, and the clock st
   await step()
   await clock.advance(240)
   await complete('answer')
-  await clock.advance(1_200)
-  const early = await text(/\/400k$/)
-  expect(early !== '170.0k/400k' && early !== '100.0k/400k').toBe(true)
-  await clock.advance(1_800)
+  await clock.advance(6_000)
   expect(await text(/\/400k$/)).toBe('170.0k/400k')
   // but for the cell the bar has just gained
   await clock.advance(1_080)
@@ -93,10 +94,10 @@ test('a count that is taken back in the middle of a step, as by a /clear, is not
   const { clock, text, step } = await working($, on, { context: ROOM })
   await $.turn.start({ turnId: 't1', text: 'hi' } as never)
   await step()
-  await clock.advance(120)
-  expect(await text(/\/400k$/)).toBe('~100.1k/400k')
+  await clock.advance(6_100)
+  expect(await text(/\/400k$/)).toBe('~100.3k/400k')
   isClearing = true
-  await clock.advance(1_200)
+  await clock.advance(6_000)
   expect(isClearing).toBe(false)
   const small = { tokens: 20_000, window: 400_000, percent: 5 }
   await $.session.measure({ changed: ['context'], context: small, rateLimits: [] } as never)
@@ -104,26 +105,28 @@ test('a count that is taken back in the middle of a step, as by a /clear, is not
 })
 
 for (const isCollapsed of [true, false]) {
-  test(`a band that is not on the screen, ${isCollapsed ? 'collapsed' : 'behind a question'}, takes one step a second until it is back`, { timeoutMs: SLOW_MS }, async ($, on) => {
-    const writes = writing(on)
+  test(`a band that is not on the screen, ${isCollapsed ? 'collapsed' : 'behind a question'}, is tried once a second until it is back`, { timeoutMs: SLOW_MS }, async ($, on) => {
+    const painted = painting(on)
     const { ui, clock, start } = await working($, on, { context: ROOM })
     await start('a1')
     await clock.advance(3_000)
-    writes()
+    painted()
     await clock.advance(1_200)
-    expect(isAbout(10, writes().tick)).toBe(true)
+    expect(isAbout(10, painted().length)).toBe(true)
+    painted.isHidden = true
     if (isCollapsed) await ui.redraw({ hasSurvey: false, isCollapsed: true } as never)
     else await ui.unmount()
     await clock.advance(3_000)
-    writes()
+    painted()
     await clock.advance(10_000)
-    expect(isAbout(11, writes().tick)).toBe(true)
+    expect(isAbout(11, painted().length)).toBe(true)
+    painted.isHidden = false
     if (isCollapsed) await ui.redraw({ hasSurvey: false } as never)
     else await $.ui.mount({ ...BAND, surface: 'terminal' })
     await clock.advance(1_000)
-    writes()
+    painted()
     await clock.advance(1_200)
-    expect(isAbout(10, writes().tick)).toBe(true)
+    expect(isAbout(10, painted().length)).toBe(true)
   })
 }
 
@@ -141,14 +144,14 @@ test('with the band off the clock stops, whatever goes on', async ($, on) => {
 })
 
 test('less motion asked of Claude Code in the middle of a response stills the band there and then, and is asked for again at the next turn', { timeoutMs: SLOW_MS }, async ($, on) => {
-  const writes = writing(on)
+  const painted = painting(on)
   on('config.set', (_: unknown, e: { value: unknown }) => ({ value: e.value }) as never)
   const { clock, text, session, start, complete } = await working($, on, { context: ROOM })
   const steps = async () => {
     await clock.advance(240)
-    writes()
+    painted()
     await clock.advance(1_200)
-    return writes().tick
+    return painted().length
   }
   // as Claude Code does: the list of settings has the new answer only once the change is over
   const ask = async (value: boolean) => {

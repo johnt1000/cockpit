@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { MESSAGES } from './i18n'
-import { agent, BAND, doing, five, MIN, NOW, plain, reading, ROOM, SLOW_MS, week, working } from './testing'
+import { agent, BAND, doing, MIN, NOW, plain, SLOW_MS, working, painting } from './testing'
 import { doingOf, isQuiet, limitOf, NONE, settled, stuckFor, workRows } from './work'
 
 // ---------- what is at work, and what only seems to be stuck ----------
@@ -152,14 +152,12 @@ test('an agent whose own agent has just ended is not taken for stuck before it g
 test('the animations coming back with agents at work leave the band breathing when these are done', { timeoutMs: SLOW_MS }, async ($, on) => {
   let isScreenReader = true
   on('session.info', () => ({ value: { transcriptPath: '', isScreenReader } }) as never)
-  const { start, end, clock, text } = await working($, on)
+  const painted = painting(on)
+  const { start, end, clock } = await working($, on)
   const icons = async () => {
-    const seen = new Set<string | undefined>()
-    for (let i = 0; i < 8; i++) {
-      seen.add(await text(/^[·✢✶✻✽]$/))
-      await clock.advance(120)
-    }
-    return seen.size
+    painted()
+    await clock.advance(960)
+    return Math.max(1, new Set(painted()).size)
   }
   await $.turn.start({ turnId: 't0', text: 'hi' } as never)
   await start('a1')
@@ -173,21 +171,6 @@ test('the animations coming back with agents at work leave the band breathing wh
   expect((await icons()) > 1).toBe(true)
 })
 
-test('while agents work the bars of the quota blink, and not that of the context, which they do not fill', async ($, on) => {
-  const { start, clock } = await working($, on, { context: ROOM })
-  await reading($, [five(20), week(40)])
-  await clock.advance(2_000)
-  await start('a1')
-  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  const seen = new Set<number>()
-  for (let i = 0; i < 12; i++) {
-    // the cell that blinks is filled, and dim
-    seen.add((await ui.findAll({ type: 'Text', text: /^▰$/ })).filter(one => one.props.dimColor).length)
-    await clock.advance(120)
-  }
-  expect([...seen].sort()).toEqual([0, 2])
-  await ui.unmount()
-})
 
 test('a workflow has a row of its own, so that nothing is never said to run while one goes on', () => {
   const tasks = [
