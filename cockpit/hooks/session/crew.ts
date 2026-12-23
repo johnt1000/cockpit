@@ -37,9 +37,10 @@ export async function agentRunsOn($: EngineInterface, id: string, model: string)
   await changeWork($, one => ({ ...one, jobs: one.jobs.map(job => (job.id === id ? { ...job, model } : job)) }))
 }
 
-export async function taskStarted($: EngineInterface, id: string, kind: 'shell' | 'monitor', label: string, parentId?: string): Promise<void> {
+export async function taskStarted($: EngineInterface, id: string, kind: 'shell' | 'monitor' | 'workflow', label: string, parentId?: string, runId?: string): Promise<void> {
   const now = await $.clock.now()
-  await changeWork($, one => started(one, { id, kind, label: clean(label), startedAt: now, parentId }, now, []))
+  await changeWork($, one => started(one, { id, kind, label: clean(label), startedAt: now, parentId, ...(runId === undefined ? {} : { runId }) }, now, []))
+  announce($)
 }
 
 // The notice that an agent is over can come before its last turn ends: whichever is first takes its tokens along.
@@ -47,10 +48,14 @@ export async function jobEnded($: EngineInterface, id: string, outcome: Outcome)
   const tokens = pulse.get(id)?.tokens ?? 0
   const now = await $.clock.now()
   // the agent that waited for it has just been given something to go on with
-  const parent = (await readWork($)).jobs.find(job => job.id === id)?.parentId
+  const before = (await readWork($)).jobs
+  const parent = before.find(job => job.id === id)?.parentId
   const waiting = parent === undefined ? undefined : pulse.get(parent)
   if (parent !== undefined && waiting) pulse.set(parent, { ...waiting, heardAt: now })
-  await changeWork($, one => ended(one, id, outcome, now, tokens))
+  await changeWork($, one => ended(one, id, outcome, now, tokens, other => pulse.get(other)?.tokens ?? 0))
+  // those it took along are over as well
+  const left = new Set((await readWork($)).jobs.map(job => job.id))
+  for (const job of before) if (job.id !== id && !left.has(job.id)) forget(job.id)
   announce($)
 }
 
@@ -68,18 +73,20 @@ export async function aliveIds($: EngineInterface): Promise<Set<string> | null> 
   return alive && new Set(alive.map(one => one.id))
 }
 
+function forget(id: string): void {
+  begun.delete(id)
+  pulse.delete(id)
+}
+
 // Puts what is counted in line with that list: those that are over leave, and those nobody here saw start come in. Says whether any is at work,
-// or null where nothing is known.
+// or null where nothing is known. The agents of a workflow are never on that list: they stay until they end, or their workflow does.
 export async function syncAgents($: EngineInterface): Promise<boolean | null> {
   const alive = await agentsAlive($)
   if (!alive) return null
   const ids = new Set(alive.map(one => one.id))
   const now = await $.clock.now()
-  const gone = agentsOf(await readWork($)).filter(job => !ids.has(job.id) && now - (job.startedAt ?? 0) >= GRACE_MS)
-  for (const { id } of gone) {
-    begun.delete(id)
-    pulse.delete(id)
-  }
+  const gone = agentsOf(await readWork($)).filter(job => job.runId === undefined && !ids.has(job.id) && now - (job.startedAt ?? 0) >= GRACE_MS)
+  for (const { id } of gone) forget(id)
   if (gone.length) await changeWork($, one => ({ ...one, jobs: one.jobs.filter(job => !gone.some(old => old.id === job.id)) }))
   const counted = new Set(agentsOf(await readWork($)).map(job => job.id))
   for (const one of alive) {
@@ -88,7 +95,13 @@ export async function syncAgents($: EngineInterface): Promise<boolean | null> {
     if (!begun.has(one.id)) begun.set(one.id, one.startTime)
     await agentStarted($, one.id)
   }
-  return alive.length > 0
+  // after a reload nobody here remembers them, and what they do next is still to be followed
+  const ofRuns = agentsOf(await readWork($)).filter(job => job.runId !== undefined)
+  for (const { id, label, model, runId, parentId, startedAt } of ofRuns) {
+    if (!spawned.has(id)) spawned.set(id, { label, model, runId, parentId })
+    if (!begun.has(id)) begun.set(id, startedAt ?? now)
+  }
+  return alive.length + ofRuns.length > 0
 }
 
 // The session rests: no agent is left, but for those that go on by themselves. What the quota went up by stays one more minute, as any rise does.

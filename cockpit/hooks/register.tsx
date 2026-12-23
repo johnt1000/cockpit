@@ -263,16 +263,18 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // A shell or a monitor goes to the background, or Claude stops one. Only these tools: a hook on every tool changes how some behave.
+  // A shell, a monitor or a workflow goes to the background, or Claude stops one. Only these tools: a hook on every tool changes how some behave.
   // PowerShell is what Claude runs commands with on Windows, and the types Claude Code writes elsewhere do not name it: hence the pattern.
-  on('tool.run', { tool: /^(?:Bash|PowerShell|Monitor|TaskStop)$/ }, async ($, e, next) => {
+  on('tool.run', { tool: /^(?:Bash|PowerShell|Monitor|TaskStop|Workflow)$/ }, async ($, e, next) => {
     const r = await next(e)
     try {
-      const result = (r as { result?: unknown }).result as { backgroundTaskId?: string; taskId?: string; task_id?: string } | undefined
+      const result = (r as { result?: unknown }).result as { backgroundTaskId?: string; taskId?: string; task_id?: string; workflowName?: string; runId?: string } | undefined
       const { description, command } = e as { description?: string; command?: string }
       // of what runs in the background a shell gives one id, a monitor another, and what stops one a third
       if (result?.backgroundTaskId) await taskStarted($, result.backgroundTaskId, 'shell', shellLabel(description, command), e.agentId)
       if (e.tool === 'Monitor' && result?.taskId) await taskStarted($, result.taskId, 'monitor', shellLabel(description, command), e.agentId)
+      // the types Claude Code writes for a mod do not name this tool everywhere
+      if ((e.tool as string) === 'Workflow' && result?.taskId) await taskStarted($, result.taskId, 'workflow', result.workflowName ?? '', e.agentId, result.runId)
       if (e.tool === 'TaskStop' && result?.task_id) await jobEnded($, result.task_id, 'stopped')
     } catch {
       // the list of background tasks puts it right

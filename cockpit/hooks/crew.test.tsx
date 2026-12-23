@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { MESSAGES } from './i18n'
 import { BAND, linesOf, MIN, NOW, ROOM, screenOf, SLOW_MS, storing, working } from './testing'
-import { rejoined, tasksOf, workRows } from './work'
+import { ended, rejoined, settled, tasksOf, workRows } from './work'
 
 // An agent as Claude Code lists it. One with a name goes on once the turn that started it is over.
 const agent = (id: string, status: string, more: object = {}) => ({ id, status, type: 'general-purpose', kind: 'in_process_teammate', taskStatus: 'running', label: 'a summary', name: id, startTime: NOW, cwd: '/', tokenCount: 0, ...more })
@@ -77,9 +77,95 @@ test('a command in the background is named in full where there is room, with its
   expect(rows(80).at(-1)).toMatch(/… {2}shell {5}7m$/)
 })
 
+// ---------- a workflow and its agents ----------
+
+// Claude Code never lists the agents of a workflow: `agent.list` is empty all along.
+async function flowing($: any, on: any) {
+  storing(on)
+  on('agent.list', () => ({ value: [] }) as never)
+  on('tool.run', { tool: 'Workflow' }, () => ({ result: { status: 'async_launched', taskId: 'w1', runId: 'wf_1', workflowName: 'review-loop' } }) as never)
+  const base = await working($, on, { context: ROOM })
+  await $.turn.start({ turnId: 't1', text: 'hi' })
+  await $.tool.run({ tool: 'Workflow', script: '' })
+  const begin = async (id: string) => {
+    await $.agent.spawn({ prompt: id, description: `look ${id}`, subagentType: 'workflow-subagent', workflow: { runId: 'wf_1', agentIndex: 1 } })
+    await $.turn.start({ turnId: id, agentId: id, text: '' })
+  }
+  for (const id of ['a1', 'a2', 'a3']) await begin(id)
+  const notice = (status: string) => $.session.append({ door: 'queue', message: { role: 'user', content: [{ type: 'text', text: `<task-notification>\n<task-id>w1</task-id>\n<status>${status}</status>\n</task-notification>` }] } })
+  const open = async () => {
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    await ui.press({ key: 'work' })
+    await base.clock.advance(1)
+    const rows = (await screenOf(ui)).map(line => line.trim().replace(/ {2,}/g, ' | ')).filter(Boolean).slice(1)
+    await ui.press({ key: 'work' })
+    await ui.unmount()
+    return rows
+  }
+  return { ...base, begin, notice, open }
+}
+
+test('the agents of a workflow stay for as long as they work, with the session at rest and the rows opened', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
+  const { text, clock, open, complete } = await flowing($, on)
+  expect(await text(/×/)).toBe('×3')
+  await clock.advance(95_000)
+  expect(await text(/×/)).toBe('×3')
+  const rows = await open()
+  expect(rows[0]).toBe('3 agents · 1 workflow')
+  expect(rows[1]).toMatch(/^▪ Review-loop \| workflow 0\/3 \| 1m$/)
+  expect(rows.slice(2, 5).map(one => /Look a\d/.exec(one)?.[0])).toEqual(['Look a1', 'Look a2', 'Look a3'])
+  await $.classic.Stop({ background_tasks: [{ id: 'w1', type: 'workflow', description: 'Review things', name: 'review-loop' }], session_crons: [] } as never)
+  await complete('answer')
+  await $.session.state({ status: 'idle' } as never)
+  await clock.advance(MIN)
+  expect(await text(/×/)).toBe('×3')
+  // the same work is not told twice
+  expect(await text(/▪/)).toBe(undefined)
+})
+
+test('a workflow counts its agents that are over, goes by itself between two of them, and takes all along as it stops', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
+  const { text, clock, open, end, begin, notice } = await flowing($, on)
+  await clock.advance(2 * MIN)
+  await end('a1')
+  expect(await text(/×/)).toBe('×2')
+  expect((await open())[1]).toMatch(/workflow 1\/3 \| 2m$/)
+  await end('a2')
+  await end('a3')
+  expect([await text(/×/), await text(/▪/)]).toEqual([undefined, '▪1 2m'])
+  await begin('a4')
+  expect([await text(/×/), await text(/▪/)]).toEqual(['×1', undefined])
+  expect((await open())[1]).toMatch(/workflow 3\/4 \| 2m$/)
+  await notice('killed')
+  expect([await text(/×/), await text(/▪/)]).toEqual([undefined, undefined])
+})
+
+test('a workflow nobody saw start has its agents too, and says for how long it has been known', () => {
+  const later = NOW + 5 * MIN
+  const known = settled(workOf([{ id: 'a1', kind: 'agent', label: 'look', startedAt: NOW, runId: 'wf_1' }]), [{ id: 'm', type: 'monitor', description: 'Watch' }, { id: 'w1', type: 'workflow', description: 'Review', name: 'review-loop' }], NOW)
+  expect(tasksOf(known).count).toBe(0)
+  const rows = workRows(known, new Map(), [], MESSAGES.en, later, 100, 10).rows.map(row => row.map(one => one.text).join('').trim().replace(/ {2,}/g, ' | '))
+  expect(rows.slice(1).map(one => one.split(' | ')[0])).toEqual(['▪ Review-loop', '✶ Look', '▪ Watch'])
+  expect(rows[1]).toMatch(/workflow \| ~5m$/)
+  // its end takes them along, though it never told its run
+  expect(ended(known, 'w1', 'stopped', later).jobs.map(one => one.id)).toEqual(['m'])
+})
+
+test('an agent whose workflow is told to be over before it is has finished with it', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
+  const { open, end, notice } = await flowing($, on)
+  await end('a1')
+  await end('a2')
+  await notice('completed')
+  await end('a3')
+  const rows = await open()
+  expect(rows[0]).toBe('✓ 3 agents · ✓ 1 workflow')
+  expect(rows.filter(row => /^✓ Look a\d/.test(row)).length).toBe(3)
+})
+
+// ---------- what runs beside it ----------
+
 test('a monitor waits, and is not counted with what runs', () => {
-  expect(tasksOf(workOf([task('s', 'shell', 'Build', MIN), task('w', 'workflow', 'Flow', 3 * MIN), task('m', 'monitor', 'Watch', 9 * MIN)]))).toEqual({ count: 2, since: NOW - 3 * MIN })
-  expect(tasksOf(workOf([task('s', 'shell', 'Build', null)]))).toEqual({ count: 1, since: null })
+  expect(tasksOf(workOf([task('s', 'shell', 'Build', MIN), task('w', 'workflow', 'Flow', 3 * MIN), task('m', 'monitor', 'Watch', 9 * MIN)]))).toEqual({ count: 2, since: NOW - 3 * MIN, isAbout: false })
+  expect(tasksOf(workOf([task('s', 'shell', 'Build', null)]))).toEqual({ count: 1, since: null, isAbout: false })
 })
 
 test('with a command left running the band says so by itself, at rest too, and for how long', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {

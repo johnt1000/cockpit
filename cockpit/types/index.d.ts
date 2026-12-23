@@ -93,10 +93,14 @@ export type Job = {
   label: string
   // null when only the list of background tasks told of it
   startedAt: number | null
+  // since when it has been known, for one of those
+  seenAt?: number
   // what an agent runs on
   model?: string
-  // an agent of a workflow
+  // of a workflow, and of each of its agents
   runId?: string
+  // the agents of a workflow so far: begun, and over
+  run?: { begun: number; over: number }
   // the agent that started it, when one did
   parentId?: string
 }

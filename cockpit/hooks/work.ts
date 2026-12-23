@@ -30,23 +30,40 @@ export function isQuiet(one: Pulse | undefined, now: number, after = QUIET_MS): 
 
 export const agentsOf = (w: Work): Job[] => w.jobs.filter(j => j.kind === 'agent')
 
+// Whether an agent is of that workflow. The list of background tasks names a workflow without its run: alone, it has every agent no other one has.
+export function isOfRun(agent: Job, flow: Job, jobs: readonly Job[]): boolean {
+  if (agent.kind !== 'agent' || agent.runId === undefined || flow.kind !== 'workflow') return false
+  if (flow.runId !== undefined) return agent.runId === flow.runId
+  const flows = jobs.filter(j => j.kind === 'workflow')
+  return !flows.some(j => j.runId === agent.runId) && flows.filter(j => j.runId === undefined).length === 1
+}
+
 export function started(w: Work, job: Job, now: number, windows: UsageWindow[]): Work {
+  const isNew = !w.jobs.some(j => j.id === job.id)
   const jobs = [...w.jobs.filter(j => j.id !== job.id), job]
+  // its first agents may begin before the workflow is told of
+  if (job.kind === 'workflow') return { ...w, jobs: jobs.map(j => (j === job ? { ...j, run: { begun: jobs.filter(one => isOfRun(one, job, jobs)).length, over: 0 } } : j)) }
   if (job.kind !== 'agent') return { ...w, jobs }
+  if (isNew) for (const [i, j] of jobs.entries()) if (j.run && isOfRun(job, j, jobs)) jobs[i] = { ...j, run: { ...j.run, begun: j.run.begun + 1 } }
   return { ...w, jobs, from: w.from ?? windows, since: agentsOf(w).length ? w.since : now }
 }
 
 // The same end can be told more than once: only the first one counts. The shells of a workflow's agent end with it, and no
-// notice says so; those of any other agent go on.
+// notice says so; those of any other agent go on. A workflow takes along the agents it has left: its notice can come before the end of the last
+// of them, and one that is stopped says nothing of them.
 export type Outcome = 'done' | 'failed' | 'stopped'
-export function ended(w: Work, id: string, outcome: Outcome, now: number, tokens = 0): Work {
+export function ended(w: Work, id: string, outcome: Outcome, now: number, tokens = 0, tokensOf: (id: string) => number = () => 0): Work {
   const job = w.jobs.find(j => j.id === id)
   if (!job) return w
-  const jobs = w.jobs.filter(j => j !== job && (j.kind === 'agent' || j.parentId !== id || job.runId === undefined))
+  const jobs = w.jobs
+    .filter(j => j !== job && (j.kind === 'agent' || j.parentId !== id || job.runId === undefined) && !isOfRun(j, job, w.jobs))
+    .map(j => (j.run && isOfRun(job, j, w.jobs) ? { ...j, run: { ...j.run, over: j.run.over + 1 } } : j))
   if (outcome === 'stopped') return { ...w, jobs }
-  const { kind, label, model, startedAt } = job
-  const one: Ended = { id, kind, label, at: now, model, ms: startedAt === null ? undefined : now - startedAt, tokens }
-  return outcome === 'failed' ? { ...w, jobs, failed: [one, ...w.failed] } : { ...w, jobs, done: [one, ...doneOf(w, now)] }
+  const over = (it: Job, spent: number): Ended => ({ id: it.id, kind: it.kind, label: it.label, at: now, model: it.model, ms: it.startedAt === null ? undefined : now - it.startedAt, tokens: spent })
+  const one = over(job, tokens)
+  if (outcome === 'failed') return { ...w, jobs, failed: [one, ...w.failed] }
+  const last = w.jobs.filter(j => isOfRun(j, job, w.jobs)).map(j => over(j, tokensOf(j.id)))
+  return { ...w, jobs, done: [one, ...last, ...doneOf(w, now)] }
 }
 
 // What finished well stays on the rows for a minute.
@@ -82,7 +99,7 @@ export function settled(w: Work, tasks: readonly { id: string; type: string; des
   const jobs = w.jobs.filter(job => stays(job))
   for (const { id, type, description, command, name } of tasks) {
     if ((type !== 'shell' && type !== 'monitor' && type !== 'workflow') || jobs.some(j => j.id === id)) continue
-    jobs.push({ id, kind: type, label: type === 'workflow' ? clean(name || description) : shellLabel(description, command), startedAt: null })
+    jobs.push({ id, kind: type, label: type === 'workflow' ? clean(name || description) : shellLabel(description, command), startedAt: null, seenAt: now })
   }
   return { ...w, jobs }
 }
@@ -213,8 +230,9 @@ const FAILED_MAX = 3
 export const AGENT_ICON = '✶'
 // one that spends this much more than the next one stands out
 const HEAVY = 1.5
-// what runs in the background with no agent of its own to follow
-const TASK: Span = { text: '▪', color: 'inactive' }
+// what runs in the background with no agent of its own to follow, and what only waits for something to happen there
+const TASK: Span = { text: '▪' }
+const WATCH: Span = { text: '▪', isDim: true }
 
 // `tool` has a column of its own, with `words` beside it; with no tool, the words take both
 // `isName`: a folder's name, written as it is; `brief`: what the suffix says with no room for its words
@@ -239,14 +257,15 @@ function endedRow(one: Ended, hasFailed: boolean, t: Messages, now: number): Row
 function jobRow(job: Job, one: Pulse | undefined, isStuck: boolean, beat: string, t: Messages, now: number): Row {
   const step = one ? now - one.since : 0
   return {
-    mark: job.kind !== 'agent' ? TASK : isStuck ? { text: '⚠', color: 'warning' } : { text: beat, isDim: true },
+    mark: job.kind === 'monitor' ? WATCH : job.kind !== 'agent' ? TASK : isStuck ? { text: '⚠', color: 'warning' } : { text: beat, isDim: true },
     label: job.label,
     model: job.model ? modelName(job.model, t) : '',
     tool: one?.doing?.tool ?? '',
-    words: job.kind !== 'agent' ? t.work[job.kind] : one ? (one.doing ? one.doing.target : t.work.thinking) : '',
+    words: job.kind !== 'agent' ? `${t.work[job.kind]}${job.run?.begun ? ` ${job.run.over}/${job.run.begun}` : ''}` : one ? (one.doing ? one.doing.target : t.work.thinking) : '',
     suffix: step >= 60_000 ? ` · ${age(step)}` : '',
     color: isStuck ? 'warning' : undefined,
-    time: job.startedAt === null ? '' : age(now - job.startedAt),
+    // since it is known, where nobody saw it start: it has been at it for longer, and the first minute of that says nothing
+    time: job.startedAt !== null ? age(now - job.startedAt) : now - (job.seenAt ?? now) >= 60_000 ? `~${age(now - (job.seenAt ?? now))}` : '',
     tokens: one?.tokens ?? 0,
   }
 }
@@ -350,8 +369,10 @@ export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: read
   const dim = (text: string) => fit([{ text: `  ${text}`, isDim: true }], columns)
   const parents = parentsOf(w)
   const isStuck = (j: Job) => j.kind === 'agent' && !parents.has(j.id) && isQuiet(pulse.get(j.id), now)
-  const rank = (j: Job) => (j.kind !== 'agent' ? 2 : isStuck(j) ? 0 : 1)
-  const jobs = [...w.jobs].sort((a, b) => rank(a) - rank(b) || (a.startedAt ?? Number.MAX_VALUE) - (b.startedAt ?? Number.MAX_VALUE))
+  // a workflow comes before the agents at work, which are mostly its own, and what only waits comes last
+  const rank = (j: Job) => (isStuck(j) ? 0 : { workflow: 1, agent: 2, shell: 3, monitor: 4 }[j.kind])
+  const since = (j: Job) => j.startedAt ?? j.seenAt ?? Number.MAX_VALUE
+  const jobs = [...w.jobs].sort((a, b) => rank(a) - rank(b) || since(a) - since(b))
   const total = w.failed.length + jobs.length + wakes.length
   const own = [
     ...w.failed.slice(0, FAILED_MAX).map(one => endedRow(one, true, t, now)),
@@ -405,9 +426,10 @@ export function turnSign(turn: Turn, now: number): { text: string; isQuiet: bool
 
 // ---------- what runs in the background ----------
 
-// Commands and workflows with no agent of their own to follow: how many, and since when the first of them. A monitor is left out: it waits.
-export function tasksOf(w: Work): { count: number; since: number | null } {
-  const all = w.jobs.filter(job => job.kind === 'shell' || job.kind === 'workflow')
-  const starts = all.flatMap(job => (job.startedAt === null ? [] : [job.startedAt]))
-  return { count: all.length, since: starts.length ? Math.min(...starts) : null }
+// Commands, and workflows with none of their agents at work to follow: how many, and since when the first of them. A monitor is left out: it waits.
+export function tasksOf(w: Work): { count: number; since: number | null; isAbout: boolean } {
+  const all = w.jobs.filter(job => job.kind === 'shell' || (job.kind === 'workflow' && !w.jobs.some(one => isOfRun(one, job, w.jobs))))
+  const known = all.map(job => ({ at: job.startedAt ?? job.seenAt ?? null, isAbout: job.startedAt === null })).filter((one): one is { at: number; isAbout: boolean } => one.at !== null)
+  const first = known.sort((a, b) => a.at - b.at)[0]
+  return { count: all.length, since: first?.at ?? null, isAbout: first?.isAbout ?? false }
 }

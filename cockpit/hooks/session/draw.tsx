@@ -184,7 +184,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const atWork = agentsOf(jobs).length
   const stuck = stuckFor(jobs, scene ? scene.pulse : pulse, now)
   const tasks = tasksOf(jobs)
-  const tasksFor = tasks.since !== null && now - tasks.since >= 60_000 ? ` ${age(now - tasks.since)}` : ''
+  const tasksFor = tasks.since !== null && now - tasks.since >= 60_000 ? ` ${tasks.isAbout ? '~' : ''}${age(now - tasks.since)}` : ''
   const failures = jobs.failed.filter(one => one.kind === 'agent').length
   const waiters = scene ? scene.waiters : await readWaiters($)
   const hasNeighbor = scene ? scene.hasNeighbor : (await readNeighbors($)) > 0
