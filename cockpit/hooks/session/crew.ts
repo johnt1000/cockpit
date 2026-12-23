@@ -60,10 +60,11 @@ export async function jobEnded($: EngineInterface, id: string, outcome: Outcome)
 }
 
 // The agents Claude Code says are at work, or null where it does not say. An agent with a name goes on once the turn that started it is over, with
-// the session at rest, and the list of background tasks has it under another id: this is the one word on all of them.
+// the session at rest, and the list of background tasks has it under another id: this is the one word on all of them. One that has finished is
+// still listed as waiting for as long as a command it left behind runs.
 async function agentsAlive($: EngineInterface): Promise<AgentInfo[] | null> {
   try {
-    return (await $.agent.list()).filter(one => one.status === 'running' || one.status === 'waiting' || one.status === 'pending')
+    return (await $.agent.list()).filter(one => one.taskStatus !== 'completed' && (one.status === 'running' || one.status === 'waiting' || one.status === 'pending'))
   } catch {
     return null
   }
@@ -90,10 +91,9 @@ export async function syncAgents($: EngineInterface): Promise<boolean | null> {
   if (gone.length) await changeWork($, one => ({ ...one, jobs: one.jobs.filter(job => !gone.some(old => old.id === job.id)) }))
   const counted = new Set(agentsOf(await readWork($)).map(job => job.id))
   for (const one of alive) {
-    if (counted.has(one.id)) continue
     if (!spawned.has(one.id)) spawned.set(one.id, { label: clean(one.name ?? one.label), model: one.model, parentId: one.parentId })
     if (!begun.has(one.id)) begun.set(one.id, one.startTime)
-    await agentStarted($, one.id)
+    if (!counted.has(one.id)) await agentStarted($, one.id)
   }
   // after a reload nobody here remembers them, and what they do next is still to be followed
   const ofRuns = agentsOf(await readWork($)).filter(job => job.runId !== undefined)

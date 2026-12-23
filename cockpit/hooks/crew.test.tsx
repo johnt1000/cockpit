@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { MESSAGES } from './i18n'
-import { BAND, linesOf, MIN, NOW, ROOM, screenOf, SLOW_MS, storing, working } from './testing'
+import { BAND, five, linesOf, MIN, NOW, reading, ROOM, screenOf, SLOW_MS, storing, week, working } from './testing'
 import { ended, rejoined, settled, tasksOf, workRows } from './work'
 
 // An agent as Claude Code lists it. One with a name goes on once the turn that started it is over.
@@ -159,6 +159,72 @@ test('an agent whose workflow is told to be over before it is has finished with 
   const rows = await open()
   expect(rows[0]).toBe('✓ 3 agents · ✓ 1 workflow')
   expect(rows.filter(row => /^✓ Look a\d/.test(row)).length).toBe(3)
+})
+
+test('a workflow the list no longer has leaves, with another one at work', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($: any, on: any) => {
+  storing(on)
+  let n = 0
+  on('agent.list', () => ({ value: [] }) as never)
+  on('tool.run', { tool: 'Workflow' }, () => ({ result: { status: 'async_launched', taskId: `w${++n}`, runId: `wf_${n}`, workflowName: `flow-${n}` } }) as never)
+  const { clock } = await working($, on, { context: ROOM })
+  await $.turn.start({ turnId: 't1', text: 'hi' })
+  await $.tool.run({ tool: 'Workflow', script: '' })
+  await $.tool.run({ tool: 'Workflow', script: '' })
+  const w = (i: number) => ({ id: `w${i}`, type: 'workflow', description: 'x', name: `flow-${i}` })
+  await clock.advance(MIN)
+  await $.classic.Stop({ background_tasks: [w(1), w(2)], session_crons: [] } as never)
+  await clock.advance(MIN)
+  await $.classic.Stop({ background_tasks: [w(2)], session_crons: [] } as never)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'work' })
+  await clock.advance(1)
+  const s = (await screenOf(ui)).join('\n')
+  expect(/low-2/.test(s)).toBe(true)
+  expect(/low-1/.test(s)).toBe(false)
+})
+
+test('an agent whose turn is over does not come back while a shell of its own runs', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($: any, on: any) => {
+  storing(on)
+  let list = [agent('a1', 'running', { kind: 'local_agent' })]
+  on('agent.list', () => ({ value: list }) as never)
+  const { text, start, end, clock } = await working($, on, { context: ROOM })
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  await start('a1')
+  list = [agent('a1', 'waiting', { kind: 'local_agent', taskStatus: 'completed' })]
+  await end('a1')
+  await clock.advance(MIN)
+  expect(await text(/×/)).toBe(undefined)
+})
+
+test('agents of a workflow that were stopped are not told as over', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($: any, on: any) => {
+  storing(on); on('agent.list', () => ({ value: [] }) as never)
+  on('tool.run', { tool: 'Workflow' }, () => ({ result: { taskId: 'w1', runId: 'wf_1', workflowName: 'review-loop' } }) as never)
+  const { clock, end, ui } = await working($, on, { context: ROOM })
+  await $.turn.start({ turnId: 't1', text: 'hi' }); await $.tool.run({ tool: 'Workflow', script: '' })
+  for (const id of ['a1', 'a2', 'a3']) { await $.agent.spawn({ prompt: id, description: `look ${id}`, subagentType: 'workflow-subagent', workflow: { runId: 'wf_1', agentIndex: 1 } }); await $.turn.start({ turnId: id, agentId: id, text: '' }) }
+  for (const id of ['a1', 'a2', 'a3']) await end(id, 'aborted')
+  await clock.advance(20 * MIN)
+  await ui.press({ key: 'work' }); await clock.advance(1); expect((await screenOf(ui)).join('\n')).not.toMatch(/3\/3/)
+})
+
+test('what the agents added leaves once the last one is over, with the session at rest', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($: any, on: any) => {
+  storing(on)
+  let list: object[] = []
+  on('agent.list', () => ({ value: list }) as never)
+  const { ui, start, end, complete, clock } = await working($, on, { context: ROOM })
+  await reading($, [five(20), week(30)])
+  await clock.advance(2 * MIN)
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  list = [agent('a1', 'running')]; await start('a1')
+  await complete('answer')
+  await $.session.state({ status: 'idle' } as never)
+  await clock.advance(MIN)
+  await reading($, [five(26), week(30)])
+  await clock.advance(2 * MIN)
+  list = [agent('a1', 'idle')]
+  await end('a1')
+  await clock.advance(10 * MIN)
+  expect((await screenOf(ui)).join(' ')).not.toMatch(/↑/)
 })
 
 // ---------- what runs beside it ----------

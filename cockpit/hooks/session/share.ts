@@ -4,14 +4,14 @@ import type { SharedQuota } from '../../types'
 import { hasLater, isOutdated, isSameAccount, isSameQuota, isTrusted, laterOf, readShared, stillKnown, toShared, toWindows } from '../band'
 import { playLevels } from './changes'
 import { wake } from './clock'
-import { syncAgents } from './crew'
+import { restWork, syncAgents } from './crew'
 import { explain } from './explain'
 import { followRhythm, tidySpent } from './ledger'
 import { syncAlerts, tellLate } from './notices'
 import { tasksOf } from '../work'
 import { arrive, isPresent, keepWatch, takeUp, tellOthers, WATCH_MS, watchPeers } from './others'
 import { closeDetail } from './rows'
-import { aside, changeIsOff, changeTick, chosen, gauge, readIsOff, readReading, readWork, save } from './state'
+import { aside, changeIsOff, changeTick, chosen, gauge, mainTurn, readIsOff, readReading, readWork, save } from './state'
 import type { Timer } from './state'
 import { armExpiry, armPace, armRise, catchUp } from './waits'
 
@@ -133,13 +133,18 @@ async function followTasks($: EngineInterface): Promise<void> {
   if (tasksOf(await readWork($)).count > 0) await changeTick($, n => (n + 1) % 1_000_000)
 }
 
+// The last of them can end with the session at rest: what the quota went up by with them is over then too.
+async function followAgents($: EngineInterface): Promise<void> {
+  if ((await syncAgents($)) === false && !mainTurn.isOpen && (await readWork($)).from) await restWork($)
+}
+
 export function startFollowing($: EngineInterface): void {
   arrive()
   shareTimer?.cancel()
   shareTimer = $.clock.every(SHARE_MS, () => {
     aside(explain($))
     // whatever was missed of the agents: one that was stopped, or that is at work with nothing here to tell of it
-    aside(syncAgents($))
+    aside(followAgents($))
     // how long a command has been running moves by the minute, and nothing else draws a band at rest
     aside(followTasks($))
     aside(followOthers($))

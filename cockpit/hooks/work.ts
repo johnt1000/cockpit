@@ -57,7 +57,7 @@ export function ended(w: Work, id: string, outcome: Outcome, now: number, tokens
   if (!job) return w
   const jobs = w.jobs
     .filter(j => j !== job && (j.kind === 'agent' || j.parentId !== id || job.runId === undefined) && !isOfRun(j, job, w.jobs))
-    .map(j => (j.run && isOfRun(job, j, w.jobs) ? { ...j, run: { ...j.run, over: j.run.over + 1 } } : j))
+    .map(j => (outcome !== 'stopped' && j.run && isOfRun(job, j, w.jobs) ? { ...j, run: { ...j.run, over: j.run.over + 1 } } : j))
   if (outcome === 'stopped') return { ...w, jobs }
   const over = (it: Job, spent: number): Ended => ({ id: it.id, kind: it.kind, label: it.label, at: now, model: it.model, ms: it.startedAt === null ? undefined : now - it.startedAt, tokens: spent })
   const one = over(job, tokens)
@@ -94,7 +94,7 @@ export function settled(w: Work, tasks: readonly { id: string; type: string; des
     (listed.has(job.id) ||
       (job.kind === 'agent' && alive?.has(job.id) === true) ||
       (job.startedAt !== null && now - job.startedAt < GRACE_MS) ||
-      (job.runId !== undefined && hasRun) ||
+      (job.kind === 'agent' && job.runId !== undefined && hasRun) ||
       (job.parentId !== undefined && stays(w.jobs.find(j => j.id === job.parentId), depth + 1)))
   const jobs = w.jobs.filter(job => stays(job))
   for (const { id, type, description, command, name } of tasks) {
