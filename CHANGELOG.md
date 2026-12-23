@@ -2,6 +2,28 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.20.0 (2026-12-23)
+
+What holds you up, and what the context is about to do.
+
+### The context
+
+- From half full on, `┤` on the line of the context is where the conversation is compacted.
+- The room left says how many more turns fit: `↓17k · ~2 turns`.
+- The part of the line the prompt cache does not hold is brighter: all of it, once the cache has expired.
+- `>200k` beside the model: with `opusplan`, plan mode goes to Sonnet in a conversation that long, whatever Claude Code names.
+- `1M → 200k` for a minute when the window changes size, and `compacting 25s` while a compaction goes on.
+- The rows of the context say what each part gained since you last looked: `↑12k`.
+
+### What holds you up
+
+- `… 45s` when nothing has come from the model for 30 seconds or more, `Bash 3m` for a tool that takes over a minute, and `2m` for a response that does.
+
+### Other sessions
+
+- `◆ storefront 12m`: how long the one that waits has done so.
+- `⇄` when another session is at work in the very folder of this one. For that, each tells the others a number made of the path of its folder, and never the path.
+
 ## 0.19.0 (2026-12-23)
 
 The quota says more where it matters: how fast it goes, where it is heading, and how long until it is back.
