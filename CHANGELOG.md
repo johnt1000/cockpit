@@ -2,6 +2,41 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.22.0 (2026-12-23)
+
+The band is alive again, it tells what needs you, and it says where the tokens went.
+
+### Alive
+
+- While Claude works the icon breathes, in color and bold, and gives the color up as soon as something else has one. A `✓` in its place says that the response ended well, until your next message or for ten minutes, and a `✗` that it failed.
+- The tool in use has its seconds (`Read 12s`, from five), agents say for how long the first of them has been at it (`×2 5m`), and the count of the context goes up each second.
+- What is alive is lit. A quota that was read is its new figure at once, and only its bar slides.
+- With the animations off and through a screen reader, a response is told from rest. A screen reader hears again that a window has reset, what it went up by and that the quota is still to come, and now a tight context and a late wake-up as well.
+- The icon stands still where a Mac asks for less motion, with nothing set in Claude Code.
+
+### What needs you
+
+- `◆ api 4m` waits for you, `✗ api 4m` failed and `✓ api 4m` finished while you were elsewhere: each state of another session has its sign. One that failed always goes by its name, and one that goes on by itself, as in a `/loop`, has not finished.
+- The rows start with what needs you, say whether a session asks for permission or waits for your answer, and have a row for this session while it responds. Something at work is always among them, however much has failed.
+- Rows closed while they were being measured no longer open again by themselves.
+- Another session shows within ten seconds rather than thirty, open rows are drawn once a second rather than twice, and over a `/clear` the others are told what goes on within seconds.
+
+### Where the tokens go
+
+- `ctrl+x j` says what your last message took: what is new, what had to be cached again and what was read again. Each agent has its new tokens since it began, in place of the size of its context.
+- `ctrl+x l` says what grew in this response, with the tool that brought most ahead of the others. When the cache had to be written again, it says when, how much and, where a change of effort, model or tools brought it, which.
+- `ctrl+x u` names the other session that used most of the 5 hours, counts a session as one over a `/clear`, and says how old the reading of the quota is after ten minutes.
+
+### Gone
+
+- The time of the whole response (`2m`): Claude Code shows it, from the start.
+- `✦` at a reset: the figure that fell, and the light that crosses it, say the same.
+- `1M → 200k`: it warned with nothing to be done about it.
+- The brighter part of the line of the context: it did not read without the README, and `❄` says it with a figure.
+- `>200k` beside the model: it is in the rows of the context, where there is room to say what it means.
+- The `↑` beside each model in `ctrl+x u`: what each message took says it better.
+- The time of `▪1` beside agents: it is in the rows, and two times in a row were one too many.
+
 ## 0.21.2 (2026-12-23)
 
 The agents of a workflow no longer vanish. Since 0.21.0 the band dropped them within half a minute, and at once when the rows were opened: it went by a list Claude Code gives a mod, which leaves them out.
