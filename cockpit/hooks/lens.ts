@@ -15,7 +15,7 @@ const LIMIT = '┆'
 const TOPS = { tools: 3, fixed: 2 }
 
 // a run of text in one tone, for the rows under the band
-export type Span = { text: string; color?: ModelColor | 'suggestion' | 'success' | 'warning' | 'error'; isDim?: boolean; isBold?: boolean }
+export type Span = { text: string; color?: ModelColor | 'text' | 'subtle' | 'suggestion' | 'success' | 'warning' | 'error'; isDim?: boolean; isBold?: boolean }
 
 export const spanWidth = (spans: readonly Span[]) => spans.reduce((n, one) => n + cellWidth(one.text), 0)
 
@@ -51,9 +51,9 @@ export function rowGaps(view: View, spare: number): number[] {
 // In the order they stand on the bar. The shading tells them apart without the color.
 const PARTS: readonly { id: LensPart; glyph: string; color: NonNullable<Span['color']> }[] = [
   { id: 'fixed', glyph: '░', color: 'inactive' },
-  { id: 'attachments', glyph: '▒', color: 'success' },
-  { id: 'messages', glyph: '▓', color: 'suggestion' },
-  { id: 'tools', glyph: '█', color: 'claude' },
+  { id: 'attachments', glyph: '▒', color: 'inactive' },
+  { id: 'messages', glyph: '▓', color: 'inactive' },
+  { id: 'tools', glyph: '█', color: 'text' },
 ]
 
 // An MCP tool is told by its own name: "mcp__server__search" would be cut before it says anything.
@@ -158,7 +158,7 @@ function lensBar(lens: Lens, length: number): Span[] {
   const tail: Span[] =
     at < 0 || at >= free.length
       ? [{ text: free, isDim: true }]
-      : [{ text: free.slice(0, at), isDim: true }, { text: LIMIT, color: 'warning' }, { text: free.slice(at + 1), isDim: true }]
+      : [{ text: free.slice(0, at), isDim: true }, { text: LIMIT, color: 'text' }, { text: free.slice(at + 1), isDim: true }]
   return [...PARTS.map(({ glyph, color }, i) => ({ text: glyph.repeat(cells[i] ?? 0), color })), ...tail].filter(one => one.text !== '')
 }
 

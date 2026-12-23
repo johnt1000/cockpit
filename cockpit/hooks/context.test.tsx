@@ -446,27 +446,25 @@ test('a screen reader turned on with the session open stills the band at the nex
 
 // ---------- the color of the model ----------
 
-test('what moves in a bar takes the color of the model, and not always that of Opus', async ($, on) => {
+test('what a bar has just gained is lit, and at rest it is as quiet as the rest', async ($, on) => {
   requests(on, [{ total: 104_000 }])
   const { clock } = await open($, on, { context: { tokens: 100_000, window: 400_000, percent: 25 }, rateLimits: [{ kind: 'five_hour', percentUsed: 10, resetsAt: at(3 * HOUR) }] })
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   const colors = async () => {
-    const all = await ui.findAll({ type: 'Text', text: /^▰+$|^\d+%$/ })
-    return [...new Set(all.map(one => one.props.color as string))].sort()
+    const all = await ui.findAll({ type: 'Text', text: /^[━╾┿┽]+$/ })
+    return all.map(one => [one.text, one.props.color, one.props.dimColor === true])
   }
   for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'claude-sonnet-5-5', messageCount: 1 } as never)) {
     // just drain the stream
   }
   await clock.advance(3_000)
   await $.turn.start({ turnId: 't2', text: 'hi' } as never)
-  // at rest or not, the levels alone have their green
-  expect(await colors()).toEqual(['success'])
+  expect(await colors()).toEqual([['╾', undefined, true], ['━╾', undefined, true]])
   await $.session.measure({ changed: ['rateLimits'], context: { tokens: 104_000, window: 400_000, percent: 26 }, rateLimits: [{ kind: 'five_hour', percentUsed: 50, resetsAt: at(3 * HOUR) }] } as never)
   await clock.advance(240)
   // the cells just gained and the figure on its way up
-  const gained = (await ui.findAll({ type: 'Text', text: /^\d+%$/ })).map(one => one.props.color)
-  expect(gained).toEqual(['ide', 'success'])
-  expect(await colors()).toEqual(['ide', 'success'])
+  expect((await colors()).some(([, color]) => color === 'text')).toBe(true)
+  expect((await ui.findAll({ type: 'Text', text: /^\d+%$/ })).map(one => one.props.bold)).toEqual([true, false])
   expect(MESSAGES.en.context).toBe('Ctx')
   await ui.unmount()
 })

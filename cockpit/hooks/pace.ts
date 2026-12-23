@@ -284,6 +284,16 @@ function namedByHours(told: Forecast, now: number, ahead: Ahead | null): Forecas
 
 // ---------- what the band says ----------
 
+// How much of a window would be used by now at an even pace, or null where its length is not known. The week goes by the hours worked, once they
+// say something: a weekend ahead leaves nothing to spare.
+export function dueShare(w: UsageWindow, now: number, rhythm: Rhythm | null = null): number | null {
+  const duration = windowDuration(w.kind)
+  const reset = resetTime(w)
+  if (duration === null || !(reset > now) || reset - now > duration) return null
+  const week = weekOf(w, now, w.kind === 'seven_day' ? hoursAhead(reset, now, rhythm) : null)
+  return 100 * (week ? week.soFar / (week.soFar + week.toCome(now)) : 1 - (reset - now) / duration)
+}
+
 // What a forecast stands on: the pace of the window, and `late`, what it rose by lately, where that runs out sooner. In the last day for the
 // week, in the last minutes for what can run out in a burst.
 function groundsOf(w: UsageWindow, now: number, rhythm: Rhythm | null) {

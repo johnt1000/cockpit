@@ -239,7 +239,7 @@ test('whoever uses most of a window on time is not warned at 70%, in words or in
     return (await ui.find({ type: 'Text', text: /^7d$/ }))?.props.color
   }
   // 85% of the week has passed
-  expect(await colorAt(78)).toBe('success')
+  expect(await colorAt(78)).toBe(undefined)
   expect(toasts).toEqual([])
   expect(await colorAt(88)).toBe('warning')
   expect(toasts.length).toBe(1)
@@ -257,7 +257,12 @@ test('the session the person is at tells what another one read, and that one kee
   held.quota = { at: NOW + 1_000, windows: [five(92), week(40)] }
   await clock.advance(30_100)
   expect(toasts).toEqual([notice(92, LEFT, 30_000)])
-  expect((await ui.find({ type: 'Text', text: /^5h$/ }))?.props.inverse).toBe(true)
+  // the light crosses it, once
+  const isLit = async () => (await ui.findAll({ type: 'Text', text: /./ })).some(one => one.props.color === 'text' && one.props.bold === true && /^(5h?|h|[━╾┿]+|9?2?%)$/.test(one.text))
+  await clock.advance(240)
+  expect(await isLit()).toBe(true)
+  await clock.advance(1_500)
+  expect(await isLit()).toBe(false)
   expect(held.told).toEqual([mark(90)])
   await ui.unmount()
 })

@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Activity, Detail, Doing, Effect, Reading, Rhythm, Work } from '../../types'
+import { plain } from '../band'
 import { MESSAGES } from '../i18n'
 import type { Locale, Messages } from '../i18n'
 import { NONE } from '../work'
@@ -103,7 +104,9 @@ export function changeTick($: EngineInterface, change: (previous: number) => num
 }
 
 // What the person chose. A screen reader stills the band with the session open, so this is looked up at each use and handed to no timer.
-export const chosen: { hasAlerts: boolean; isAnimated: boolean } = { hasAlerts: true, isAnimated: true }
+export const chosen: { hasAlerts: boolean; isAnimated: boolean; isPlain: boolean } = { hasAlerts: true, isAnimated: true, isPlain: false }
+// what is written, in the signs the person chose
+export const signed = (text: string): string => (chosen.isPlain ? plain(text) : text)
 
 // How many steps the clock has taken since the band was last drawn where it can be seen: on a terminal, and not collapsed.
 export const sight: { ticks: number; site: string | null; isRefused: boolean } = { ticks: 0, site: null, isRefused: false }

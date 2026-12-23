@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { cellWidth, contextCount, freedLast, liveContext, modelName, timeLabel, topLevel } from './band'
+import { cellWidth, contextCount, freedLast, liveContext, modelName, timeLabel, topLevel, resetLabel } from './band'
 import { LOCALES, MESSAGES } from './i18n'
 import { answering, bandAt, five, HOUR, limits, NOW, open, reading, ROOM, screenOf, week } from './testing'
 
@@ -26,20 +26,20 @@ for (const language of LOCALES) {
 }
 
 test('one warning alone leaves the bars where they are, and the words come back with the room', { options: { animations: false } }, async ($, on) => {
+  const [reset = '', end = ''] = [4.9, 30].map(hours => resetLabel(NOW + hours * HOUR, NOW, MESSAGES.en))
   await open($, on, { context: { tokens: 89_000, window: 400_000, percent: 22 }, rateLimits: [five(3, 4.9), week(45, 30)] })
   const seen = async (columns: number) => {
     const ui = await $.ui.mount(bandAt(columns))
-    const texts = (await ui.findAll({ type: 'Text' })).map(one => one.text).filter(text => /◌|↺|400k/.test(text))
-    const bars = (await ui.findAll({ type: 'Text', text: /▱/ })).length
+    const texts = (await ui.findAll({ type: 'Text' })).map(one => one.text).filter(text => /◌|400k/.test(text) || [reset, end].includes(text))
+    const bars = (await ui.findAll({ type: 'Text', text: /─/ })).length
     const width = await widthOf(ui, 5)
     await ui.unmount()
     return { texts, bars, fits: width <= columns }
   }
-  const [reset, end] = [4.9, 30].map(hours => `↺ ${timeLabel(NOW + hours * HOUR, NOW, MESSAGES.en)}`)
-  expect(await seen(120)).toEqual({ texts: [reset, '◌ ~45% will go unused', end, '89.0k/400k'], bars: 3, fits: true })
-  expect(await seen(100)).toEqual({ texts: [reset, '◌ ~45%', end], bars: 3, fits: true })
-  expect(await seen(75)).toEqual({ texts: [reset, '◌ ~45%'], bars: 3, fits: true })
-  expect(await seen(55)).toEqual({ texts: ['◌ ~45%'], bars: 0, fits: true })
+  expect(await seen(120)).toEqual({ texts: [reset, '◌ ~45% will go unused', end, '89.0k/400k'], bars: 4, fits: true })
+  expect(await seen(80)).toEqual({ texts: [reset, '◌ ~45%', end], bars: 4, fits: true })
+  expect(await seen(73)).toEqual({ texts: [reset, '◌ ~45%', end], bars: 3, fits: true })
+  expect(await seen(50)).toEqual({ texts: ['◌ ~45%'], bars: 0, fits: true })
 })
 
 for (const language of LOCALES) {
@@ -69,13 +69,13 @@ for (const language of LOCALES) {
 // where the words are wide, one of the two resets fits and not both
 test('with both windows about to run out, the reset of the week gives way before that of the 5 hours', { options: { language: 'ko', animations: false } }, async ($, on) => {
   await open($, on, { context: ROOM, rateLimits: [five(62, 4), week(70)] })
-  const ui = await $.ui.mount(bandAt(75))
+  const ui = await $.ui.mount(bandAt(68))
   const reset = `↺ ${timeLabel(NOW + 4 * HOUR, NOW, MESSAGES.ko)}`
   expect((await ui.findAll({ type: 'Text', text: /↺/ })).map(one => one.text)).toEqual([reset])
   expect(cellWidth((await screenOf(ui)).at(-1) ?? '') <= 75).toBe(true)
 })
 
-test('the word of the effort gives way to the reset beside a ⚠ and to the bars, and its sign stays', { options: { animations: false } }, async ($, on) => {
+test('the space between the items goes first, then the bars get shorter, then goes the reset of the week, and the sign of the effort stays', { options: { animations: false } }, async ($, on) => {
   const context = { tokens: 89_000, window: 400_000, percent: 22 }
   const { clock } = await open($, on, { context, rateLimits: [five(10, 4), week(47)] })
   const lineAt = async (columns: number) => {
@@ -84,30 +84,30 @@ test('the word of the effort gives way to the reset beside a ⚠ and to the bars
     await ui.unmount()
     return line
   }
-  const [reset, end] = [4, 90].map(hours => `↺ ${timeLabel(NOW + hours * HOUR, NOW, MESSAGES.en)}`)
-  // with nothing to warn of, what goes at 80 columns is the reset of the week: that of the 5 hours stays, and the word has its room
-  expect(await lineAt(75)).toBe(`✻ Opus 5.5  ◕ High  5h ▰▱▱▱▱ 10% ${reset}  7d ▰▰▱▱▱ 47%  Ctx ▰▱▱▱▱ 22%`)
-  expect(await lineAt(62)).toBe('✻ Opus 5.5  ◕ High  5h ▰▱▱▱▱ 10%  7d ▰▰▱▱▱ 47%  Ctx ▰▱▱▱▱ 22%')
-  // from where the sign alone is what keeps them
-  expect(await lineAt(77)).toBe(`✻ Opus 5.5  ◕  5h ▰▱▱▱▱ 10% ${reset}  7d ▰▰▱▱▱ 47% ${end}  Ctx ▰▱▱▱▱ 22%`)
+  const [reset, end] = [4, 90].map(hours => resetLabel(NOW + hours * HOUR, NOW, MESSAGES.en))
+  expect(await lineAt(120)).toBe(`✻ Opus 5.5 ◕    5h ╾┼──── 10% ${reset}    7d ━━┿─── 47% ${end}    Ctx ━╾──── 22% 89.0k/400k`)
+  expect(await lineAt(80)).toBe(`✻ Opus 5.5 ◕  5h ╾┼──── 10% ${reset}  7d ━━┿─── 47% ${end}  Ctx ━╾──── 22% 89.0k/400k`)
+  expect(await lineAt(70)).toBe(`✻ Opus 5.5 ◕  5h ╾┼──── 10% ${reset}  7d ━━┿─── 47% ${end}  Ctx ━╾──── 22%`)
+  // that of the 5 hours stays longer
+  expect(await lineAt(64)).toBe(`✻ Opus 5.5 ◕  5h ┽─── 10% ${reset}  7d ━┿── 47% ${end}  Ctx ━─── 22%`)
+  expect(await lineAt(59)).toBe(`✻ Opus 5.5 ◕  5h ┽─── 10% ${reset}  7d ━┿── 47%  Ctx ━─── 22%`)
+  expect(await lineAt(54)).toBe('✻ Opus 5.5 ◕  5h ┽─── 10%  7d ━┿── 47%  Ctx ━─── 22%')
 
   await reading($, [five(62, 4), week(47)], context)
   await clock.advance(61_000)
   // with room it says "⚠ out 22:43"
   const out = `⚠ ${/\d\d:\d\d/.exec((await lineAt(120)).split('⚠')[1] ?? '')?.[0]}`
-  expect(await lineAt(75)).toBe(`✻ Opus 5.5  ◕  5h ▰▰▰▱▱ 62% ${out} ${reset}  7d ▰▰▱▱▱ 47%  Ctx ▰▱▱▱▱ 22%`)
-  // once the bars are gone there is room for the word again
-  expect(await lineAt(62)).toBe(`✻ Opus 5.5  ◕ High  5h 62% ${out} ${reset}  7d 47%  Ctx 22%`)
-  // and where nothing else is left to give up, the sign alone stands for the effort
-  expect(await lineAt(40)).toBe(`✻ Opus 5.5  ◕  5h 62% ${out}  7d 47%  Ctx 22%`)
+  expect(await lineAt(75)).toBe(`✻ Opus 5.5 ◕  5h ┿━╾─ 62% ${out} ↺ ${reset}  7d ━┿── 47% ${end}  Ctx ━─── 22%`)
+  expect(await lineAt(62)).toBe(`✻ Opus 5.5 ◕  5h 62% ${out} ↺ ${reset}  7d 47%  Ctx 22%`)
+  expect(await lineAt(40)).toBe(`✻ Opus 5.5 ◕  5h 62% ${out}  7d 47%  Ctx 22%`)
 })
 
 test('the sentence that stands for the quota gives way where it does not fit', async ($, on) => {
   await open($, on, { context: ROOM })
   // and takes no room then from what stays
   for (const [columns, line] of [
-    [90, '✻ Opus 5.5  ◕ High  Quota: shows up after the first response  Ctx ▰▱▱▱▱ 25% 100.0k/400k'],
-    [50, '✻ Opus 5.5  ◕ High  Ctx ▰▱▱▱▱ 25%'],
+    [90, '✻ Opus 5.5 ◕    Quota: shows up after the first response    Ctx ━╾──── 25% 100.0k/400k'],
+    [50, '✻ Opus 5.5 ◕  Ctx ━╾──── 25%'],
   ] as const) {
     const ui = await $.ui.mount(bandAt(columns))
     expect((await screenOf(ui)).at(-1)).toBe(line)
@@ -127,12 +127,12 @@ test('a context that is an estimate says so with its count or, with no room for 
     return line
   }
   await reading($, [five(10, 4)], { window: 400_000 })
-  expect(await lineAt(100)).toMatch(/ {2}Ctx ▰▱▱▱▱ 14% ~56\.0k\/400k$/)
-  expect(await lineAt(50)).toMatch(/ {2}Ctx ▰▱▱▱▱ ~14%$/)
+  expect(await lineAt(100)).toMatch(/ {2}Ctx ━───── 14% ~56\.0k\/400k$/)
+  expect(await lineAt(50)).toMatch(/ {2}Ctx ━───── ~14%$/)
   // measured again, it is one no more
   session.context = { tokens: 60_000, window: 400_000, percent: 15 }
   await reading($, [five(10, 4)], session.context)
-  expect(await lineAt(50)).toMatch(/ {2}Ctx ▰▱▱▱▱ 15%$/)
+  expect(await lineAt(50)).toMatch(/ {2}Ctx ━───── 15%$/)
 })
 
 test('the narrowest band gives up what each window rose by, then the reset beside a ⚠, and no warning', { options: { animations: false } }, async ($, on) => {
@@ -151,7 +151,7 @@ test('the narrowest band gives up what each window rose by, then the reset besid
   expect(await lineAt(50)).toMatch(/5h 48% ⚠ \d\d:\d\d {2}7d 41% {2}Ctx 25%$/)
 })
 
-test('little room before a compaction is told on the narrowest band, in the color of a warning', { options: { animations: false } }, async ($, on) => {
+test('little room before a compaction is told on the narrowest band, in the color of its level', { options: { animations: false } }, async ($, on) => {
   let total = 0
   on('turn.step', answering(() => total))
   const { step, complete } = await open($, on, { context: { tokens: 250_000, window: 400_000, percent: 63, breakdown: limits(400_000, 340_000) } })
@@ -163,7 +163,7 @@ test('little room before a compaction is told on the narrowest band, in the colo
   }
   for (const columns of [120, 30]) {
     const ui = await $.ui.mount(bandAt(columns))
-    expect((await ui.findAll({ type: 'Text', text: /↓/ })).map(one => [one.text, one.props.color])).toEqual([['⚠ ↓10k', 'warning']])
+    expect((await ui.findAll({ type: 'Text', text: /↓/ })).map(one => [one.text, one.props.color])).toEqual([['⚠ ↓10k', 'error']])
     await ui.unmount()
   }
 })
@@ -206,8 +206,8 @@ test('the address of an inference profile leaves the band in one line', { option
   on('turn.step', answering(() => 100_000))
   const { step } = await open($, on, { context: ROOM })
   await step(PROFILE, 'high')
-  const ui = await $.ui.mount(bandAt(80))
-  expect((await screenOf(ui)).at(-1)).toBe('✻ abcdef123456  ◕ High  Ctx ▰▱▱▱▱ 25%')
+  const ui = await $.ui.mount(bandAt(40))
+  expect((await screenOf(ui)).at(-1)).toBe('✻ abcdef123456 ◕  Ctx ━╾──── 25%')
 })
 
 test('what a window rose by takes the color of a warning only beside one', { options: { animations: false } }, async ($, on) => {
@@ -225,7 +225,7 @@ test('where not even the least fits, no item is broken: whole ones go to a secon
   // the test kit draws no terminal: what Claude Code does with it was looked at in one
   const ui = await $.ui.mount(bandAt(40))
   const [band] = ((await ui.drawn()) as { children: { props: object }[] }).children
-  expect(band?.props).toMatchObject({ flexWrap: 'wrap', columnGap: 'md' })
+  expect(band?.props).toMatchObject({ flexWrap: 'wrap', columnGap: 2 })
   await ui.unmount()
 })
 
@@ -246,7 +246,7 @@ test('a quota that is used up tells until when, on the narrowest band', async ($
   for (const columns of [120, 40]) {
     const ui = await $.ui.mount(bandAt(columns))
     const resets = await ui.findAll({ type: 'Text', text: /↺/ })
-    expect(resets.map(one => [one.text, one.props.color])).toEqual(columns === 120 ? [[reset, 'error'], [`↺ ${timeLabel(NOW + 90 * HOUR, NOW, MESSAGES.en)}`, undefined]] : [[reset, 'error']])
+    expect(resets.map(one => [one.text, one.props.color])).toEqual(columns === 120 ? [[reset, 'error'], [`↺ ${resetLabel(NOW + 90 * HOUR, NOW, MESSAGES.en)}`, undefined]] : [[reset, 'error']])
     await ui.unmount()
   }
   // with both used up, the one that comes back first frees nothing
@@ -266,3 +266,22 @@ test('of the windows used up, the last to come back is the one that counts', () 
   expect(freedLast([five(100), { ...week(100), kind: 'seven_day_fable' }])?.kind).toBe('five_hour')
   expect(freedLast([{ kind: 'five_hour', percentUsed: 100 }])).toBe(null)
 })
+
+// at rest, on a wide terminal: what the band took before 0.18.0 in each language
+for (const [language, most] of [['en', 92], ['pt-BR', 92], ['es', 92], ['fr', 93], ['de', 91], ['ja', 100], ['zh-CN', 94], ['ko', 98]] as const) {
+  test(`at rest the band is no wider than it used to be, in ${language}, and on 80 columns a warning leaves the bars`, { options: { language, animations: false } }, async ($, on) => {
+    await open($, on, { context: { tokens: 120_000, window: 400_000, percent: 30 }, rateLimits: [five(8, 4), week(45, 60)] })
+    const lineAt = async (columns: number) => {
+      const ui = await $.ui.mount(bandAt(columns))
+      const line = (await screenOf(ui)).at(-1) ?? ''
+      await ui.unmount()
+      return line
+    }
+    expect(cellWidth(await lineAt(200)) <= most).toBe(true)
+    await reading($, [five(62, 2.5), week(45, 60)], { tokens: 120_000, window: 400_000, percent: 30 })
+    const narrow = await lineAt(75)
+    expect(cellWidth(narrow) <= 75).toBe(true)
+    // the name of the context alone takes twelve cells in Japanese
+    if (language !== 'ja') expect(narrow).toMatch(/5h [━╾─┿┽┼]{4} 62% ⚠ /)
+  })
+}

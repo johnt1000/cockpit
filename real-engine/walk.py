@@ -98,12 +98,12 @@ def figures(box, check):
     one.type(f'say hi ;; {limits(62)} ;; tokens 120000 ;; cache')
     check.shows('a response: the quota, when it runs out and resets, the context', one, rf'5h \S+ 62% ⚠ (out )?{CLOCK} ↺ {CLOCK}.* 7d \S+ 45%.* Ctx \S+ \d+% 120\.0k')
     one.type('/effort low')
-    check.shows('the effort given to /effort', one, r'◔ Low')
+    check.shows('the effort given to /effort', one, r' ◔ ')
     one.type(f'say hi ;; {limits(92, 46)} ;; tokens 130000 ;; cache')
     check.shows('the notice at 90% says when the quota runs out', one, rf'5h at 92%, runs out {CLOCK}, resets {CLOCK}', one.flat)
     one.box.wait(2)
     one.type('/compact')
-    check.shows('after a compaction the context is told, as an estimate', one, r'Ctx \S+ \d+% ~\d')
+    check.shows('after a compaction the context is told, as an estimate', one, r'Ctx \S+\s+\d+% ~\d')
     one.box.wait(2)
     one.type('fail')
     check.shows('a response that fails has a sign', one, r'^✗ ')
@@ -116,14 +116,14 @@ def figures(box, check):
 def narrow(box, check):
     one = box.session(cols=80)
     one.type(f'say hi ;; {limits(62)} ;; tokens 120000 ;; cache')
-    check.shows('80 columns: the reset stays beside the warning, and the context on the same row', one, rf'⚠ (out )?{CLOCK} ↺ {CLOCK}.*Ctx \S+ \d+%')
+    check.shows('80 columns: the bars and the reset stay beside the warning, and the context on the same row', one, rf'5h [━╾─┿┽┼]+ 62% ⚠ (out )?{CLOCK} ↺ {CLOCK}.*Ctx [━╾─]+ \d+%')
 
 
 @part
 def resting(box, check):
     one = box.session(cols=80)
     one.type(f'say hi ;; {limits(10)} ;; tokens 120000 ;; cache')
-    check.shows('80 columns at rest: the reset of the 5 hours stays, and that of the week gives way', one, rf'5h \S+ 10% ↺ {CLOCK}\s+7d \S+ 45%\s+Ctx \S+ \d+%')
+    check.shows('80 columns at rest: when both windows reset, and the context on the same row', one, rf'5h \S+ 10% {CLOCK}\s+7d \S+ 45% \S+\s+Ctx \S+ \d+%')
 
 
 @part
@@ -153,7 +153,7 @@ def rewind(box, check):
     one.key(b'\x1b[A', 0.8)
     one.key(b'\r', 2)
     one.key(b'\r', 3)
-    check.shows('a rewind leaves the context as an estimate', one, r'Ctx \S+ \d+% ~')
+    check.shows('a rewind leaves the context as an estimate', one, r'Ctx \S+\s+\d+% ~')
     # the message taken back is in the box again
     one.key(b'\x15', 0.5)
     one.type('/model haiku')

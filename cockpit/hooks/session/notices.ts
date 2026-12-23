@@ -72,11 +72,11 @@ async function announceRisen($: EngineInterface, risen: readonly Risen[], now: n
   if (!(await mayTell($))) return
   for (const { id, percent, window } of risen) {
     if (!window) tell($, wordsOf(t.alert, { label: t.contextName, percent: String(Math.round(percent)) }))
-    if (chosen.isAnimated) await play($, { kind: 'blink', id, startedAt: now })
+    if (chosen.isAnimated) await play($, { kind: 'glint', id, startedAt: now })
   }
 }
 
-// An item that crosses its first level or its second blinks in every session, and is told once.
+// An item that crosses its first level or its second is lit in every session, and is told once.
 export async function syncAlerts($: EngineInterface, before: Reading | null, after: Reading, now: number, role: Role): Promise<void> {
   const risen = await recordLevels($, before, after, now)
   if (role === 'opening') return
@@ -125,7 +125,7 @@ async function tellQuota($: EngineInterface, now: number, isReader: boolean, ris
       ? wordsOf(words.time ? t.alertReset : t.alert, words)
       : wordsOf(!words.time ? t.alertPace : levelOf(w) === PACED ? t.alertPaceReset : t.alertOut, { ...words, out: runsOutLabel(out, now, t) })
     tell($, text)
-    if (chosen.isAnimated) await play($, { kind: 'blink', id: w.kind, startedAt: now })
+    if (chosen.isAnimated) await play($, { kind: 'glint', id: w.kind, startedAt: now })
   }
   const sayAlone = async (list: readonly UsageWindow[]): Promise<void> => {
     if (isReader) for (const w of list) await say(w)

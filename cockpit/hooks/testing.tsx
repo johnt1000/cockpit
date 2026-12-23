@@ -92,7 +92,7 @@ export function wallOf(on: any) {
 }
 
 // What a drawing puts on the terminal, line by line: its boxes in a row or a column, with their gaps and margins.
-type Drawn = { type?: string; props?: { flexDirection?: string; gap?: string; columnGap?: string; marginTop?: number; marginLeft?: number }; children?: unknown }
+type Drawn = { type?: string; props?: { flexDirection?: string; gap?: string | number; columnGap?: string | number; marginTop?: number; marginLeft?: number }; children?: unknown }
 const GAPS: Record<string, string> = { xs: ' ', md: '  ' }
 function linesDrawn(one: unknown): string[] {
   if (typeof one === 'string' || typeof one === 'number') return [String(one)]
@@ -100,7 +100,8 @@ function linesDrawn(one: unknown): string[] {
   if (typeof one !== 'object' || one === null) return []
   const { props = {}, children } = one as Drawn
   const kids = (Array.isArray(children) ? children.flat(3) : [children]).map(linesDrawn).filter(lines => lines.length > 0)
-  const lines = props.flexDirection === 'column' ? kids.flat() : kids.length ? [kids.map(kid => kid.join('')).join(GAPS[props.gap ?? props.columnGap ?? ''] ?? '')] : []
+  const gap = props.gap ?? props.columnGap ?? ''
+  const lines = props.flexDirection === 'column' ? kids.flat() : kids.length ? [kids.map(kid => kid.join('')).join(typeof gap === 'number' ? ' '.repeat(gap) : (GAPS[gap] ?? ''))] : []
   return [...Array.from({ length: props.marginTop ?? 0 }, () => ''), ...lines.map(line => ' '.repeat(props.marginLeft ?? 0) + line)]
 }
 export const screenOf = async (ui: any): Promise<string[]> => linesDrawn(await ui.drawn())

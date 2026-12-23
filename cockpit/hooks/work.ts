@@ -1,5 +1,5 @@
 import type { Activity, Doing, Ended, Job, JobKind, Peer, UsageWindow, Wake, Work } from '../types'
-import { cellWidth, isActive, isSameWindow, modelName, shortTokens, timeLabel, modelColor, wakeLabel } from './band'
+import { cellWidth, isActive, isSameWindow, modelName, shortTokens, timeLabel, wakeLabel } from './band'
 import type { Messages } from './i18n'
 import { fit, toolName } from './lens'
 import type { Span, View } from './lens'
@@ -216,15 +216,14 @@ const TASK: Span = { text: '▪', color: 'inactive' }
 
 // `tool` has a column of its own, with `words` beside it; with no tool, the words take both
 // `isName`: a folder's name, written as it is; `brief`: what the suffix says with no room for its words
-type Row = { mark: Span; isName?: boolean; label: string; model: string; modelTone?: Span['color']; tool: string; words: string; suffix: string; brief?: string; color?: Span['color']; time: string; tokens: number }
+type Row = { mark: Span; isName?: boolean; label: string; model: string; tool: string; words: string; suffix: string; brief?: string; color?: Span['color']; time: string; tokens: number }
 const BLANK: Omit<Row, 'mark' | 'label'> = { model: '', tool: '', words: '', suffix: '', time: '', tokens: 0 }
 
 function endedRow(one: Ended, hasFailed: boolean, t: Messages, now: number): Row {
   return {
-    mark: hasFailed ? { text: '✗', color: 'error' } : { text: '✓', color: 'success' },
+    mark: hasFailed ? { text: '✗', color: 'error' } : { text: '✓', isDim: true },
     label: one.label,
     model: one.model ? modelName(one.model, t) : '',
-    modelTone: modelColor(one.model),
     tool: '',
     words: `${hasFailed ? t.work.failed : t.work.done} ${timeLabel(one.at, now, t)}`,
     suffix: '',
@@ -238,10 +237,9 @@ function endedRow(one: Ended, hasFailed: boolean, t: Messages, now: number): Row
 function jobRow(job: Job, one: Pulse | undefined, isStuck: boolean, beat: string, t: Messages, now: number): Row {
   const step = one ? now - one.since : 0
   return {
-    mark: job.kind !== 'agent' ? TASK : isStuck ? { text: '⚠', color: 'warning' } : { text: beat, color: modelColor(job.model) },
+    mark: job.kind !== 'agent' ? TASK : isStuck ? { text: '⚠', color: 'warning' } : { text: beat, isDim: true },
     label: job.label,
     model: job.model ? modelName(job.model, t) : '',
-    modelTone: modelColor(job.model),
     tool: one?.doing?.tool ?? '',
     words: job.kind !== 'agent' ? t.work[job.kind] : one ? (one.doing ? one.doing.target : t.work.thinking) : '',
     suffix: step >= 60_000 ? ` · ${age(step)}` : '',
@@ -260,12 +258,12 @@ function wakeRow(one: Wake, t: Messages, now: number): Row {
 
 function peerRow(one: Peer, t: Messages, now: number): Row {
   const isWaiting = one.status === 'waiting'
-  const row = { ...BLANK, isName: true, label: one.name, model: one.model ? modelName(one.model, t) : '', modelTone: modelColor(one.model), time: age(now - one.since) }
+  const row = { ...BLANK, isName: true, label: one.name, model: one.model ? modelName(one.model, t) : '', time: age(now - one.since) }
   // held by the quota: with the sign the band has for when it comes back
   if (one.freeAt !== undefined && isHeld(one, now)) return { ...row, mark: { text: '✗', color: 'error' }, words: `↺ ${timeLabel(one.freeAt, now, t)}` }
   if (one.failedAt !== undefined && one.freeAt === undefined) return { ...row, mark: { text: '✗', color: 'error' }, words: `${t.work.failed} ${timeLabel(one.failedAt, now, t)}`, color: 'error' }
   if (isWaiting) return { ...row, mark: { text: '◆', color: 'warning' }, words: t.work.waiting, color: 'warning' }
-  const mark: Span = { text: '▸', color: 'suggestion' }
+  const mark: Span = { text: '▸', isDim: true }
   // its agents go on by themselves
   if (!one.isInTurn) return { ...row, mark, words: one.agents ? countOf('agent', one.agents, t) : '' }
   const crew = one.agents ? { suffix: ` · ${countOf('agent', one.agents, t)}`, brief: ` · ×${one.agents}` } : {}
@@ -312,8 +310,7 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
     const room = Math.min(doing, left - size.model - size.time - size.tokens)
     const tone: Pick<Span, 'color' | 'isDim'> = one.color ? { color: one.color } : { isDim: true }
     const spans: Span[] = [...head, { text: padded(one.isName ? one.label : capital(one.label), label) }]
-    // in the color of its family, as everywhere a model is named
-    if (size.model) spans.push({ text: `  ${padded(one.model, size.model - 2)}`, color: one.modelTone ?? 'claude' })
+    if (size.model) spans.push({ text: `  ${padded(one.model, size.model - 2)}`, isDim: true })
     spans.push({ text: '  ' })
     const inTool = Math.min(room, besideTool(one))
     if (inTool) spans.push({ text: padded(one.tool, inTool), ...(one.color ? { color: one.color } : {}) })

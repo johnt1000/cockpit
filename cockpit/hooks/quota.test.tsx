@@ -1,9 +1,9 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Rhythm, UsageWindow } from '../types'
-import { answeredAt, bar, emptied, isCarriedOn, isOldReading, isOutdated, isSameAccount, lastRead, laterOf, PACED, quotaLevel, runsOutLabel, stillKnown, timeLabel, toShared, toWindows, windowName } from './band'
+import { answeredAt, bar, emptied, isCarriedOn, isOldReading, isOutdated, isSameAccount, lastRead, laterOf, PACED, quotaLevel, runsOutLabel, stillKnown, timeLabel, toShared, toWindows, windowName, resetLabel } from './band'
 import { MESSAGES } from './i18n'
-import { burstEta, forecast as forecastOf, isOnCourse, paceEta, paceStaleAt, staleAt as staleOf, unusedShare, withReading, withStep } from './pace'
+import { burstEta, dueShare, forecast as forecastOf, isOnCourse, paceEta, paceStaleAt, staleAt as staleOf, unusedShare, withReading, withStep } from './pace'
 import { answering, at, BAND, bandAt, five, HOUR, MIN, NOW, open, reading, ROOM, screenOf, slotsOf, SLOW_MS, storing, usageOf, wallOf, week } from './testing'
 
 // what the band says and, beside it, until when that holds, which only the timer asks for
@@ -348,10 +348,10 @@ test('a burst takes three readings, eight points and a window about to run out',
 
 test('what is written as 100% is used up in every sign: a full bar, and nothing left to run out', () => {
   const almost = { ...windowOf('five_hour', 99.6, 1.5), recent: seen([19, 60], [10, 80], [0, 99.6]) }
-  expect(bar(99.6).filled).toBe('▰▰▰▰▰')
+  expect(bar(99.6)).toEqual([{ text: '━━━━━━', tone: 'filled' }])
   expect(forecast(almost, NOW).out).toBe(null)
   expect(paceEta({ ...almost, percentUsed: 99.4 }, NOW) === null).toBe(false)
-  expect(bar(99.4).filled).toBe('▰▰▰▰')
+  expect(bar(99.4)).toEqual([{ text: '━━━━━╾', tone: 'filled' }])
 })
 
 test('each window keeps the sign of its rise for a minute of its own', { options: { animations: false } }, async ($, on) => {
@@ -487,11 +487,11 @@ test('a session left idle over both resets follows the others again', { options:
   // the next week resets at the same hour, seven days later
   held.quota = { at: await clock.now(), windows: [five(62, 7), week(9, 170)] }
   await clock.advance(31_000)
-  expect([await text(/62%$/), await text(/^9%$/)]).toEqual(['62%', '9%'])
+  expect([await text(/62%$/), await text(/^\s9%$/)]).toEqual(['62%', '\u00a09%'])
   // that of another account does not come in
   held.quota = { at: (await clock.now()) + 1, windows: [five(5, 7.5), week(3, 190)] }
   await clock.advance(31_000)
-  expect(await text(/^9%$/)).toBe('9%')
+  expect(await text(/^\s9%$/)).toBe('\u00a09%')
 })
 
 test('one account is known by its weekly reset, before and after it passes', () => {
@@ -544,7 +544,7 @@ const answeredBefore = (minutes: number) => ({ isWarm: true, expiresAt: NOW - mi
 test('the mod loaded into an open session goes by the date of its last response, whichever way the quota moved', { options: { animations: false } }, async ($, on) => {
   const held = storing(on, { quota: { at: NOW - 10 * MIN, isDated: true, windows: [five(6, 2), week(7)] } })
   const { text, session } = await open($, on, { context: ROOM, rateLimits: [five(60, 2), week(70)], promptCache: answeredBefore(30) })
-  const figures = async () => [await text(/^\d$|^~?\d?\d%$/), await text(/^(7|70|71)%$/)]
+  const figures = async () => [(await text(/^\d$|^\s?~?\d?\d%$/))?.trim(), (await text(/^\s?(7|70|71)%$/))?.trim()]
   // another session has read it since, with more room than there was
   expect(await figures()).toEqual(['6%', '7%'])
   // and a reload keeps it so
@@ -808,29 +808,29 @@ test('a new session shows the last quota read, as an estimate, until its first r
   const ui = await $.ui.mount(bandAt(75))
   const screen = async () => (await screenOf(ui)).at(-1)
   // with the reset it was read with, which says whether to wait for it
-  const [reset, end] = [2, 90].map(hours => `↺ ${timeLabel(NOW + hours * HOUR, NOW, MESSAGES.en)}`)
-  expect(await screen()).toBe(`✻ Opus 5.5  ◕ High  5h ~92% ${reset}  7d ~42% ${end}  Ctx ▰▱▱▱▱ 25%`)
+  const [reset = '', end = ''] = [2, 90].map(hours => resetLabel(NOW + hours * HOUR, NOW, MESSAGES.en))
+  expect(await screen()).toBe(`✻ Opus 5.5 ◕    5h ~92% ${reset}    7d ~42% ${end}    Ctx ━╾──── 25% 100.0k/400k`)
   // no level, no warning and no notice: it may be of another account
   const figure = await ui.find({ type: 'Text', text: /92%/ })
   expect([figure?.props.dimColor, figure?.props.color]).toEqual([true, undefined])
-  const time = await ui.find({ type: 'Text', text: /↺/ })
+  const time = await ui.find({ type: 'Text', text: new RegExp(`^${reset}$`) })
   expect([time?.props.dimColor, time?.props.color]).toEqual([true, undefined])
   expect(await text(/⚠/)).toBe(undefined)
   expect(await ui.find({ type: 'Button', key: 'five_hour' })).toBeFalsy()
   // it follows what the others read
   held.quota = { at: NOW + 1_000, windows: [five(93, 2), week(42)] }
   await clock.advance(31_000)
-  expect(await screen()).toMatch(/5h ~93% ↺ \d\d:\d\d {2}7d ~42%/)
+  expect(await screen()).toMatch(/5h ~93% \d\d:\d\d +7d ~42%/)
   // an hour later that of the 5-hour window says nothing any more, by itself
   await clock.advance(61 * MIN)
-  expect(await screen()).toMatch(/High {2}7d ~42% ↺ [^ ]+ \d\d:\d\d {2}Ctx/)
+  expect(await screen()).toMatch(/◕ +7d ~42% [^ ]+ +Ctx/)
   expect(toasts).toEqual([])
   expect(held.quota).toEqual({ at: NOW + 1_000, windows: [five(93, 2), week(42)] })
 
   await reading($, [five(5, 3), week(43)])
   await clock.advance(2_000)
-  // figures of its own, with their bars: here the word of the effort has given its room to the two resets
-  expect(await screen()).toMatch(/◕ {2}5h ▰▱▱▱▱ 5% ↺ \d\d:\d\d {2}7d ▰▰▱▱▱ 43% ↺ /)
+  // figures of its own, with their bars
+  expect(await screen()).toMatch(/◕ {2}5h [━╾─┼┽┿]{6} \s5% \d\d:\d\d {2}7d [━╾─┼┽┿]{6} 43% \S+ {2}Ctx/)
   await ui.unmount()
 })
 
@@ -943,4 +943,17 @@ test('the notice of a window on course to run out has its place for each word in
     expect(`${locale} ${['{label}', '{out}', '{time}'].every(word => t.alertPaceReset.includes(word))}`).toBe(`${locale} true`)
     expect(`${locale} ${['{label}', '{out}'].every(word => t.alertPace.includes(word))} ${t.alertPace.includes('{time}')}`).toBe(`${locale} true false`)
   }
+})
+
+test('the stroke of the pace goes by the clock in the 5 hours, and by the hours worked in a week that has them', () => {
+  expect(Math.round(dueShare(windowOf('five_hour', 10, 4), NOW) ?? 0)).toBe(20)
+  expect(Math.round(dueShare(windowOf('seven_day', 10, 84), NOW) ?? 0)).toBe(50)
+  // with no length or no reset there is no pace
+  expect(dueShare({ kind: 'spend_limit', percentUsed: 10, resetsAt: at(HOUR) } as never, NOW)).toBe(null)
+  expect(dueShare({ kind: 'five_hour', percentUsed: 10 }, NOW)).toBe(null)
+  // everything worked last week came before this hour of it: the rest of the window is rest
+  const from = NOW - 84 * HOUR
+  const slots = slotsOf(NOW - 168 * HOUR, NOW, one => one.getTime() < NOW - 160 * HOUR || one.getTime() > NOW - 40 * HOUR)
+  const byHours = dueShare(windowOf('seven_day', 10, 84), NOW, { since: from - 200 * HOUR, slots }) ?? 0
+  expect(byHours > 80).toBe(true)
 })

@@ -1,5 +1,5 @@
 import type { ModelSpend, Spend, UsageWindow } from '../types'
-import { CELLS, RISE_VISIBLE_MS, cellWidth, cellsOf, isAhead, modelColor, shortTokens, timeLabel, windowName } from './band'
+import { bar, CELLS, RISE_VISIBLE_MS, cellWidth, isAhead, shortTokens, timeLabel, windowName } from './band'
 import type { Messages } from './i18n'
 import { fit, spanWidth } from './lens'
 import type { Span } from './lens'
@@ -130,7 +130,7 @@ export function spendRows(
     const total = models.reduce((n, one) => n + (one.fresh[i] ?? 0), 0)
     const figures = shown.map(one => shortTokens(one.fresh[i] ?? 0, t))
     // the figure is in tokens, the bar is the share by weight
-    const filled = shown.map(one => cellsOf(one.share?.[i] ?? (total > 0 ? ((one.fresh[i] ?? 0) / total) * 100 : 0)))
+    const filled = shown.map(one => (one.share?.[i] ?? (total > 0 ? ((one.fresh[i] ?? 0) / total) * 100 : 0)))
     return { label, figures, filled, width: widest([label, ...figures]) }
   })
   // one model alone has the whole of them: its bars would say nothing, and read as two windows used up
@@ -139,22 +139,21 @@ export function spendRows(
   for (const part of parts) header.push({ text: `    ${hasBars ? pad(part.label, BAR + 2 + part.width) : part.label.padStart(part.width)}`, isDim: true })
   const body = shown.map((one, k): Span[] => {
     const isMine = one.name === mine
-    const tone = modelColor(one.name)
-    const icon: Span = working.has(one.name) ? { text: `${beat} `, color: tone, isBold: true } : { text: '  ' }
+    const icon: Span = working.has(one.name) ? { text: `${beat} `, isDim: true } : { text: '  ' }
     const name = pad(one.name, nameCells)
-    // each model in the color of its family; this session's stands out in bold
-    const line: Span[] = [{ text: '  ' }, icon, { text: name, color: tone, ...(isMine ? { isBold: true } : {}) }]
+    // this session's model stands out, and the others are as quiet as the band
+    const line: Span[] = [{ text: '  ' }, icon, isMine ? { text: name, isBold: true } : { text: name, isDim: true }]
     for (const part of parts) {
       const filled = part.filled[k] ?? 0
       line.push({ text: '    ' })
-      // the cells of the band; a share of the tokens, so in the color of the model and not of an alert level
-      if (hasBars) line.push({ text: '▰'.repeat(filled), color: tone }, { text: `${'▱'.repeat(BAR - filled)}  `, isDim: true })
+      // the line of the band; a share of the tokens, and no level to warn of
+      if (hasBars) line.push(...bar(filled).map(({ text, tone }): Span => (tone === 'empty' ? { text, color: 'subtle' } : isMine ? { text, color: 'text' } : { text, isDim: true })), { text: '  ' })
       const figure = (part.figures[k] ?? '').padStart(part.width)
       line.push(filled > 0 ? { text: figure, isBold: true } : { text: figure, isDim: true })
     }
     const rise = one.rise && one.roseAt !== undefined && now - one.roseAt < RISE_VISIBLE_MS ? `  ↑${shortTokens(one.rise, t)}` : ''
     // cut in the middle it would say another figure
-    if (rise && spanWidth(line) + cellWidth(rise) <= columns) line.push({ text: rise, color: tone })
+    if (rise && spanWidth(line) + cellWidth(rise) <= columns) line.push({ text: rise, isDim: true })
     return fit(line.filter(span => span.text !== ''), columns)
   })
   const more = models.length > shown.length && room > 1 ? [dim(`+${models.length - shown.length}`)] : []

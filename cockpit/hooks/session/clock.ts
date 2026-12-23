@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Activity, Effect } from '../../types'
-import { cellOf, EFFECT_MS, icon, isActive, isBreathing, isRunning, TICK_MS } from '../band'
+import { cellOf, EFFECT_MS, GLINT_MS, icon, isActive, isBreathing, isRunning, TICK_MS } from '../band'
 import { agentsOf, shownActivity } from '../work'
 import {
   aside,
@@ -20,6 +20,7 @@ import {
   readReading,
   readWork,
   sight,
+  signed,
 } from './state'
 import type { Timer } from './state'
 
@@ -106,12 +107,12 @@ async function advance($: EngineInterface): Promise<void> {
     const shown = shownActivity(state, jobs, now)
     if (chosen.isAnimated && sight.site !== null && isBreathing(shown, now) && (!sight.isRefused || sight.ticks % UNSEEN_TICKS === 0)) {
       // a call that fails must not take the rest of the step with it
-      const painted = await $.ui.blit({ requestId: sight.site, key: 'icon', cells: cellOf(icon(shown, now)) }).catch(() => ({ deny: 'failed' }))
+      const painted = await $.ui.blit({ requestId: sight.site, key: 'icon', cells: cellOf(signed(icon(shown, now))) }).catch(() => ({ deny: 'failed' }))
       sight.isRefused = painted.deny !== undefined
     }
     steps += 1
-    // one write for each drawing. A ✦ stands still: it is drawn when it comes and when it goes
-    const isPlaying = running.some(one => one.kind !== 'fresh')
+    // one write for each drawing. A ✦ stands still once the light has crossed its item: it is drawn when it comes and when it goes
+    const isPlaying = running.some(one => one.kind !== 'fresh' || now - one.startedAt < GLINT_MS + TICK_MS)
     const isDue = steps % BEAT_TICKS === 0 || (steps % ROWS_TICKS === 0 && (await readDetail($)) !== null)
     // a count taken back meanwhile, as by a /clear, stays as it is
     if (isDue && step !== null) await changeLive($, was => (was === step.from ? step.to : was))

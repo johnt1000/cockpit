@@ -21,15 +21,14 @@ test('one session that waits goes by its name, and more of them by their number'
   const { text, clock } = await working($, on, { context: ROOM })
   await clock.advance(5_100)
   expect(await text(/◆/)).toBe('◆ storefront')
-  // on a terminal of 80 columns the name outlasts the counts, the reset times and the word of the effort, and a narrower one has room for the
-  // number alone
+  // on a terminal of 80 columns the name outlasts the counts and the reset times, and a narrower one has room for the number alone
   await reading($, [five(10, 4), week(35)])
   await clock.advance(2_000)
   for (const [columns, line] of [
-    [74, '✻ Opus 5.5 ◆ storefront  ◕ High  5h ▰▱▱▱▱ 10%  7d ▰▰▱▱▱ 35%  Ctx ▰▱▱▱▱ 25%'],
-    [73, '✻ Opus 5.5 ◆ storefront  ◕  5h ▰▱▱▱▱ 10%  7d ▰▰▱▱▱ 35%  Ctx ▰▱▱▱▱ 25%'],
-    [68, '✻ Opus 5.5 ◆1  ◕ High  5h ▰▱▱▱▱ 10%  7d ▰▰▱▱▱ 35%  Ctx ▰▱▱▱▱ 25%'],
-    [40, '✻ Opus 5.5 ◆1  ◕  5h 10%  7d 35%  Ctx 25%'],
+    [72, `✻ Opus 5.5 ◆ storefront ◕  5h ┽─── 10% ${timeLabel(NOW + 4 * HOUR, NOW, MESSAGES.en)}  7d ━┽── 35%  Ctx ━─── 25%`],
+    [66, '✻ Opus 5.5 ◆ storefront ◕  5h ┽─── 10%  7d ━┽── 35%  Ctx ━─── 25%'],
+    [60, '✻ Opus 5.5 ◆1 ◕  5h ┽─── 10%  7d ━┽── 35%  Ctx ━─── 25%'],
+    [40, '✻ Opus 5.5 ◆1 ◕  5h 10%  7d 35%  Ctx 25%'],
   ] as const) {
     const narrow = await $.ui.mount(bandAt(columns))
     expect((await screenOf(narrow)).at(-1)).toBe(line)
@@ -180,7 +179,8 @@ test('a session whose folder has no name is counted, and leaves the band when it
   const seen: (string | undefined)[] = []
   for (const more of [{}, { 'live:b': peer('tools', { status: 'waiting' }) }, { 'live:b': undefined }, { 'live:a': undefined }]) {
     Object.assign(held, more)
-    await clock.advance(5_100)
+    // and past the light that crosses the sign
+    await clock.advance(8_000)
     seen.push(await text(/◆/))
   }
   expect(seen).toEqual(['◆1', '◆2', '◆1', undefined])

@@ -111,8 +111,10 @@ test('a session at rest tells when it will wake by itself, and never what for', 
   const line = (await screenOf(full)).at(-1) ?? ''
   await full.unmount()
   expect(line).toMatch(/100\.0k\/400k.* {2}☾ /)
-  const narrow = await $.ui.mount(bandAt([...line].length - 1))
-  expect((await screenOf(narrow)).at(-1)).toBe(line.replace(/ {2}☾ .*$/, ''))
+  // but for the wider space between the items
+  const tight = line.replace(/ {4}/g, '  ')
+  const narrow = await $.ui.mount(bandAt([...tight].length - 1))
+  expect((await screenOf(narrow)).at(-1)).toBe(tight.replace(/ +☾ .*$/, ''))
   await narrow.unmount()
 
   // its time came and no turn did: nothing tells that it was cancelled, so it leaves by itself

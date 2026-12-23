@@ -138,9 +138,9 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
 
   const effects: Effect[] = []
   if (isClimbing) effects.push({ kind: 'level', id: 'five_hour', startedAt: began, from: before, to: percent })
-  if (is('seventy', 'ninety')) effects.push({ kind: 'blink', id: 'five_hour', startedAt: began })
+  if (is('seventy', 'ninety')) effects.push({ kind: 'glint', id: 'five_hour', startedAt: began })
   if (is('fresh')) effects.push({ kind: 'fresh', id: 'five_hour', startedAt: began }, { kind: 'level', id: 'five_hour', startedAt: began, from: before, to: AFTER_RESET })
-  if (is('tight')) effects.push({ kind: 'level', id: 'context', startedAt: began, from: 22, to: 83 }, { kind: 'blink', id: 'context', startedAt: began })
+  if (is('tight')) effects.push({ kind: 'level', id: 'context', startedAt: began, from: 22, to: 83 }, { kind: 'glint', id: 'context', startedAt: began })
   if (is('compacted')) effects.push({ kind: 'level', id: 'context', startedAt: began, from: 83, to: 14 })
   if (is('model')) effects.push({ kind: 'model', id: 'model', startedAt: began, from: modelName(BEFORE, t), to: modelName(AFTER, t) })
 

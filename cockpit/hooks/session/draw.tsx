@@ -3,21 +3,21 @@ import type { EngineInterface, MatchedHook } from 'claude-code'
 import type { Detail, Reading, Work } from '../../types'
 import {
   bar,
-  barParts,
   breath,
   CACHE_COUNTDOWN_MS,
+  CELLS,
   cellWidth,
   COLD_MIN_TOKENS,
   contextCount,
   effortIcon,
-  effortLabel,
   FAILED_ICON,
   freedLast,
+  glintAt,
+  GLINT_MS,
   cellOf,
   icon,
   isBreathing,
   isActive,
-  isBlinkOn,
   isOldReading,
   isRunning,
   levelAt,
@@ -30,27 +30,28 @@ import {
   morphStep,
   pickFit,
   REST_ICON,
+  resetLabel,
   RISE_VISIBLE_MS,
   TICK_MS,
   runsOutLabel,
+  SHORT_CELLS,
   shortTokens,
   stillKnown,
-  timeLabel,
   topLevel,
   wakeLabel,
   windowName,
 } from '../band'
-import type { Fit } from '../band'
+import type { BarPart, Fit } from '../band'
 import type { Messages } from '../i18n'
 import { fit, grownLens, HEADED, lensRows, rowGaps } from '../lens'
 import type { Span, View } from '../lens'
-import { forecast, isOnCourse, unusedShare } from '../pace'
+import { dueShare, forecast, isOnCourse, unusedShare } from '../pace'
 import { isSpendWindow, spendRows } from '../spend'
 import { comingWakes } from '../wake'
 import { AGENT_ICON, age, agentsOf, clean, crewRise, shownActivity, stuckFor, workRows } from '../work'
 import { pulse } from './crew'
 import { toggleDetail } from './rows'
-import { chosen, gauge, mainTurn, messagesFor, readActivity, readDetail, readEffects, readIsOff, readLive, readReading, readRhythm, readTick, readWaiters, readWork, sight } from './state'
+import { chosen, gauge, mainTurn, messagesFor, readActivity, readDetail, readEffects, readIsOff, readLive, readReading, readRhythm, readTick, readWaiters, readWork, sight, signed } from './state'
 import { demoScene } from './tour'
 
 // The band, and the rows open under it.
@@ -63,25 +64,25 @@ const WORK_ROWS = 10
 const NAME_CELLS = 16
 
 // `isCalm`: a window used no faster than it passes, where a high figure is no warning until it is near the end
-const usageColor = (p: number, top = 90, isCalm = false) => (p >= top ? 'error' : p >= 70 && !isCalm ? 'warning' : 'success')
+const alertOf = (p: number, top = 90, isCalm = false) => (p >= top ? 'error' : p >= 70 && !isCalm ? 'warning' : null)
 
 // Claude Code refuses the whole band for one control character in it: a name that holds one is drawn with a blank in its place.
-const drawn = (text: string): string => text.replace(/\p{Cc}/gu, ' ')
+const drawn = (text: string): string => signed(text.replace(/\p{Cc}/gu, ' '))
 
 type Draw = MatchedHook<'ui.render', { component: 'AbovePrompt' }>
 
 // A run of text on the band, in one tone. How wide the band is and how it is drawn both come from these.
-type Run = Span & { key: string; isInverse?: boolean }
+type Run = Span & { key: string }
 
 // What stands for one window of the quota, or for the context.
 type Item = {
   id: string
   label: string
-  color: 'success' | 'warning' | 'error'
-  bar: { filled: string; gained: string; empty: string }
+  // the level it has reached
+  alert: 'warning' | 'error' | null
+  bar: { percent: number; from: number; due: number | null }
   percent: string
   isRising: boolean
-  isBlinking: boolean
   // the window has just reset
   isFresh: boolean
   // read by another session, before this one had anything of its own
@@ -89,6 +90,7 @@ type Item = {
   rise?: string
   // when it runs out at the current pace
   out?: string
+  outAt?: number
   // the share that is about to go unused
   unused?: number
   reset?: string
@@ -104,6 +106,27 @@ type Item = {
 
 // Pieces have a space between them, and the runs of one piece none.
 const widthOf = (pieces: readonly Run[][]): number => pieces.reduce((n, piece) => piece.reduce((m, run) => m + cellWidth(run.text), n), Math.max(0, pieces.length - 1))
+
+// Those pieces with the light that crosses an item on some of their cells.
+function lit(pieces: Run[][], [from, to]: [number, number]): Run[][] {
+  let at = 0
+  return pieces.map((piece, i) => {
+    if (i > 0) at += 1
+    return piece.flatMap(run => {
+      const cut = { before: '', on: '', after: '' }
+      for (const c of run.text) {
+        cut[at < from ? 'before' : at < to ? 'on' : 'after'] += c
+        at += cellWidth(c)
+      }
+      const parts: Run[] = [
+        { ...run, text: cut.before },
+        { key: `${run.key}-on`, text: cut.on, color: 'text', isBold: true },
+        { ...run, key: `${run.key}-after`, text: cut.after },
+      ]
+      return parts.filter(part => part.text !== '')
+    })
+  })
+}
 
 // The models at work right now: the conversation's while it responds, and those of the agents running.
 function workingModels(isAtWork: boolean, jobs: Work, data: Reading, t: Messages): Set<string> {
@@ -157,33 +180,30 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   // one other session alone goes by its name, which tells where to look
   const waiter = waiters.length === 1 ? fit([{ text: clean(waiters[0] ?? '') }], NAME_CELLS).map(one => one.text).join('') : ''
   const headOf = (d: Fit): Run[][] => {
-    const pieces: Run[][] = [nameParts.map((part, i): Run => ({ key: `name-${i}`, text: part.text, color: part.isParticle ? 'warning' : tone, isBold: !part.isParticle }))]
-    const count: Run = { key: 'count', text: `×${atWork}`, color: tone }
-    // the count keeps its color: the time is that of one agent, and not of the crew
-    if (atWork) pieces.push(stuck === null ? [count] : [count, { key: 'stuck', text: ` ⚠ ${age(stuck)}`, color: 'warning' }])
-    if (failures) pieces.push([{ key: 'failed', text: `✗${failures}`, color: 'error' }])
-    if (waiters.length) pieces.push([{ key: 'waiting', text: waiter && d.names ? `◆ ${waiter}` : `◆${waiters.length}`, color: 'warning' }])
+    const pieces: Run[][] = [nameParts.map((part, i): Run => ({ key: `name-${i}`, text: part.text, color: part.isParticle ? 'warning' : change ? tone : 'text', isBold: !part.isParticle }))]
+    const count: Run = { key: 'count', text: `×${atWork}`, isDim: true }
+    // the count stays quiet: the time is that of one agent, and not of the crew
+    if (atWork) pieces.push(stuck === null ? [count] : [count, { key: 'stuck', text: ` ⚠ ${age(stuck)}`, ...toneOf('stuck', 'warning') }])
+    if (failures) pieces.push([{ key: 'failed', text: `✗${failures}`, ...toneOf('failed', 'error') }])
+    if (waiters.length) pieces.push([{ key: 'waiting', text: waiter && d.names ? `◆ ${waiter}` : `◆${waiters.length}`, ...toneOf('waiting', 'warning') }])
     return pieces
   }
-  const effort = effortLabel(data.effort, t)
 
   // ---------- the quota and the context ----------
-  const item = (id: string, label: string, percent: number, { isLive = false, isCalm = false, isGuess = false } = {}): Item => {
+  const item = (id: string, label: string, percent: number, { isLive = false, isCalm = false, isGuess = false, due = null as number | null } = {}): Item => {
     const move = running.find(one => one.kind === 'level' && one.id === id)
     const from = move?.kind === 'level' ? move.from : percent
     const isRising = move?.kind === 'level' && move.to > move.from
     // the live count already climbs by itself; only its fall is played
     const shown = move?.kind === 'level' && (!isLive || !isRising) ? levelAt(move, now) : percent
-    const blink = running.find(one => one.kind === 'blink' && one.id === id)
     return {
       id,
       label,
-      color: usageColor(Math.round(shown), id === 'context' ? topLevel(data) : 90, isCalm),
-      bar: bar(shown, isRising ? from : shown),
-      // as wide as the figure it is going to, so nothing shifts on the way from 9 to 10
-      percent: `${isGuess ? '~' : ''}${String(Math.round(shown)).padStart(String(Math.round(percent)).length, '\u00a0')}%`,
+      alert: alertOf(Math.round(shown), id === 'context' ? topLevel(data) : 90, isCalm),
+      bar: { percent: shown, from: isRising ? from : shown, due },
+      // two figures wide from the start, so nothing shifts on the way from 9 to 10
+      percent: `${isGuess ? '~' : ''}${Math.round(shown)}`.padStart(Math.max(2, `${isGuess ? '~' : ''}${Math.round(percent)}`.length), '\u00a0') + '%',
       isRising,
-      isBlinking: blink !== undefined && isBlinkOn(blink, now),
       isFresh: running.some(one => one.kind === 'fresh' && one.id === id),
     }
   }
@@ -194,7 +214,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const isOld = isOldReading(data, now)
   // with no reading yet, what another session read last: as an estimate, with no level and no warning, since it may be of another account
   const known = data.windows.length === 0 && !data.hasNoQuota ? stillKnown(data.lastKnown, now) : []
-  const resetOf = (w: { resetsAt?: string }): string => (w.resetsAt ? timeLabel(Date.parse(w.resetsAt), now, t) : '')
+  const resetOf = (w: { resetsAt?: string }, isWhole = false): string => (w.resetsAt ? resetLabel(Date.parse(w.resetsAt), now, t, isWhole) : '')
   const items: Item[] = known.map(w => ({ ...item(w.kind, windowName(w.kind, t), w.percentUsed, { isGuess: true }), isFaint: true, reset: resetOf(w) }))
   for (const { id, percent, window: w } of levels(data)) {
     if (!w) continue
@@ -203,12 +223,15 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     const isGuess = isOld || w.isAssumed === true
     // while agents work, all they added; otherwise the last step, for a minute
     const rise = crewRise(jobs, w) || (w.roseAt !== undefined && now - w.roseAt < RISE_VISIBLE_MS ? (w.rise ?? 0) : 0)
+    const out = ahead.out !== null ? runsOutLabel(ahead.out, now, t, ahead.isDayOnly) : ''
     items.push({
-      ...item(id, windowName(id, t), percent, { isCalm: isOnCourse(ahead), isGuess }),
+      ...item(id, windowName(id, t), percent, { isCalm: isOnCourse(ahead), isGuess, due: dueShare(w, now, rhythm) }),
       rise: rise > 0 ? `↑${localNumber(rise, t)}` : '',
-      out: ahead.out !== null ? runsOutLabel(ahead.out, now, t, ahead.isDayOnly) : '',
+      out,
+      outAt: ahead.out ?? undefined,
       unused: isGuess ? 0 : (unusedShare(w, now, rhythm) ?? 0),
-      reset: resetOf(w),
+      // two moments of the same day are told by the hour
+      reset: resetOf(w, w === lastFull || out === resetOf(w)),
       isSpent: w === lastFull,
     })
   }
@@ -224,38 +247,67 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     items.push(item('context', t.context, 0))
   }
 
+  // ---------- the prompt cache at rest ----------
+  const cacheLeft = data.cacheExpiresAt ? data.cacheExpiresAt - now : 0
+  // with the animations off the activity stays idle, and the turn tells by itself
+  const isResting = !isWorking && !isCompacting && (scene !== null || !mainTurn.isOpen)
+  const isCounting = isResting && cacheLeft > 0 && cacheLeft <= CACHE_COUNTDOWN_MS && (data.recacheTokens ?? 0) >= COLD_MIN_TOKENS
+  // of a session left open, or of a conversation brought back
+  const cold = data.coldTokens ?? data.resumedTokens
+  const isCold = isResting && cacheLeft <= 0 && Boolean(cold)
+
+  // ---------- the one that stands out ----------
+  // The band is grey: a color says there is something to do, and only one thing at a time has it. What else warns keeps its sign and stands in
+  // the text's own color.
+  const isWarned = (one: Item): boolean => !one.isFaint && !one.isSpent && (one.alert === 'error' || Boolean(one.out))
+  const inContext = items.find(one => one.id === 'context')
+  const hot: string | undefined = [
+    items.find(one => one.isSpent)?.id,
+    waiters.length ? 'waiting' : undefined,
+    inContext && (inContext.alert === 'error' || inContext.isTight) ? 'context' : undefined,
+    // of two windows, the one that runs out first
+    items.filter(one => one.id !== 'context' && isWarned(one)).sort((a, b) => (a.outAt ?? now) - (b.outAt ?? now))[0]?.id,
+    stuck === null ? undefined : 'stuck',
+    failures ? 'failed' : undefined,
+    items.find(one => one.alert && !one.isFaint)?.id,
+    isCounting ? 'cache' : undefined,
+    items.find(one => one.unused)?.id,
+    isCold ? 'cache' : undefined,
+  ].find(one => one !== undefined)
+  function toneOf(id: string, color: NonNullable<Span['color']>): Pick<Span, 'color'> {
+    return { color: hot === id ? color : 'text' }
+  }
+
   // What an item says, in as many words as there is room for. What warns stays on the narrowest band.
   const piecesOf = (one: Item, d: Fit): Run[][] => {
     if (one.isFaint) {
       // the reset it was read with says whether to wait for it; that of the week can wait
-      const reset: Run[][] = one.reset && (one.id !== 'seven_day' || d.weekResets) ? [[{ key: 'reset', text: `↺ ${one.reset}`, isDim: true }]] : []
+      const reset: Run[][] = one.reset && (one.id !== 'seven_day' || d.weekResets) ? [[{ key: 'reset', text: one.reset, isDim: true }]] : []
       return [[{ key: 'label', text: one.label, isDim: true }], [{ key: 'percent', text: one.percent, isDim: true }], ...reset]
     }
+    const isHot = hot === one.id
+    const color = one.alert === 'error' || one.isSpent ? 'error' : one.alert || one.out || one.isTight ? 'warning' : 'suggestion'
+    const quiet: Pick<Span, 'color' | 'isDim'> = isHot ? { color } : { isDim: true }
+    const inBar = (part: BarPart['tone']): Pick<Span, 'color' | 'isDim'> => (part === 'empty' ? { color: 'subtle' } : part === 'due' ? { isDim: true } : part === 'gained' && !isHot ? { color: 'text' } : quiet)
     const pieces: Run[][] = [
-      [{ key: 'label', text: one.label, color: one.color, isInverse: one.isBlinking }],
-      d.bars
-        ? barParts(one.bar).map(({ text, tone: part }): Run => (part === 'empty' ? { key: part, text, isDim: true } : { key: part, text, color: part === 'filled' ? one.color : tone }))
-        : [],
-      [{ key: 'percent', text: one.isEstimate && !d.words && !one.isTight ? `~${one.percent}` : one.percent, color: one.isRising ? tone : one.color, isBold: true }],
+      [{ key: 'label', text: one.label, ...quiet }],
+      d.bars ? bar(one.bar.percent, { ...one.bar, cells: d.longBars ? CELLS : SHORT_CELLS }).map(({ text, tone: part }, i): Run => ({ key: `${part}-${i}`, text, ...inBar(part) })) : [],
+      [{ key: 'percent', text: one.isEstimate && !d.words && !one.isTight ? `~${one.percent.trim()}` : one.percent, color: isHot ? color : 'text', isBold: isHot || one.alert !== null || one.isRising }],
     ]
-    if (one.rise && d.rises) pieces.push([one.out ? { key: 'rise', text: one.rise, color: 'warning' } : { key: 'rise', text: one.rise, isDim: true }])
-    if (one.out) pieces.push([{ key: 'warning', text: `⚠ ${d.words ? `${t.runsOut} ` : ''}${one.out}`, color: 'warning' }])
-    if (one.unused) pieces.push([{ key: 'unused', text: `◌ ${d.words ? t.unused.replace('{n}', String(one.unused)) : `~${one.unused}%`}`, color: 'suggestion' }])
-    if (one.isFresh) pieces.push([{ key: 'fresh', text: '✦', color: 'success' }])
-    else if (one.reset && one.isSpent) pieces.push([{ key: 'reset', text: `↺ ${one.reset}`, color: 'error' }])
-    // beside a ⚠ it says for how long there would be no quota
-    else if (one.reset && (one.id.startsWith('seven_day') ? (one.out ? d.weekOutReset : d.weekResets) : one.out ? d.outReset : d.resets)) pieces.push([{ key: 'reset', text: `↺ ${one.reset}`, isDim: true }])
-    if (one.count && one.isTight) pieces.push([{ key: 'tokens', text: one.count, color: 'warning' }])
+    if (one.rise && d.rises) pieces.push([{ key: 'rise', text: one.rise, ...(one.out && isHot ? { color } : { isDim: true }) }])
+    if (one.out) pieces.push([{ key: 'warning', text: `⚠ ${d.words ? `${t.runsOut} ` : ''}${one.out}`, color: isHot ? color : 'text', isBold: isHot }])
+    if (one.unused) pieces.push([{ key: 'unused', text: `◌ ${d.words ? t.unused.replace('{n}', String(one.unused)) : `~${one.unused}%`}`, color: isHot ? color : 'text' }])
+    if (one.isFresh) pieces.push([{ key: 'fresh', text: '✦', color: 'text' }])
+    else if (one.reset && one.isSpent) pieces.push([{ key: 'reset', text: `↺ ${one.reset}`, color: isHot ? color : 'text' }])
+    // beside a ⚠ it says for how long there would be no quota, and needs its sign to be told from it
+    else if (one.reset && (one.id.startsWith('seven_day') ? (one.out ? d.weekOutReset : d.weekResets) : one.out ? d.outReset : d.resets)) pieces.push([{ key: 'reset', text: one.out ? `↺ ${one.reset}` : one.reset, isDim: true }])
+    if (one.count && one.isTight) pieces.push([{ key: 'tokens', text: one.count, color: isHot ? color : 'text' }])
     else if (one.count && (d.words || one.isKept)) pieces.push([{ key: 'tokens', text: one.count, isDim: true }])
     return pieces.filter(piece => piece.length > 0)
   }
 
   // ---------- the prompt cache ----------
   const isPending = data.windows.length === 0 && !data.hasNoQuota && known.length === 0
-  const cacheLeft = data.cacheExpiresAt ? data.cacheExpiresAt - now : 0
-  // with the animations off the activity stays idle, and the turn tells by itself
-  const isResting = !isWorking && !isCompacting && (scene !== null || !mainTurn.isOpen)
-  const isCounting = isResting && cacheLeft > 0 && cacheLeft <= CACHE_COUNTDOWN_MS && (data.recacheTokens ?? 0) >= COLD_MIN_TOKENS
   const cacheText = (d: Fit): string => {
     const word = d.words ? `${t.cache} ` : ''
     if (isCounting) {
@@ -263,9 +315,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
       const weight = d.words ? ` · ${shortTokens(data.recacheTokens ?? 0, t)}` : ''
       return `◷ ${word}${left}${weight}`
     }
-    // of a session left open, or of a conversation brought back
-    const cold = data.coldTokens ?? data.resumedTokens
-    return isResting && cacheLeft <= 0 && cold ? `❄ ${word}${shortTokens(cold, t)}` : ''
+    return isCold && cold ? `❄ ${word}${shortTokens(cold, t)}` : ''
   }
 
   // ---------- the next wake-up ----------
@@ -276,18 +326,18 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
 
   // ---------- what fits ----------
   const markOf = (d: Fit): string => (scene ? `▶ ${d.words ? 'demo ' : ''}${scene.left}` : '')
-  // two cells between the groups; the icon comes with a space after it
+  // between the groups; the icon comes with a space after it
+  const gapOf = (d: Fit): number => (d.air ? 4 : 2)
   const shape = pickFit(e.props.bodyColumns, d => {
     const groups = [
       cellWidth(markOf(d)),
-      2 + widthOf(headOf(d)),
-      effort ? cellWidth(effortIcon(data.effort)) + (d.effort ? 1 + cellWidth(effort) : 0) : 0,
+      2 + widthOf(headOf(d)) + (data.effort ? 2 : 0),
       isPending && d.words ? cellWidth(t.quotaPending) : 0,
       ...items.map(one => widthOf(piecesOf(one, d))),
       cellWidth(cacheText(d)),
       cellWidth(wakeText(d)),
     ].filter(cells => cells > 0)
-    return groups.reduce((n, cells) => n + cells, 2 * (groups.length - 1))
+    return groups.reduce((n, cells) => n + cells, gapOf(d) * (groups.length - 1))
   })
   const isMoving = !scene && !hasFailed && chosen.isAnimated && isBreathing(shownState, now)
   // a drawing for an app, beside the terminal's, leaves the terminal's icon to be painted
@@ -299,7 +349,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   // the rows an item opens; both quota windows open the same ones
   const opens = (id: string): Detail['kind'] | null => (!isClickable ? null : id === 'context' ? 'context' : isSpendWindow(id) ? 'spend' : null)
   const written = (run: Run, link: { isOpen?: boolean; hasHover?: boolean } = {}) => (
-    <Text key={run.key} color={run.color} dimColor={run.isDim} bold={run.isBold} inverse={run.isInverse} underline={link.isOpen} hover={link.hasHover ? { underline: true } : undefined}>
+    <Text key={run.key} color={run.color} dimColor={run.isDim} bold={run.isBold} underline={link.isOpen} hover={link.hasHover ? { underline: true } : undefined}>
       {drawn(run.text)}
     </Text>
   )
@@ -308,7 +358,12 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     pieces.flatMap((piece, i) => (i === 0 ? piece : [<Text key={`space-${i}`} dimColor>{' '}</Text>, ...piece]))
 
   // the name opens the rows of what is at work, with anything at work or not
-  const name = spaced(headOf(shape).map(piece => piece.map(run => written(run, { isOpen: open?.kind === 'work', hasHover: isClickable }))))
+  const shone = (id: string, pieces: Run[][]): Run[][] => {
+    const one = running.find(it => it.id === id && (it.kind === 'glint' || (it.kind === 'fresh' && chosen.isAnimated && now - it.startedAt < GLINT_MS)))
+    return one ? lit(pieces, glintAt(one, now, widthOf(pieces))) : pieces
+  }
+  const head = headOf(shape)
+  const name = spaced((waiters.length ? [...head.slice(0, -1), ...shone('waiting', head.slice(-1))] : head).map(piece => piece.map(run => written(run, { isOpen: open?.kind === 'work', hasHover: isClickable }))))
 
   // ---------- the rows ----------
   // the band keeps its row, so the rest never scrolls; on a short terminal the rows take the margin too
@@ -330,14 +385,14 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   return (
     <Box flexDirection="column" marginTop={rows.length + 2 > maxRows ? 0 : 1}>
       {/* where not even the least fits, whole items go to a second row: left to shrink, they would break in the middle of their words */}
-      <Box columnGap="md" flexWrap="wrap">
-        {mark ? <Text color="suggestion">{mark}</Text> : null}
+      <Box columnGap={gapOf(shape)} flexWrap="wrap">
+        {mark ? <Text color="suggestion">{drawn(mark)}</Text> : null}
         <Box gap="xs">
           {isMoving && Raster ? (
-            <Raster key="icon" columns={1} rows={1} cells={cellOf(icon(shownState, now))} />
+            <Raster key="icon" columns={1} rows={1} cells={cellOf(signed(icon(shownState, now)))} />
           ) : (
-            <Text color={hasFailed ? 'error' : tone} bold>
-              {hasFailed ? FAILED_ICON : chosen.isAnimated ? icon(shownState, now) : REST_ICON}
+            <Text color={hasFailed ? 'error' : undefined} dimColor={!hasFailed} bold={hasFailed}>
+              {drawn(hasFailed ? FAILED_ICON : chosen.isAnimated ? icon(shownState, now) : REST_ICON)}
             </Text>
           )}
           {isClickable ? (
@@ -349,18 +404,13 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
           ) : (
             <Box>{name}</Box>
           )}
+          {data.effort ? <Text dimColor>{drawn(effortIcon(data.effort))}</Text> : null}
         </Box>
-        {effort ? (
-          <Text color="suggestion">
-            {effortIcon(data.effort)}
-            {shape.effort ? ` ${effort}` : ''}
-          </Text>
-        ) : null}
         {isPending && shape.words ? <Text dimColor>{t.quotaPending}</Text> : null}
         {items.map(one => {
           const kind = one.isFaint ? null : opens(one.id)
           // the label stands for the whole item: it is underlined while the rows are open, and under the pointer
-          const pieces = piecesOf(one, shape).map(piece => piece.map(run => written(run, run.key === 'label' ? { isOpen: open !== null && open.kind === kind, hasHover: kind !== null } : {})))
+          const pieces = shone(one.id, piecesOf(one, shape)).map(piece => piece.map(run => written(run, run.key.startsWith('label') ? { isOpen: open !== null && open.kind === kind, hasHover: kind !== null } : {})))
           return kind ? (
             <Box key={`${one.id}-hover`}>
               <Button key={one.id} plain hover={CALM} onPress={() => toggleDetail($, kind)}>
@@ -373,8 +423,8 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
             </Box>
           )
         })}
-        {cache ? isCounting ? <Text color="warning">{cache}</Text> : <Text dimColor>{cache}</Text> : null}
-        {wake ? <Text dimColor>{wake}</Text> : null}
+        {cache ? <Text color={hot !== 'cache' ? undefined : isCounting ? 'warning' : 'suggestion'} dimColor={hot !== 'cache'}>{drawn(cache)}</Text> : null}
+        {wake ? <Text dimColor>{drawn(wake)}</Text> : null}
       </Box>
       {caption ? (
         <Box key="caption">

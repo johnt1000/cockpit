@@ -57,6 +57,7 @@ export const register: Register = (on, options) => {
   let startedOn: string | null = null
   chosen.isAnimated = canMove
   chosen.hasAlerts = options.alerts !== false
+  chosen.isPlain = options.symbols === 'plain'
 
   on('session.start', async ($, e, next) => {
     const r = await next(e)

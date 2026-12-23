@@ -1,9 +1,9 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Reading, Wake } from '../../types'
-import { CACHE_COUNTDOWN_MS, COLD_MIN_TOKENS, coldCache, emptied, isExpired, knownFor, modelName, READING_OLD_MS, RISE_VISIBLE_MS, TTL_MS } from '../band'
+import type { Reading, UsageWindow, Wake } from '../../types'
+import { CACHE_COUNTDOWN_MS, CELLS, COLD_MIN_TOKENS, coldCache, emptied, isExpired, knownFor, modelName, READING_OLD_MS, RISE_VISIBLE_MS, TTL_MS } from '../band'
 import type { Messages } from '../i18n'
-import { staleAt } from '../pace'
+import { resetTime, staleAt, windowDuration } from '../pace'
 import { comingWakes, goneAt } from '../wake'
 import { changeModel, playLevels } from './changes'
 import { modelNow, refreshContextLimit } from './config'
@@ -13,6 +13,7 @@ import type { Timer } from './state'
 // Long waits: a reset, a pace, a cache, a rise, a wake-up. Each one is replaced in one go, with nothing awaited between the cancel and
 // the new timer: two calls cannot leave a stray.
 
+const HOUR_MS = 3_600_000
 // how often the countdown of the cache is drawn, in its last minute
 const COUNT_MS = { moving: 1_000, still: 15_000 }
 
@@ -31,6 +32,16 @@ export function stopWaits(): void {
   paceTimer = null
 }
 
+// What the reset of a window is written as changes each minute in its last hour, and the stroke of the pace moves a cell at a time.
+function nextChange(w: UsageWindow, now: number): number[] {
+  const [reset, duration] = [resetTime(w), windowDuration(w.kind)]
+  if (!(reset > now)) return []
+  const minutes = reset - now > HOUR_MS ? reset - HOUR_MS : reset - Math.ceil((reset - now) / 60_000 - 1) * 60_000
+  if (duration === null) return [minutes]
+  const cell = duration / CELLS
+  return [minutes, reset - Math.ceil((reset - now) / cell - 1) * cell].filter(at => at > now && at < reset)
+}
+
 // One redraw when something the band says of the quota stops being true by the clock alone: a pace warning, so that an idle band never
 // names a moment already past; a reading that has grown old; what another session read, once it is too old to show.
 export async function armPace($: EngineInterface): Promise<void> {
@@ -39,7 +50,7 @@ export async function armPace($: EngineInterface): Promise<void> {
   const rhythm = await readRhythm($)
   const known = data?.lastKnown
   const moments = [
-    ...(data?.windows ?? []).flatMap(w => staleAt(w, now, rhythm) ?? []),
+    ...(data?.windows ?? []).flatMap(w => [...nextChange(w, now), ...[staleAt(w, now, rhythm)].filter(at => at !== null)]),
     ...[data?.readAt === undefined ? 0 : data.readAt + READING_OLD_MS, ...(known?.windows ?? []).flatMap(w => [known ? known.at + knownFor(w.kind) : 0, w.resetsAt ? Date.parse(w.resetsAt) : 0])].filter(at => at > now),
   ]
   paceTimer?.cancel()

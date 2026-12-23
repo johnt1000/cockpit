@@ -5,7 +5,8 @@ import { freedLast } from '../band'
 import { resetTime } from '../pace'
 import { HEARTBEAT_MS, isSamePeer, isSilent, livePeers, PEER_PREFIX, readPeer, shortTarget, waitersOf } from '../peers'
 import { agentsOf, clean } from '../work'
-import { aside, changeWaiters, mainTurn, readIsOff, readReading, readWaiters, readWork } from './state'
+import { play } from './clock'
+import { aside, changeWaiters, chosen, mainTurn, readIsOff, readReading, readWaiters, readWork } from './state'
 import type { Timer } from './state'
 
 // What the sessions of this machine tell each other, through the store: this one writes its line, and reads those of the others.
@@ -161,7 +162,9 @@ export async function readPeers($: EngineInterface): Promise<Peer[]> {
     lookedAt = now
     if (peers.length > 0) quietTurns = 0
     const waiters = waitersOf(peers, now, freedLast((await readReading($))?.windows ?? []) !== null)
-    if (JSON.stringify(await readWaiters($)) !== JSON.stringify(waiters)) await changeWaiters($, () => waiters)
+    const before = await readWaiters($)
+    if (JSON.stringify(before) !== JSON.stringify(waiters)) await changeWaiters($, () => waiters)
+    if (chosen.isAnimated && waiters.length > before.length) await play($, { kind: 'glint', id: 'waiting', startedAt: now })
     return peers
   } catch {
     return []

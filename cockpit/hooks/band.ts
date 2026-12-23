@@ -5,7 +5,7 @@ import type { Forecast } from './pace'
 
 // Pure logic of the band: names, figures and animation frames. Nothing here touches the session.
 
-export const CELLS = 5
+export const CELLS = 6
 export const TICK_MS = 120
 export const RISE_VISIBLE_MS = 60_000
 export const CACHE_COUNTDOWN_MS = 60_000
@@ -65,11 +65,6 @@ export function effortIcon(effort: string | null): string {
   return (effort && PIE[effort]) || '○'
 }
 
-export function effortLabel(effort: string | null, t: Messages): string {
-  if (!effort) return ''
-  return t.effort[effort as keyof Messages['effort']] ?? effort
-}
-
 // A moment as the band writes it: the time (HH:MM) if today or within twelve hours of now, where it comes once, otherwise weekday and time.
 export function timeLabel(at: number, now: number, t: Messages): string {
   if (Number.isNaN(at)) return ''
@@ -79,6 +74,15 @@ export function timeLabel(at: number, now: number, t: Messages): string {
   const today = new Date(now)
   const sameDay = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate()
   return sameDay || Math.abs(at - now) < 12 * HOUR_MS ? `${hh}:${mm}` : `${t.days[d.getDay()]} ${hh}:${mm}`
+}
+
+// When a window resets, in as few cells as it takes: the minutes left in its last hour, the time within twelve hours, and the day alone beyond.
+// `isWhole`: with nothing left to use until then, the hour counts as well.
+export function resetLabel(at: number, now: number, t: Messages, isWhole = false): string {
+  if (Number.isNaN(at)) return ''
+  if (at > now && at - now <= HOUR_MS) return t.minutes.replace('{n}', String(Math.ceil((at - now) / 60_000)))
+  const label = timeLabel(at, now, t)
+  return isWhole || at - now < 12 * HOUR_MS ? label : (label.split(' ').at(-2) ?? label)
 }
 
 // When the session wakes. A weekday alone would be taken for one of this week.
@@ -436,30 +440,46 @@ export function topLevel(data: Reading): number {
 
 // ---------- drawing ----------
 
-export function cellsOf(percent: number): number {
-  if (Math.round(percent) >= 100) return CELLS
-  // the last cell is for a window that is used up, and for nothing less
-  return percent > 0 ? Math.max(1, Math.min(CELLS - 1, Math.round(percent / (100 / CELLS)))) : 0
+// on a narrow terminal, before anything it stands beside has to go
+export const SHORT_CELLS = 4
+
+// How much of a bar is filled, in halves of a cell: one line, thick as far as the level and thin from there on.
+export function halvesOf(percent: number, cells = CELLS): number {
+  if (Math.round(percent) >= 100) return cells * 2
+  // the last half is for a window that is used up, and for nothing less
+  return percent > 0 ? Math.max(1, Math.min(cells * 2 - 1, Math.round((percent / 100) * cells * 2))) : 0
 }
 
-// A 5-cell bar (20% each), rounded to the nearest cell, with at least one filled once there is any usage.
-// `from` is the level it is climbing from: the cells gained since are told apart, to be drawn lit.
-export function bar(percent: number, from = percent): { filled: string; gained: string; empty: string } {
-  const all = cellsOf(percent)
-  const kept = Math.min(all, cellsOf(from))
-  return { filled: '▰'.repeat(kept), gained: '▰'.repeat(all - kept), empty: '▱'.repeat(CELLS - all) }
+// The bar in runs of one tone. `from` is the level it is climbing from: the cells gained since are told apart, to be drawn lit. `due` is where
+// the level would be at an even pace, a stroke across the line.
+export type Tone = 'filled' | 'gained' | 'empty' | 'due'
+export type BarPart = { text: string; tone: Tone }
+export type BarOptions = { from?: number; due?: number | null; cells?: number }
+export function bar(percent: number, { from = percent, due = null, cells = CELLS }: BarOptions = {}): BarPart[] {
+  const all = halvesOf(percent, cells)
+  const kept = Math.min(all, halvesOf(from, cells))
+  const at = due === null || all === cells * 2 ? -1 : Math.max(0, Math.min(cells - 1, Math.floor((due / 100) * cells)))
+  const parts: BarPart[] = []
+  for (let i = 0; i < cells; i += 1) {
+    const halves = Math.max(0, Math.min(2, all - i * 2))
+    const text = (i === at ? '┼┽┿' : '─╾━').charAt(halves)
+    const tone: Tone = halves > 0 ? (all > kept && (i + 1) * 2 > kept ? 'gained' : 'filled') : i === at ? 'due' : 'empty'
+    const last = parts.at(-1)
+    if (last?.tone === tone) last.text += text
+    else parts.push({ text, tone })
+  }
+  return parts
 }
 
-// The bar in runs of one tone.
-export type Tone = 'filled' | 'gained' | 'empty'
-export function barParts(b: { filled: string; gained: string; empty: string }): { text: string; tone: Tone }[] {
-  const parts: { text: string; tone: Tone }[] = [
-    { text: b.filled, tone: 'filled' },
-    { text: b.gained, tone: 'gained' },
-    { text: b.empty, tone: 'empty' },
-  ]
-  return parts.filter(part => part.text !== '')
+// ---------- a font without the signs ----------
+
+// Every sign of the band with one of any keyboard in its place, as wide as it.
+const PLAIN: Record<string, string> = {
+  '─': '-', '╾': '=', '━': '=', '┼': '|', '┽': '|', '┿': '|', '┆': '|', '░': '.', '▒': ':', '▓': '%', '█': '#',
+  '✢': '+', '✶': '*', '✻': '*', '✽': '*', '⋆': '*', '✧': '*', '✦': '+', '○': '0', '◔': '1', '◑': '2', '◕': '3', '●': '4', '◉': '5',
+  '⚠': '!', '↺': '@', '◌': 'o', '❄': '#', '◷': '&', '☾': 'z', '◆': '?', '✗': 'X', '✓': 'v', '▸': '>', '▪': '-', '▶': '>', '↑': '^', '↓': 'v', '×': 'x', '·': '.', '…': '~',
 }
+export const plain = (text: string): string => [...text].map(c => PLAIN[c] ?? c).join('')
 
 // The icon breathes while the model responds or compacts, blooms once when it is done, and rests.
 const BREATH = ['·', '✢', '✶', '✻', '✽', '✽', '✻', '✶', '✢', '·']
@@ -498,7 +518,8 @@ export function isActive(activity: Activity, now: number): boolean {
 }
 
 const COUNT_MS = 720
-export const EFFECT_MS: Record<Effect['kind'], number> = { model: MORPH_STEPS * 100, level: COUNT_MS + 360, blink: 2_100, fresh: 4_000 }
+export const GLINT_MS = 1_200
+export const EFFECT_MS: Record<Effect['kind'], number> = { model: MORPH_STEPS * 100, level: COUNT_MS + 360, glint: GLINT_MS, fresh: 4_000 }
 export function isRunning(effect: Effect, now: number): boolean {
   return now - effect.startedAt < EFFECT_MS[effect.kind]
 }
@@ -509,9 +530,12 @@ export function levelAt(effect: { from: number; to: number; startedAt: number },
   return effect.from + (effect.to - effect.from) * (1 - (1 - p) ** 3)
 }
 
-// Three pulses.
-export function isBlinkOn(effect: { startedAt: number }, now: number): boolean {
-  return Math.floor((now - effect.startedAt) / 350) % 2 === 0
+// The light that crosses an item once: the first cell it lies on and the one past the last, of an item that wide.
+const GLINT_CELLS = 5
+export function glintAt(effect: { startedAt: number }, now: number, width: number): [number, number] {
+  const p = Math.min(1, Math.max(0, (now - effect.startedAt) / GLINT_MS))
+  const from = Math.round(p * (width + GLINT_CELLS)) - GLINT_CELLS
+  return [from, from + GLINT_CELLS]
 }
 
 // One frame of a model change: letters of the old name break into particles, then the new name forms out of them.
@@ -545,7 +569,7 @@ export function morphStep(effect: { startedAt: number }, now: number): number {
 // What a narrow band gives up, one after the other: the next wake-up, token counts and wording, the word of the effort, whose sign stays,
 // the reset time of the week, then the others, the name of a session that waits, bars, what each window rose by, and at last the reset beside a ⚠: that of the week first, then
 // that of a window that comes back sooner. What warns stays, in fewer words.
-const GIVEN_UP = ['wake', 'words', 'effort', 'weekResets', 'resets', 'names', 'bars', 'rises', 'weekOutReset', 'outReset'] as const
+const GIVEN_UP = ['air', 'wake', 'words', 'longBars', 'weekResets', 'resets', 'names', 'bars', 'rises', 'weekOutReset', 'outReset'] as const
 export type Fit = Record<(typeof GIVEN_UP)[number], boolean>
 const without = (n: number): Fit => Object.fromEntries(GIVEN_UP.map((name, i) => [name, i >= n])) as Fit
 const LEAST = without(GIVEN_UP.length)
@@ -553,8 +577,5 @@ const FITS: readonly Fit[] = GIVEN_UP.map((_, n) => without(n))
 
 export function pickFit(columns: number | undefined, width: (d: Fit) => number): Fit {
   if (columns === undefined) return without(0)
-  const fit = FITS.find(d => width(d) <= columns) ?? LEAST
-  // the word is a few cells: once something wider has gone, there can be room for it again
-  const worded = { ...fit, effort: true }
-  return width(worded) <= columns ? worded : fit
+  return FITS.find(d => width(d) <= columns) ?? LEAST
 }

@@ -407,14 +407,14 @@ for (const reason of ['clear', 'resume'])
     expect(await text(/×/)).toBe(undefined)
   })
 
-test('an agent at work breathes with the band, one still for long stops, and the model takes the color of the band', () => {
+test('an agent at work breathes with the band, one still for long stops, and only what is wrong has a color', () => {
   // a stuck agent has a sign of its own: the breath of the others passes through every icon
   const view = workRows(BUSY, BUSY_PULSE, [], MESSAGES.en, NOW, 100, 10, '✻')
   const marks = view.rows.map(row => row[1])
   expect(marks.map(one => one?.text)).toEqual([undefined, '✗', '⚠', '✻', '✻', '▪', '✓'])
   expect(marks[2]?.color).toBe('warning')
-  expect(marks[3]?.color).toBe('claude')
-  expect(view.rows[2]?.find(one => one.text.includes('Opus'))?.color).toBe('claude')
+  expect([marks[3]?.color, marks[3]?.isDim]).toEqual([undefined, true])
+  expect(view.rows[2]?.find(one => one.text.includes('Opus'))?.isDim).toBe(true)
   // a folder keeps its name as it is
   expect(plain(workRows(NONE, new Map(), [peer('cms')], MESSAGES.en, NOW, 100, 10).rows)[1]).toMatch(/^ {2}▸ cms /)
 })
@@ -422,9 +422,9 @@ test('an agent at work breathes with the band, one still for long stops, and the
 test('the rows of the models stand side by side for both windows, and never ask for more room than there is', { timeoutMs: SLOW_MS }, () => {
   const some = { windows: ['five_hour', 'seven_day'], from: NOW, models: [{ name: 'Opus 5.5', fresh: [310_000, 4_200_000] }, { name: 'Fable 5.2', fresh: [0, 2_000_000] }] }
   expect(linesOf(spendRows(some, MESSAGES.en, NOW, 100, 7)).slice(1)).toEqual([
-    '                 5h             7d         ',
-    '    Opus 5.5     ▰▰▰▰▰  310k    ▰▰▰▱▱  4.2M',
-    '    Fable 5.2    ▱▱▱▱▱     0    ▰▰▱▱▱    2M',
+    '                 5h              7d          ',
+    '    Opus 5.5     ━━━━━━  310k    ━━━━──  4.2M',
+    '    Fable 5.2    ──────     0    ━━────    2M',
   ])
   expect(linesOf(spendRows(some, MESSAGES.en, NOW, 40, 3))).toEqual(['                   5h      7d', '    Opus 5.5     310k    4.2M', '    Fable 5.2       0      2M'])
   // the share of one model alone is the whole: two full bars would read as two windows used up
@@ -478,10 +478,10 @@ test('the rows breathe only where there is room to spare', () => {
   expect(rowGaps(view(0, [0, 1]), 9)).toEqual([])
 })
 
-test('a model at work breathes in the rows of what each model used, with the cells of the band', () => {
+test('a model at work breathes in the rows of what each model used, with the line of the band', () => {
   const some = { windows: ['five_hour', 'seven_day'], from: NOW, models: [{ name: 'Opus 5.5', fresh: [310_000, 4_200_000] }, { name: 'Haiku 5.5', fresh: [90_000, 900_000] }] }
   const lines = linesOf(spendRows(some, MESSAGES.en, NOW, 100, 7, 'Opus 5.5', new Set(['Haiku 5.5']), '✶')).slice(2)
-  expect(lines).toEqual(['    Opus 5.5     ▰▰▰▰▱  310k    ▰▰▰▰▱  4.2M', '  ✶ Haiku 5.5    ▰▱▱▱▱   90k    ▰▱▱▱▱  900k'])
+  expect(lines).toEqual(['    Opus 5.5     ━━━━╾─  310k    ━━━━━─  4.2M', '  ✶ Haiku 5.5    ━╾────   90k    ━─────  900k'])
 })
 
 test('rows closed from elsewhere while they are measured open at the next press', { options: { animations: false } }, async ($, on) => {

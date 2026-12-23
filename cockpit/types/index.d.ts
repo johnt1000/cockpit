@@ -157,8 +157,8 @@ export type Effect =
   | { kind: 'model'; id: string; startedAt: number; from: string; to: string }
   // a percentage and its bar moving from one figure to another
   | { kind: 'level'; id: string; startedAt: number; from: number; to: number }
-  // an item that crossed an alert level
-  | { kind: 'blink'; id: string; startedAt: number }
+  // a light that crosses an item once: it has just turned into a warning
+  | { kind: 'glint'; id: string; startedAt: number }
   // a quota window that has just reset
   | { kind: 'fresh'; id: string; startedAt: number }
 

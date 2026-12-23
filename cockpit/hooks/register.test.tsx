@@ -1,14 +1,14 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { Peer } from '../types'
-import { alertLevel, bar, barParts, modelColor, cellWidth, coldCache, contextCount, estimateTokens, icon, isSameAccount, loadedContext, morphFrame, readShared, runsOutLabel, shortTokens, timeLabel, topLevel } from './band'
+import { alertLevel, bar, plain, modelColor, cellWidth, coldCache, contextCount, estimateTokens, icon, isSameAccount, loadedContext, morphFrame, readShared, runsOutLabel, shortTokens, resetLabel, timeLabel, topLevel } from './band'
 import { demoLength, playlist, SCENES, sceneAt, sceneTime } from './demo'
 import type { SceneName } from './demo'
 import { MESSAGES, resolveLocale } from './i18n'
 import { paceEta, unusedShare } from './pace'
 import { readSpent, spendRows, sumSpent, toSpent, windowStart, withSpent } from './spend'
 import type { Spent } from './spend'
-import { answering, askEffort, at, BAND, bandAt, CONFIG_ROWS, configRows, FULL, HOUR, inApp, limits, linesOf, MIN, NOW, onModel, open, peer, ROOM, SLOW_MS, spent, storing, usageOf, WEEK_RESET, working, painting } from './testing'
+import { answering, askEffort, at, BAND, bandAt, CONFIG_ROWS, configRows, FULL, HOUR, inApp, limits, linesOf, MIN, NOW, onModel, open, peer, ROOM, screenOf, SLOW_MS, spent, storing, usageOf, WEEK_RESET, working, painting } from './testing'
 import { NONE, crewRise, doingOf } from './work'
 
 test('shows model, effort and quota windows with bars on every surface', async ($, on) => {
@@ -34,33 +34,39 @@ test('shows model, effort and quota windows with bars on every surface', async (
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
     expect((await ui.find({ type: 'Text', text: /Opus 5\.5/ }))?.text).toBe('Opus 5.5')
-    expect((await ui.find({ type: 'Text', text: /High$/ }))?.text).toBe('◕ High')
+    expect((await ui.find({ type: 'Text', text: /^◕$/ }))?.text).toBe('◕')
     expect((await ui.find({ type: 'Text', text: /^5h$/ }))?.text).toBe('5h')
     expect((await ui.find({ type: 'Text', text: /^92%$/ }))?.text).toBe('92%')
     expect((await ui.find({ type: 'Text', text: /^Fable$/ }))?.text).toBe('Fable')
     expect((await ui.find({ type: 'Text', text: /^13%$/ }))?.text).toBe('13%')
-    // the last cell waits for 100%: 92% is 4 filled cells, and no text with a space inside the bar
-    expect((await ui.find({ type: 'Text', text: /^▰{4}$/ }))?.text).toBe('▰▰▰▰')
-    expect(await ui.find({ type: 'Text', text: /[▰▱] [▰▱]/ })).toBeFalsy()
+    // the last half waits for 100%
+    expect((await ui.find({ type: 'Text', text: /^[━┿]{5}╾$/ }))?.text.length).toBe(6)
     await ui.unmount()
   }
 })
 
-test('bar has 5 cells, and tells apart the ones it has just gained', () => {
-  expect(bar(53)).toEqual({ filled: '▰▰▰', gained: '', empty: '▱▱' })
-  expect(bar(53, 19)).toEqual({ filled: '▰', gained: '▰▰', empty: '▱▱' })
-  expect(bar(1).filled).toBe('▰')
-  expect(bar(35).filled).toBe('▰▰')
-  expect(bar(100)).toEqual({ filled: '▰▰▰▰▰', gained: '', empty: '' })
+test('a bar is one line of 6 cells, thick as far as the level by halves, and tells apart what it has just gained', () => {
+  const line = (...all: Parameters<typeof bar>) => bar(...all).map(one => one.text).join('')
+  expect(line(53)).toBe('━━━───')
+  expect(line(41)).toBe('━━╾───')
+  expect(line(1)).toBe('╾─────')
+  expect(line(0)).toBe('──────')
   // a full bar says the window is used up, and nothing less
-  expect(bar(99)).toEqual({ filled: '▰▰▰▰', gained: '', empty: '▱' })
-  expect(bar(90).filled).toBe('▰▰▰▰')
-  expect(bar(0)).toEqual({ filled: '', gained: '', empty: '▱▱▱▱▱' })
+  expect([line(99), line(100)]).toEqual(['━━━━━╾', '━━━━━━'])
+  expect(bar(53, { from: 19 })).toEqual([{ text: '━', tone: 'filled' }, { text: '━━', tone: 'gained' }, { text: '───', tone: 'empty' }])
 })
 
-test('a bar is told in its parts', () => {
-  expect(barParts(bar(37))).toEqual([{ text: '▰▰', tone: 'filled' }, { text: '▱▱▱', tone: 'empty' }])
-  expect(barParts(bar(100))).toEqual([{ text: '▰▰▰▰▰', tone: 'filled' }])
+test('the stroke of the pace crosses the line, before the level or past it', () => {
+  const line = (percent: number, due: number) => bar(percent, { due }).map(one => one.text).join('')
+  expect([line(91, 64), line(40, 70), line(8, 5), line(100, 50)]).toEqual(['━━━┿━╾', '━━╾─┼─', '┽─────', '━━━━━━'])
+  expect(bar(40, { due: 70 }).at(-2)).toEqual({ text: '┼', tone: 'due' })
+})
+
+test('every sign has a plain one as wide as it, and words are left alone', () => {
+  const all = '─╾━┼┽┿┆░▒▓█·✢✶✻✽⋆✧✦○◔◑◕●◉⚠↺◌❄◷☾◆✗✓▸▪▶↑↓×…'
+  expect(/^[ -~]+$/.test(plain(all))).toBe(true)
+  expect(cellWidth(plain(all))).toBe(cellWidth(all))
+  expect(plain('Opus 5.6 上下文 qui')).toBe('Opus 5.6 上下文 qui')
 })
 
 test('the icon breathes while working, blooms when done and rests', () => {
@@ -100,7 +106,7 @@ test('effort and model come from the request; a quota rise shows as ↑ for one 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /↑/ }))?.text).toBe('↑1.5')
   expect((await ui.find({ type: 'Text', text: /Fable/ }))?.text).toBe('Fable 5.2')
-  expect((await ui.find({ type: 'Text', text: /Very high$/ }))?.text).toBe('● Very high')
+  expect((await ui.find({ type: 'Text', text: /^●$/ }))?.text).toBe('●')
 
   await clock.advance(61_000)
   expect(await ui.find({ type: 'Text', text: /↑/ })).toBeFalsy()
@@ -208,12 +214,12 @@ test('with the animations off nothing moves from one drawing to the next, and a 
   for (let i = 1; i <= 8; i++) {
     await clock.advance(1_130)
     await $.session.measure({ changed: ['context'], context: { ...context, tokens: context.tokens + i }, rateLimits } as never)
-    seen.add(`${await text(/^[·✢✶✻✽]$/)} ${await text(/^▱+$/)}`)
+    seen.add(`${await text(/^[·✢✶✻✽]$/)} ${await text(/^─+$/)}`)
   }
-  expect([...seen]).toEqual(['✻ ▱▱▱▱'])
+  expect([...seen]).toEqual(['✻ ──'])
 })
 
-test('a narrow band drops token counts, then the word of the effort, then reset times, then bars', async ($, on) => {
+test('a narrow band drops the space between the items, then token counts, then reset times, then bars', async ($, on) => {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('config.list', () => ({ value: CONFIG_ROWS }))
   on('env.get', () => ({ value: undefined }))
@@ -230,21 +236,22 @@ test('a narrow band drops token counts, then the word of the effort, then reset 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await askEffort($)
 
-  // full: "◆ Opus 5.5  ◕ High" 18, "  5h ▰▱▱▱▱ 10% ↺ 23:30" 22, "  Ctx ▰▰▱▱▱ 40% 159.0k/400k" 27
+  // full: "✻ Opus 5.5 ◕" 12, "    5h ━╾──── 10% 1 min" 23, "    Ctx ━━╾─── 40% 159.0k/400k" 30
   const seen = async (columns: number) => {
     const ui = await $.ui.mount(bandAt(columns))
     const has = async (text: RegExp) => Boolean(await ui.find({ type: 'Text', text }))
-    const result = [await has(/159\.0k/), await has(/High/), await has(/↺/), await has(/▰/), await has(/^10%$/)]
+    const result = [await has(/159\.0k/), await has(/^◕$/), await has(/^1 min$/), await has(/─/), await has(/^10%$/)]
     await ui.unmount()
     return result
   }
-  expect(await seen(67)).toEqual([true, true, true, true, true])
-  expect(await seen(66)).toEqual([false, true, true, true, true])
-  expect(await seen(54)).toEqual([false, false, true, true, true])
-  // the word comes back once something wider than it has gone
-  expect(await seen(49)).toEqual([false, true, false, true, true])
-  expect(await seen(41)).toEqual([false, true, false, false, true])
-  expect(await seen(10)).toEqual([false, false, false, false, true])
+  expect(await seen(61)).toEqual([true, true, true, true, true])
+  expect(await seen(60)).toEqual([false, true, true, true, true])
+  expect(await seen(49)).toEqual([false, true, true, true, true])
+  expect(await seen(45)).toEqual([false, true, true, true, true])
+  expect(await seen(44)).toEqual([false, true, false, true, true])
+  expect(await seen(35)).toEqual([false, true, false, false, true])
+  // its sign stays to the end
+  expect(await seen(10)).toEqual([false, true, false, false, true])
 })
 
 test('morph frames keep one width, start from the old name and reach the new one', () => {
@@ -318,8 +325,8 @@ test('a model picked for this session alone changes no setting, and is on the ba
   on('classic.PostModelSwitch', () => ({}) as never)
   const within = (window: number) => ({ tokens: 100_000, window: 400_000, percent: 25, breakdown: limits(window) })
   const { text, session } = await open($, on, { context: within(400_000) } as never)
-  const seen = async () => [await text(/^(Opus|Sonnet|Haiku)/), await text(/High$/), await text(/^\d+%$/)]
-  expect(await seen()).toEqual(['Opus 5.5', '◕ High', '25%'])
+  const seen = async () => [await text(/^(Opus|Sonnet|Haiku)/), await text(/^◕$/), await text(/^\d+%$/)]
+  expect(await seen()).toEqual(['Opus 5.5', '◕', '25%'])
   // from the menu that the command opens
   pick = () => {
     session.model = 'claude-haiku-5-5'
@@ -340,18 +347,18 @@ test('in plan mode the model that answers stays on the band, and not the one the
   on('turn.step', answering(() => 100_000))
   on('command.run', { command: 'model' }, () => ({}))
   const { text, step, session, clock } = await open($, on, { context: ROOM })
-  const seen = async () => [await text(/^(Opus|Sonnet|Haiku)/), await text(/High$/)]
+  const seen = async () => [await text(/^(Opus|Sonnet|Haiku)/), await text(/^◕$/)]
   // what Claude Code says of the session under `opusplan`, in plan mode too
   session.model = 'claude-sonnet-5-5'
   for (const turnId of ['t1', 't2']) {
     await $.turn.start({ turnId, text: 'hi' } as never)
     await step('claude-opus-5-5', 'high')
     await $.turn.complete({ turnId, reason: 'answer', answer: '', durationMs: 1, usage: { ...usageOf(1_000, 0), model: 'claude-opus-5-5' } } as never)
-    expect(await seen()).toEqual(['Opus 5.5', '◕ High'])
+    expect(await seen()).toEqual(['Opus 5.5', '◕'])
   }
   // the menu of the models, closed with nothing chosen
   await $.command.run({ command: 'model', args: '' } as never)
-  expect(await seen()).toEqual(['Opus 5.5', '◕ High'])
+  expect(await seen()).toEqual(['Opus 5.5', '◕'])
   // the cache is that of the model that answered, and so is its countdown
   session.promptCache = { isWarm: true, expiresAt: (await clock.now()) + 45_000, ttl: '1h', recacheTokens: 90_000 }
   await $.session.measure({ changed: ['promptCache'], context: ROOM, rateLimits: [] })
@@ -362,7 +369,7 @@ test('a model chosen while a response comes in stands once it is over', { option
   on('config.set', (_, e) => ({ value: e.value }) as never)
   on('turn.step', answering(() => 1_000))
   const { text, step, session } = await open($, on, { context: ROOM })
-  const seen = async () => [await text(/^(Opus|Sonnet|Haiku)/), await text(/High$/)]
+  const seen = async () => [await text(/^(Opus|Sonnet|Haiku)/), await text(/^◕$/)]
   await $.turn.start({ turnId: 't1', text: 'hi' } as never)
   await step('claude-opus-5-5', 'high')
   session.model = 'claude-haiku-5-5'
@@ -370,7 +377,7 @@ test('a model chosen while a response comes in stands once it is over', { option
   expect(await seen()).toEqual(['Haiku 5.5', undefined])
   // the turn goes on with the model it began with
   await step('claude-opus-5-5', 'high')
-  expect(await seen()).toEqual(['Opus 5.5', '◕ High'])
+  expect(await seen()).toEqual(['Opus 5.5', '◕'])
   await $.turn.complete({ turnId: 't1', reason: 'answer', answer: '', durationMs: 1, usage: { ...usageOf(1_000, 0), model: 'claude-opus-5-5' } } as never)
   expect(await seen()).toEqual(['Haiku 5.5', undefined])
 })
@@ -381,7 +388,7 @@ test('the effort is that of the last request, or the one asked for since, and no
   on('config.set', (_, e) => ({ value: e.value }) as never)
   on('turn.step', answering(() => 1_000))
   const { text, step, session } = await open($, on, { effort: '' })
-  const effort = () => text(/Low$|Medium$|High$|Max$/)
+  const effort = () => text(/^[◔◑◕●◉]$/)
   const ask = async (args: string) => {
     await askEffort($, args)
     return effort()
@@ -389,12 +396,12 @@ test('the effort is that of the last request, or the one asked for since, and no
   // the first request tells it
   expect(await effort()).toBe(undefined)
   await step('claude-opus-5-5', 'medium')
-  expect(await effort()).toBe('◑ Medium')
-  expect(await ask('high')).toBe('◕ High')
+  expect(await effort()).toBe('◑')
+  expect(await ask('high')).toBe('◕')
   // what came out of the menu, or of any other word, nobody says
   for (const args of ['', 'auto', 'ultracode on']) {
     await step('claude-opus-5-5', 'low')
-    expect([await effort(), await ask(' MAX '), await ask(args)]).toEqual(['◔ Low', '◉ Max', undefined])
+    expect([await effort(), await ask(' MAX '), await ask(args)]).toEqual(['◔', '◉', undefined])
   }
   // another model has an effort of its own, and its menu changes that of the same one
   for (const model of ['claude-sonnet-5-5', 'claude-sonnet-5-5']) {
@@ -403,11 +410,11 @@ test('the effort is that of the last request, or the one asked for since, and no
     await $.config.set({ key: 'model', value: 'sonnet' } as never)
     expect(await effort()).toBe(undefined)
     await step(model, 'medium')
-    expect(await effort()).toBe('◑ Medium')
+    expect(await effort()).toBe('◑')
   }
   // set by the environment, it stays as it is whatever the person asks for
   forced = 'medium'
-  expect([await ask('high'), await ask('')]).toEqual(['◑ Medium', '◑ Medium'])
+  expect([await ask('high'), await ask('')]).toEqual(['◑', '◑'])
 })
 
 test('a settings change re-reads the context limit', async ($, on) => {
@@ -466,14 +473,14 @@ test('the band shows the pace warning beside the reset, and a model window only 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /⚠/ }))?.text).toMatch(/^⚠ out \S+$/)
   // how long it would leave the person without quota is told by the two together
-  expect((await ui.find({ type: 'Text', text: /↺/ }))?.text).toBe(`↺ ${timeLabel(Date.parse(WEEK_RESET), NOW, MESSAGES.en)}`)
+  expect((await ui.find({ type: 'Text', text: /↺/ }))?.text).toBe(`↺ ${resetLabel(Date.parse(WEEK_RESET), NOW, MESSAGES.en)}`)
   expect(await ui.find({ type: 'Text', text: /^Fable$/ })).toBeFalsy()
 
   fable = 8
   await measure()
   await clock.advance(1_500)
   expect((await ui.find({ type: 'Text', text: /^Fable$/ }))?.text).toBe('Fable')
-  expect((await ui.find({ type: 'Text', text: /^8%$/ }))?.text).toBe('8%')
+  expect((await ui.find({ type: 'Text', text: /^\s8%$/ }))?.text).toBe('\u00a08%')
   await ui.unmount()
 })
 
@@ -624,9 +631,9 @@ for (const outcome of ['compacted', 'skipped', 'failed'] as const) {
     const compaction = $.session.compact({ trigger: 'manual', messages: kept } as never).catch(() => null)
     await clock.advance(360)
     expect(await ui.find({ type: 'Text', text: /^compacting$/ })).toBeTruthy()
-    expect((await ui.find({ type: 'Text', text: /^▰+$/ }))?.text).toBe('▰▰▰▰')
+    expect((await ui.find({ type: 'Text', text: /^━/ }))?.text).toBe('━━━━━')
     await clock.advance(360)
-    expect((await ui.find({ type: 'Text', text: /^▰+$/ }))?.text).toBe('▰▰▰▰')
+    expect((await ui.find({ type: 'Text', text: /^━/ }))?.text).toBe('━━━━━')
     // a reading without a context figure does not take the item away meanwhile
     await $.session.measure({ context: { window: 1_000_000 }, rateLimits: [], changed: ['context'] } as never)
     expect(await ui.find({ type: 'Text', text: /^Ctx$/ })).toBeTruthy()
@@ -678,7 +685,7 @@ for (const animations of [true, false]) {
     await clock.advance(240)
     const early = await count()
     // 25% is one cell
-    expect((await ui.find({ type: 'Text', text: /^▱+$/ }))?.text).toBe('▱▱▱▱')
+    expect((await ui.find({ type: 'Text', text: /^─+$/ }))?.text).toBe('────')
     // same color while working: undimmed, it would take the terminal's own text color
     expect((await ui.find({ type: 'Text', text: /\/400k$/ }))?.props.dimColor).toBe(true)
     // not at once: at the next beat, a few seconds on
@@ -784,8 +791,8 @@ test('a window already past its reset when the session opens reads zero, and ale
   await ui.unmount()
 })
 
-test('two items crossing a level together both blink', async ($, on) => {
-  mock.clock(on, { now: NOW })
+test('two items crossing a level together are both lit', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
   on('ui.toast', () => ({ value: undefined }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('config.list', () => ({ value: CONFIG_ROWS }))
@@ -800,8 +807,10 @@ test('two items crossing a level together both blink', async ($, on) => {
     rateLimits: [{ kind: 'five_hour', percentUsed: 72 }, { kind: 'seven_day', percentUsed: 72 }],
   } as never)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await clock.advance(240)
   for (const label of [/^5h$/, /^7d$/]) {
-    expect((await ui.find({ type: 'Text', text: label }))?.props.inverse).toBe(true)
+    const { color, bold } = (await ui.find({ type: 'Text', text: label }))?.props ?? {}
+    expect([color, bold]).toEqual(['text', true])
   }
   await ui.unmount()
 })
@@ -872,8 +881,9 @@ test('an idle band never names a moment already past as the one a window runs ou
     shown = label
   }
   expect(shown).toBeFalsy()
-  expect(redraws < 12).toBe(true)
-  expect(await text(/↺/)).toBeTruthy()
+  // the estimate moves with the minutes the reset counts down in its last hour, and no oftener
+  expect(redraws <= 70).toBe(true)
+  expect(await text(/ min$/)).toBeTruthy()
 })
 
 test('after a /resume an idle window still resets on time', async ($, on) => {
@@ -887,13 +897,13 @@ test('after a /resume an idle window still resets on time', async ($, on) => {
 test('a model without effort levels shows none', async ($, on) => {
   on('turn.step', answering(() => 1_000))
   const { text, clock, step } = await open($, on, {})
-  expect(await text(/High$/)).toBe('◕ High')
+  expect(await text(/^◕$/)).toBe('◕')
   await step('claude-haiku-4-5')
   await clock.advance(3_000)
   expect(await text(/Haiku/)).toBe('Haiku 4.5')
-  expect(await text(/High$/)).toBeFalsy()
+  expect(await text(/^◕$/)).toBeFalsy()
   await step('claude-opus-5-5', 'high')
-  expect(await text(/High$/)).toBe('◕ High')
+  expect(await text(/^◕$/)).toBe('◕')
 })
 
 test('the quota notice leaves once a response shows there is no quota, and the windows come if they arrive later', async ($, on) => {
@@ -953,7 +963,7 @@ const EXPECTED = [
   ['ko', '보통', '컨텍스트', '1.50M'],
 ] as const
 
-for (const [language, effort, context, used] of EXPECTED) {
+for (const [language, , context, used] of EXPECTED) {
   test(`draws the band in ${language}`, { options: { language } }, async ($, on) => {
     on('session.start', (_, e) => ({ cwd: e.cwd }))
     // before anything names the model
@@ -970,7 +980,7 @@ for (const [language, effort, context, used] of EXPECTED) {
     const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
     const { defaultModel } = MESSAGES[language]
     expect((await ui.find({ type: 'Text', text: new RegExp(`^${defaultModel}`) }))?.text).toBe(defaultModel)
-    expect((await ui.find({ type: 'Text', text: /◑/ }))?.text).toBe(`◑ ${effort}`)
+    expect((await ui.find({ type: 'Text', text: /◑/ }))?.text).toBe('◑')
     expect((await ui.find({ type: 'Text', text: new RegExp(`^${context}$`) }))?.text).toBe(context)
     expect((await ui.find({ type: 'Text', text: /\// }))?.text).toBe(`${used}/2M`)
     await ui.unmount()
@@ -1198,7 +1208,7 @@ test('an idle session follows the quota another one read, with no second notice'
   held.quota = { at: NOW + 95_000, windows: [five(3, 8 * HOUR), week] }
   await clock.advance(31_000)
   await clock.advance(2_000)
-  expect(await text(/^3%$/)).toBe('3%')
+  expect(await text(/^\s3%$/)).toBe('\u00a03%')
 })
 
 test('a shared reading is taken only when it is whole and of the same account', () => {
@@ -1576,7 +1586,7 @@ test('a window that holds what an older version wrote goes by the tokens until t
 
 test('a bar is drawn by the share by weight, and its figure stays in tokens', () => {
   const some = { windows: ['five_hour'], from: NOW, models: [{ name: 'Opus 5.5', fresh: [10_000], share: [83] }, { name: 'Haiku 5.5', fresh: [900_000], share: [17] }] }
-  expect(linesOf(spendRows(some, MESSAGES.en, NOW, 100, 7)).slice(2)).toEqual(['    Opus 5.5     ▰▰▰▰▱   10k', '    Haiku 5.5    ▰▱▱▱▱  900k'])
+  expect(linesOf(spendRows(some, MESSAGES.en, NOW, 100, 7)).slice(2)).toEqual(['    Opus 5.5     ━━━━━─   10k', '    Haiku 5.5    ━─────  900k'])
 })
 
 test('the quota opens what each model used, over every session of the machine', async ($, on) => {
@@ -1716,6 +1726,8 @@ test('the band tells which other sessions wait for the person, and a click shows
   held['live:b'] = peer('tools')
   // the first of them takes up to half a minute to be found, and from then on the news takes seconds
   await clock.advance(30_100)
+  // a light crosses it as it comes
+  await clock.advance(1_500)
   expect(await text(/◆/)).toBe('◆ storefront')
   await start('a1')
   expect(await text(/×/)).toBe('×1')
@@ -1768,7 +1780,7 @@ test('near its reset, the week says how much of it will go unused', async ($, on
   const { text } = await open($, on, { context: { tokens: 80_000, window: 400_000, percent: 20 }, rateLimits: [{ kind: 'five_hour', percentUsed: 10 }, { kind: 'seven_day', percentUsed: 43, resetsAt }] })
   expect(await text(/◌/)).toBe('◌ ~45% will go unused')
   // the deadline stays beside it
-  expect(await text(/↺/)).toBe(`↺ ${timeLabel(NOW + 30 * HOUR, NOW, MESSAGES.en)}`)
+  expect(await text(new RegExp(`^${resetLabel(NOW + 30 * HOUR, NOW, MESSAGES.en)}$`))).toBeTruthy()
   // in fewer words on a narrow band, and never gone
   const narrow = await $.ui.mount(bandAt(60))
   expect((await narrow.find({ type: 'Text', text: /◌/ }))?.text).toBe('◌ ~45%')
@@ -1869,8 +1881,8 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
     pace: [/^62%$/, /^⚠ out/, /^↺ /],
     seventy: [/^72%$/],
     ninety: [/^91%$/],
-    spent: [/^100%$/, /^▰{5}$/, /^↺ /],
-    fresh: [/^✦$/, /^3%$/],
+    spent: [/^100%$/, /^━{6}$/, /^↺ /],
+    fresh: [/^✦$/, /^\s3%$/],
     unused: [/^◌ ~45% will go unused$/],
     cache: [/^◷ cache 0:0\d · 89k$/],
     cold: [/^❄ cache 89k$/],
@@ -1981,7 +1993,7 @@ test('with the animations off the model of the conversation is still marked whil
   expect(await mark()).toBe(undefined)
 })
 
-test('each family of models has one color, wherever it is named, and none of the alert levels', () => {
+test('each family of models has one color as it changes, and in the rows only the one of the session stands out', () => {
   expect(['claude-opus-5-5', 'Opus 4.7', 'claude-sonnet-5-5', 'Haiku 5.5', 'claude-fable-5-2', null, 'gpt-x'].map(modelColor)).toEqual([
     'claude',
     'claude',
@@ -1993,9 +2005,9 @@ test('each family of models has one color, wherever it is named, and none of the
   ])
   const some = { windows: ['five_hour'], from: NOW, models: [{ name: 'Opus 5.5', fresh: [300] }, { name: 'Haiku 5.5', fresh: [100] }] }
   const rows = spendRows(some, MESSAGES.en, NOW, 100, 7, 'Opus 5.5', new Set(['Haiku 5.5']), '✶').slice(2)
-  expect(rows.map(row => row.filter(span => /▰|✶|Opus|Haiku/.test(span.text)).map(span => span.color))).toEqual([
-    ['claude', 'claude'],
-    ['planMode', 'planMode', 'planMode'],
+  expect(rows.map(row => row.filter(span => /━|✶|Opus|Haiku/.test(span.text)).map(span => span.isDim === true))).toEqual([
+    [false, false],
+    [true, true, true],
   ])
 })
 
@@ -2097,4 +2109,33 @@ test('a failure of the band never stops, repeats or changes what it listens to',
   }
   const once = ['prompt.submit', 'config.set', 'command.run', 'session.compact', 'agent.spawn', 'tool.run', 'classic.Stop', 'classic.SessionStart', 'turn.start', 'session.measure', 'turn.complete']
   expect(ran).toEqual([...once, 'turn.step', 'turn.step', 'turn.step', 'turn.step'])
+})
+
+test('one thing at a time has a color: with two warnings the first to run out, and at rest none', { options: { animations: false } }, async ($, on) => {
+  const { clock } = await open($, on, { context: ROOM, rateLimits: [{ kind: 'five_hour', percentUsed: 10, resetsAt: at(4 * HOUR) }, { kind: 'seven_day', percentUsed: 40, resetsAt: at(84 * HOUR) }] })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const colored = async () => {
+    const all = await ui.findAll({ type: 'Text' })
+    return all.filter(one => !['text', 'subtle', undefined].includes(one.props.color as string | undefined)).map(one => one.text)
+  }
+  expect(await colored()).toEqual([])
+  // the week runs out in a day and a half, and the 5 hours within the hour
+  await $.session.measure({ changed: ['rateLimits'], context: ROOM, rateLimits: [{ kind: 'five_hour', percentUsed: 85, resetsAt: at(2 * HOUR) }, { kind: 'seven_day', percentUsed: 80, resetsAt: at(84 * HOUR) }] } as never)
+  await clock.advance(61_000)
+  const texts = await colored()
+  expect(texts[0]).toBe('5h')
+  expect(texts.includes('7d')).toBe(false)
+  // the other one keeps its sign, in the color of the text
+  const signs = await ui.findAll({ type: 'Text', text: /⚠/ })
+  expect(signs.map(one => one.props.color)).toEqual(['warning', 'text'])
+  await ui.unmount()
+})
+
+test('with plain symbols nothing on the band asks for more than a keyboard has', { options: { symbols: 'plain', animations: false } }, async ($, on) => {
+  await open($, on, { context: ROOM, rateLimits: [{ kind: 'five_hour', percentUsed: 85, resetsAt: at(2 * HOUR) }, { kind: 'seven_day', percentUsed: 40, resetsAt: at(84 * HOUR) }] })
+  const ui = await $.ui.mount(bandAt(120))
+  const line = (await screenOf(ui)).at(-1) ?? ''
+  expect(line).toMatch(/^\* Opus 5\.5 3 +5h [=|-]{6} 85% ! out /)
+  expect(/^[ -~\u00a0]+$/.test(line)).toBe(true)
+  await ui.unmount()
 })
