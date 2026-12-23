@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { MESSAGES } from './i18n'
-import { agent, BAND, doing, MIN, NOW, plain, SLOW_MS, working, painting } from './testing'
+import { agent, BAND, doing, MIN, NOW, plain, SLOW_MS, working, breathing } from './testing'
 import { doingOf, isQuiet, limitOf, NONE, settled, stuckFor, workRows } from './work'
 
 // ---------- what is at work, and what only seems to be stuck ----------
@@ -113,15 +113,15 @@ test('an agent that has stopped shows on the band by itself, with the animations
   await start('a1')
   await start('a2')
   await step()
-  expect(await count()).toEqual([['×2', undefined]])
+  expect(await count()).toEqual([['×2', 'text']])
   await clock.advance(9 * MIN)
-  expect(await count()).toEqual([['×2', undefined]])
+  expect(await count()).toEqual([['×2', 'text']])
   // nobody touches the band; the time alone takes the warning color, since it is not that of the crew
   await clock.advance(4 * MIN)
-  expect(await count()).toEqual([['×2', undefined], [' ⚠ 13m', 'warning']])
+  expect(await count()).toEqual([['×2', 'text'], [' ⚠ 13m', 'warning']])
   await step()
   await clock.advance(MIN)
-  expect(await count()).toEqual([['×2', undefined]])
+  expect(await count()).toEqual([['×2', 'text']])
   await end('a1')
   await end('a2')
   expect(await count()).toEqual([])
@@ -152,23 +152,17 @@ test('an agent whose own agent has just ended is not taken for stuck before it g
 test('the animations coming back with agents at work leave the band breathing when these are done', { timeoutMs: SLOW_MS }, async ($, on) => {
   let isScreenReader = true
   on('session.info', () => ({ value: { transcriptPath: '', isScreenReader } }) as never)
-  const painted = painting(on)
-  const { start, end, clock } = await working($, on)
-  const icons = async () => {
-    painted()
-    await clock.advance(960)
-    return Math.max(1, new Set(painted()).size)
-  }
+  const { ui, start, end, clock } = await working($, on)
   await $.turn.start({ turnId: 't0', text: 'hi' } as never)
   await start('a1')
-  expect(await icons()).toBe(1)
+  expect(await breathing(ui)).toBe(false)
   await $.turn.complete({ turnId: 't0', reason: 'answer', answer: '', durationMs: 1 } as never)
   isScreenReader = false
   await $.turn.start({ turnId: 't1', text: 'hi' } as never)
   await end('a1')
   // past the minute at which the band would have been drawn for the agent
   await clock.advance(61_000)
-  expect((await icons()) > 1).toBe(true)
+  expect(await breathing(ui)).toBe(true)
 })
 
 

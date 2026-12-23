@@ -1,9 +1,9 @@
-import type { Peer, Waiter } from '../types'
+import type { Call, Peer, Waiter } from '../types'
 import { isAhead } from './band'
 
 // Pure logic of what the open sessions of this machine tell each other. Claude Code gives a mod no list of them,
-// so each one writes a line about itself while it works, waits or stands stopped by a response that failed, and takes it away when it
-// rests or ends.
+// so each one writes a line about itself while it works, waits, stands stopped by a response that failed or has one the person has not seen, and
+// takes it away when it rests or ends.
 
 export const PEER_PREFIX = 'live:'
 export const HEARTBEAT_MS = 25_000
@@ -15,6 +15,10 @@ export const shortTarget = (text: string): string => [...text].slice(0, TARGET_M
 
 // A session that failed counts on the band for this long. After that it was left so, and only its row tells of it.
 const FAILED_MS = 30 * 60_000
+// One that finished says so for as long, or until the person is back at it.
+export const FINISHED_MS = 30 * 60_000
+// and for less where the terminal does not say whether the person is there: they may have been back, with nothing to tell of it
+export const GUESSED_MS = 10 * 60_000
 
 // What the store holds was written by some version of this mod, not necessarily this one.
 export function readPeer(value: unknown): Peer | null {
@@ -26,13 +30,20 @@ export function readPeer(value: unknown): Peer | null {
     typeof one.name === 'string' &&
     typeof one.agents === 'number' &&
     (one.model === null || typeof one.model === 'string') &&
-    (one.status === 'busy' || one.status === 'waiting') &&
+    (one.status === 'busy' || one.status === 'waiting' || one.status === 'finished') &&
     (one.failedAt === undefined || typeof one.failedAt === 'number') &&
     (one.place === undefined || typeof one.place === 'string') &&
     (one.freeAt === undefined || typeof one.freeAt === 'number') &&
     (one.doing === null || (typeof one.doing?.tool === 'string' && typeof one.doing.target === 'string'))
-  return isWhole ? (one as Peer) : null
+  if (!isWhole) return null
+  // what a later version may call it says nothing here, and the session waits all the same
+  const { asks, ...rest } = one as Peer
+  return asks === 'permission' || asks === 'answer' ? { ...rest, asks } : rest
 }
+
+// What a session waits for, as Claude Code names it. The names it has are for its own screen: the others get one of two words, or none.
+const ASKS: Partial<Record<string, Peer['asks']>> = { 'permission prompt': 'permission', 'sandbox request': 'permission', 'input needed': 'answer', 'goal proposal': 'answer' }
+export const asksOf = (waitingFor: string | undefined): Peer['asks'] => (waitingFor === undefined ? undefined : ASKS[waitingFor])
 
 export const isSilent = (peer: Peer | null, now: number): boolean => peer === null || now - peer.at > SILENT_MS || isAhead(peer.at, now)
 
@@ -44,14 +55,27 @@ export const isSamePeer = (a: Peer, b: Peer): boolean => JSON.stringify({ ...a, 
 const GOES_ON_MS = 5 * 60_000
 export const isHeld = (one: Peer, now: number): boolean => one.freeAt !== undefined && now < one.freeAt + GOES_ON_MS
 
-// The sessions stopped until the person acts, for the band. With the quota used up a failure is no news: the band says until when.
-export const waitersOf = (peers: readonly Peer[], now: number, isSpent: boolean): Waiter[] =>
-  peers
-    .filter(one => {
-      const since = one.freeAt === undefined ? one.failedAt : one.freeAt + GOES_ON_MS
-      return one.status === 'waiting' && (since === undefined || (!isSpent && !isHeld(one, now) && now - since < FAILED_MS))
-    })
-    .map(({ name, since }) => ({ name, since }))
+// What a session has for the person, or null for nothing. One held by the quota has nothing until that is back, and then waits as any other.
+export const callOf = (one: Peer, now: number): Call | null =>
+  one.status === 'finished' ? 'finished' : one.status !== 'waiting' || isHeld(one, now) ? null : one.failedAt !== undefined && one.freeAt === undefined ? 'failed' : 'waiting'
+
+// The most pressing first.
+export const CALLS: readonly Call[] = ['waiting', 'failed', 'finished']
+export const CALL_SIGNS: Record<Call, string> = { waiting: '◆', failed: '✗', finished: '✓' }
+
+// Those with something for the person, for the band, which has room for one kind: the most pressing there is. The others are in the rows. With the
+// quota used up a failure is no news: the band says until when.
+export function waitersOf(peers: readonly Peer[], now: number, isSpent: boolean): Waiter[] {
+  const all = peers.flatMap((one): Waiter[] => {
+    const call = callOf(one, now)
+    if (call === null) return []
+    const stoppedAt = one.freeAt === undefined ? one.failedAt : one.freeAt + GOES_ON_MS
+    const isOld = call === 'finished' ? now - one.since >= FINISHED_MS : stoppedAt !== undefined && (isSpent || now - stoppedAt >= FAILED_MS)
+    return isOld ? [] : [{ name: one.name, since: one.since, call }]
+  })
+  const first = CALLS.find(call => all.some(one => one.call === call))
+  return all.filter(one => one.call === first)
+}
 
 // A folder by a number made of its path: two sessions in one have the same, and it says nothing else of it.
 export function placeOf(root: string): string {
@@ -63,8 +87,11 @@ export function placeOf(root: string): string {
 // How many others are at work in that very folder.
 export const neighborsOf = (peers: readonly Peer[], place: string | null): number => peers.filter(one => place !== null && one.place === place && one.status === 'busy').length
 
-// Those that wait for the person first, then the ones that failed; the rest by how long they have been at it.
+// Those that wait for the person first, then the ones that failed and those that finished; the rest by how long they have been at it.
 export function livePeers(all: readonly (Peer | null)[], now: number): Peer[] {
-  const rank = (one: Peer) => (one.status !== 'waiting' ? 2 : one.failedAt === undefined ? 0 : 1)
+  const rank = (one: Peer): number => {
+    const call = callOf(one, now)
+    return call !== null ? CALLS.indexOf(call) : one.status === 'waiting' ? 3 : 4
+  }
   return all.filter((one): one is Peer => one !== null && !isSilent(one, now)).sort((a, b) => rank(a) - rank(b) || a.since - b.since)
 }

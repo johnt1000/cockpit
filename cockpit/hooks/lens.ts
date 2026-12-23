@@ -1,6 +1,6 @@
 import type { SessionContextBreakdown } from 'claude-code'
 
-import type { Lens, LensPart, Named } from '../types'
+import type { Lens, LensPart, Miss, Named } from '../types'
 import { cellWidth, fixedTokens, isConversation, shortTokens } from './band'
 import type { ModelColor } from './band'
 import type { Messages } from './i18n'
@@ -112,12 +112,12 @@ export function lensOf(b: SessionContextBreakdown | undefined, excess: ReadonlyM
   const scale = (n: number) => (sum > 0 ? Math.round((n * conversation) / sum) : 0)
   const tools = scale(counted.tools)
   const attachments = Math.min(conversation - tools, scale(counted.attachments))
-  const named: Named[] = calls
+  const all: Named[] = calls
     .sort((x, y) => y.tokens - x.tokens)
-    .slice(0, TOPS.tools)
-    .map(one => ({ name: toolName(one.name), tokens: scale(one.tokens) }))
+    .map(one => ({ name: one.name, tokens: scale(one.tokens) }))
     .filter(one => one.tokens > 0)
-  return { ...base, parts: { fixed, attachments, messages: conversation - tools - attachments, tools }, tops: { tools: named, fixed: heaviest } }
+  const named = all.slice(0, TOPS.tools).map(one => ({ ...one, name: toolName(one.name) }))
+  return { ...base, parts: { fixed, attachments, messages: conversation - tools - attachments, tools }, tops: { tools: named, fixed: heaviest }, calls: all }
 }
 
 export const lensTotal = (lens: Lens): number => PARTS.reduce((n, { id }) => n + lens.parts[id], 0)
@@ -128,7 +128,8 @@ export function grownLens(lens: Lens, total: number, said: number): Lens {
   const ahead = total - lensTotal(lens)
   if (ahead <= 0) return lens
   const words = Math.min(ahead, Math.max(0, Math.round(said - (lens.said ?? said))))
-  return { ...lens, parts: { ...lens.parts, messages: lens.parts.messages + words, tools: lens.parts.tools + ahead - words } }
+  const grew = lens.grew && { ...lens.grew, messages: lens.grew.messages + words, tools: lens.grew.tools + ahead - words }
+  return { ...lens, ...(grew ? { grew } : {}), parts: { ...lens.parts, messages: lens.parts.messages + words, tools: lens.parts.tools + ahead - words } }
 }
 
 // Cells of each part, the free room last. Whatever holds tokens gets one; the largest remainders take what is left.
@@ -150,13 +151,41 @@ export function lensCells(lens: Pick<Lens, 'parts' | 'window'>, length: number):
   return cells
 }
 
-// What each part gained since `past`. What it lost is no news.
+// The conversation before its first response.
+export const NO_LENS: Lens = { parts: { fixed: 0, attachments: 0, messages: 0, tools: 0 }, tops: { tools: [], fixed: [] }, window: 0, compactAt: null }
+
+// What each part gained since `past`. What it lost is no news, and neither is the fixed part as a conversation begins.
 export function grownSince(lens: Lens, past: Lens): Record<LensPart, number> {
   const of = (id: LensPart): number => Math.max(0, lens.parts[id] - past.parts[id])
-  return { fixed: of('fixed'), attachments: of('attachments'), messages: of('messages'), tools: of('tools') }
+  return { fixed: lensTotal(past) > 0 ? of('fixed') : 0, attachments: of('attachments'), messages: of('messages'), tools: of('tools') }
 }
 // less than this is the estimates moving
 const GREW_MIN = 1_000
+
+// The names beside the tools, with the one that brought most since `past` ahead of the heaviest.
+export function toolsSince(lens: Lens, past: Lens): Named[] {
+  const before = new Map(past.calls?.map(one => [one.name, one.tokens]))
+  const [first] = (lens.calls ?? []).map(one => ({ ...one, by: one.tokens - (before.get(one.name) ?? 0) })).sort((a, b) => b.by - a.by)
+  if (!first || first.by < GREW_MIN) return lens.tops.tools
+  const news: Named = { name: toolName(first.name), tokens: first.tokens }
+  return [news, ...lens.tops.tools.filter(one => one.name !== news.name || one.tokens !== news.tokens)].slice(0, TOPS.tools)
+}
+
+// What the rows say under the parts, the most useful first: that the cache of the conversation had to be written again, `ago`, and why where
+// the person did it; and that plan mode goes to another model by now.
+const CAUSES: readonly [string, keyof Messages['lensNotes']['causes']][] = [['effort_changed', 'effort'], ['model_changed', 'model'], ['tools_changed', 'tools']]
+export function lensNotes(miss: Miss | null | undefined, ago: string, isPlanLong: boolean, t: Messages, columns: number): Span[][] {
+  const notes: Span[][] = []
+  if (miss) {
+    const said = `  ❄ ${t.lensNotes.missed.replace('{time}', ago).replace('{n}', shortTokens(miss.tokens, t))}`
+    const why = CAUSES.filter(([cause]) => miss.causes.includes(cause)).map(([, name]) => t.lensNotes.causes[name])
+    // the reasons go whole, from the last one
+    while (why.length > 0 && cellWidth([said, ...why].join(' · ')) > columns) why.pop()
+    notes.push([{ text: [said, ...why].join(' · '), color: 'text' }])
+  }
+  if (isPlanLong) notes.push([{ text: `  >200k  ${t.lensNotes.planned}`, color: 'text' }])
+  return notes.map(row => fit(row, columns))
+}
 
 function lensBar(lens: Lens, length: number): Span[] {
   const cells = lensCells(lens, length)
@@ -171,8 +200,9 @@ function lensBar(lens: Lens, length: number): Span[] {
 }
 
 // The bar with the room left before automatic compaction, then one row for each part, its heaviest names beside it.
-// With fewer rows the last parts go; with fewer columns the names go from the end, then the bar shrinks.
-export function lensRows(lens: Lens, t: Messages, columns: number, rows: number): Span[][] {
+// With fewer rows the last parts go, down to the two that grow, and then the last of the notes; with fewer columns the names go from the end,
+// then the bar shrinks.
+export function lensRows(lens: Lens, t: Messages, columns: number, rows: number, notes: readonly Span[][] = []): Span[][] {
   const used = lensTotal(lens)
   const room = lens.compactAt === null ? 0 : lens.compactAt - used
   const left = room > 0 ? `  ↓~${shortTokens(room, t)}` : ''
@@ -192,5 +222,6 @@ export function lensRows(lens: Lens, t: Messages, columns: number, rows: number)
     while (names.length > 0 && spanWidth(row) + 2 + cellWidth(names.join(' · ')) > columns) names.pop()
     return names.length > 0 ? [...row, { text: `  ${names.join(' · ')}`, isDim: true }] : row
   })
-  return [bar, ...body].slice(0, Math.max(0, rows)).map(row => fit(row, columns))
+  const told = notes.slice(0, Math.max(0, rows - 1 - Math.min(2, body.length)))
+  return [bar, ...body.slice(0, Math.max(0, rows - 1 - told.length)), ...told].slice(0, Math.max(0, rows)).map(row => fit(row, columns))
 }

@@ -36,6 +36,16 @@ export async function isStilled($: EngineInterface): Promise<boolean> {
   }
 }
 
+// Whether Claude Code is at something, as the mod is loaded again in the middle of it.
+export async function isInTurn($: EngineInterface): Promise<boolean> {
+  try {
+    const { state } = await $.session.info()
+    return state !== undefined && state.status !== 'idle'
+  } catch {
+    return false
+  }
+}
+
 // A screen reader reads every frame out. It can be turned on and off while the session is open.
 export async function isReadAloud($: EngineInterface): Promise<boolean> {
   try {

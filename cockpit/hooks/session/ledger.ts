@@ -1,11 +1,12 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { ModelSpend, Reading, Seen, Spend, UsageWindow } from '../../types'
-import { isAhead, modelName, RISE_VISIBLE_MS } from '../band'
+import type { Reading, Seen, Spend, UsageWindow } from '../../types'
+import { isAhead, modelName } from '../band'
 import { resetTime, SLOT_MS, WEEK_MS, withStep } from '../pace'
 import { isSilent, PEER_PREFIX, readPeer } from '../peers'
-import { isSpendWindow, readSpent, shareOf, SPEND_PREFIX, sumSpent, toSpent, windowStart, withSpent } from '../spend'
-import type { Spent } from '../spend'
+import { FOLDER_PREFIX, isSpendWindow, partsOf, PAST, readFolder, readSpent, SPEND_PREFIX, sumSpent, toSpent, windowStart, withSpent } from '../spend'
+import type { Session, Spent } from '../spend'
+import { clean } from '../work'
 import { isPresent } from './others'
 import { aside, changeRhythm, messagesFor, readReading, readRhythm } from './state'
 import type { Timer } from './state'
@@ -43,11 +44,15 @@ export async function saveSpent($: EngineInterface): Promise<void> {
       await $.store.set('spendSince', now, { ifVersion: 0 })
       if (await keepPast($, more, now)) return
     }
-    const key = `${SPEND_PREFIX}${await $.session.id()}`
+    const id = await $.session.id()
+    const key = `${SPEND_PREFIX}${id}`
     for (let i = 0; i < SPEND_TRIES; i += 1) {
       const held = await $.store.get(key, { isVersioned: true })
       const { isSet } = await $.store.set(key, withSpent(readSpent(held.value), more, now), { ifVersion: held.version })
-      if (isSet) return
+      if (!isSet) continue
+      // what is written down stands without its name as well
+      if (held.value === undefined || named !== id) await noteFolder($, id).catch(() => undefined)
+      return
     }
   } catch {
     // it goes with the next ones
@@ -58,38 +63,54 @@ export async function saveSpent($: EngineInterface): Promise<void> {
   })
 }
 
-// What each model gained in the latest burst of work, told beside its figure for a minute after it last grew, as `↑` is on the band:
-// the rows are seen to move while work goes on, and to settle once it is over. Counted from the moment the rows were opened.
-let spendSeen: Map<string, { total: number; rise: number; roseAt: number }> | null = null
-function withRise(models: ModelSpend[], now: number): ModelSpend[] {
-  const last = (one: ModelSpend) => one.fresh.at(-1) ?? 0
-  const isFirst = spendSeen === null
-  const seen = (spendSeen ??= new Map())
-  return models.map(one => {
-    const total = last(one)
-    const before = seen.get(one.name)
-    if (!before) {
-      // what was there when the rows opened is the ground, not a rise; a model that turns up later rose by all it has
-      seen.set(one.name, isFirst ? { total, rise: 0, roseAt: 0 } : { total, rise: total, roseAt: now })
-    } else if (total > before.total) {
-      const rise = (now - before.roseAt < RISE_VISIBLE_MS ? before.rise : 0) + total - before.total
-      seen.set(one.name, { total, rise, roseAt: now })
-    }
-    const after = seen.get(one.name)
-    return after && after.rise > 0 ? { ...one, rise: after.rise, roseAt: after.roseAt } : one
-  })
+// The folder of the project, by its name alone, so that the others can tell whose it is what this session wrote down. It takes a line away
+// when it rests, and what it spent stays: hence a key of its own.
+let named: string | null = null
+// the ids this session has had, and the last of them that wrote something down
+const been = new Set<string>()
+let goesOnFrom: string | undefined
+
+async function folderHere($: EngineInterface): Promise<string> {
+  return clean((await $.session.root()).split(/[\\/]/).filter(Boolean).pop() ?? '')
 }
 
-// The rows were closed: the next time they open, the count starts over.
-export function forgetRise(): void {
-  spendSeen = null
+async function noteFolder($: EngineInterface, id: string): Promise<void> {
+  const from = goesOnFrom
+  const name = await folderHere($)
+  const key = `${FOLDER_PREFIX}${id}`
+  const of = readFolder(await $.store.get(key))?.of ?? from
+  await $.store.set(key, { name, ...(of === undefined ? {} : { of }) })
+  named = id
+}
+
+// The conversation is about to change its id. After a /clear or a /branch it is the same session that goes on, for the others as well; after a
+// /resume it is another one, and only this terminal knows that it was in both.
+export async function changeId($: EngineInterface, isSame: boolean): Promise<void> {
+  try {
+    if (!isSame) {
+      been.clear()
+      goesOnFrom = undefined
+      return
+    }
+    const id = await $.session.id()
+    been.add(id)
+    if (readFolder(await $.store.get(`${FOLDER_PREFIX}${id}`))) goesOnFrom = id
+  } catch {
+    // it is told as two
+  }
 }
 
 // What every session of this machine wrote down.
-async function readAll($: EngineInterface, now: number): Promise<Spent[]> {
+async function readSessions($: EngineInterface): Promise<Session[]> {
   const names = (await $.store.keys()).filter(one => one.startsWith(SPEND_PREFIX))
-  return withSpent((await Promise.all(names.map(async one => readSpent(await $.store.get(one))))).flat(), [], now)
+  return Promise.all(
+    names.map(async one => {
+      const id = one.slice(SPEND_PREFIX.length)
+      return { id, spent: readSpent(await $.store.get(one)), folder: readFolder(await $.store.get(`${FOLDER_PREFIX}${id}`)) }
+    }),
+  )
 }
+const allOf = (sessions: readonly Session[], now: number): Spent[] => withSpent(sessions.flatMap(one => one.spent), [], now)
 
 // What the week stood at over the last day, in a key of its own: a day outlasts most sessions. Two accounts on one machine reset at
 // different times, and each has its own.
@@ -136,17 +157,17 @@ export async function followRhythm($: EngineInterface, before: Reading | null, a
     const trail = await keepTrail($, is, after?.readAt, now)
     const since = await $.store.get('spendSince')
     const isWhole = typeof since === 'number' && since <= now - WEEK_MS
-    const slots = isWhole ? [...new Set((await readAll($, now)).map(one => one.at / SLOT_MS))].sort((a, b) => a - b) : []
+    const slots = isWhole ? [...new Set(allOf(await readSessions($), now).map(one => one.at / SLOT_MS))].sort((a, b) => a - b) : []
     await changeRhythm($, () => ({ since: typeof since === 'number' ? since : now, slots, trail }))
   } catch {
     // the plain average stands in for them
   }
 }
 
-// What this session wrote down. The rows open without it as well.
-async function readMine($: EngineInterface): Promise<Spent[] | null> {
+// The ids this session is known by. The rows open without them as well.
+async function idsHere($: EngineInterface): Promise<Set<string> | null> {
   try {
-    return readSpent(await $.store.get(`${SPEND_PREFIX}${await $.session.id()}`))
+    return new Set([await $.session.id(), ...been])
   } catch {
     return null
   }
@@ -160,17 +181,20 @@ export async function measureSpend($: EngineInterface): Promise<Spend | null> {
   try {
     const now = await $.clock.now()
     const starts = windows.map(w => windowStart(w, now))
-    const all = await readAll($, now)
+    const sessions = await readSessions($)
+    const all = allOf(sessions, now)
     const since = await $.store.get('spendSince')
     const t = messagesFor(data)
     const five = windows.findIndex(w => w.kind === 'five_hour')
-    const own = five < 0 ? null : await readMine($)
-    const mine = own && shareOf(own, all, starts[five] ?? now)
+    const ids = five < 0 ? null : await idsHere($)
+    const parts = ids && partsOf(sessions, ids, starts[five] ?? now, now)
+    const isNamesake = parts?.most?.name === (await folderHere($).catch(() => null))
     return {
-      mine,
+      mine: parts?.mine ?? null,
+      most: parts?.most ? { ...parts.most, isNamesake } : null,
       windows: windows.map(w => w.kind),
       from: Math.max(Math.min(...starts), typeof since === 'number' ? since : 0),
-      models: withRise(sumSpent(all, starts, id => modelName(id, t)), now),
+      models: sumSpent(all, starts, id => modelName(id, t)),
     }
   } catch {
     return null
@@ -178,7 +202,7 @@ export async function measureSpend($: EngineInterface): Promise<Spend | null> {
 }
 
 // One key for all the sessions that went silent, so that the store does not grow with each one.
-const SPEND_PAST = `${SPEND_PREFIX}past`
+const SPEND_PAST = `${SPEND_PREFIX}${PAST}`
 const SPEND_QUIET_MS = 6 * 3_600_000
 async function keepPast($: EngineInterface, more: Spent[], now: number): Promise<boolean> {
   for (let i = 0; i < SPEND_TRIES * 2; i += 1) {
@@ -209,6 +233,9 @@ export async function tidySpent($: EngineInterface): Promise<void> {
     // and from the entry they were gathered in
     const past = readSpent(await $.store.get(SPEND_PAST))
     if (withSpent(past, [], now).length < past.length) await keepPast($, [], now)
+    // a name with nothing written down beside it any more. It is written after that, so one that has just come is not taken for such
+    const keys = await $.store.keys()
+    for (const one of keys.filter(name => name.startsWith(FOLDER_PREFIX))) if (!keys.includes(`${SPEND_PREFIX}${one.slice(FOLDER_PREFIX.length)}`)) await $.store.delete(one)
     // the lines of sessions that were killed
     for (const one of (await $.store.keys()).filter(name => name.startsWith(PEER_PREFIX))) {
       const { value, version } = await $.store.get(one, { isVersioned: true })

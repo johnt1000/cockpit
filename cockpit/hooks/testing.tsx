@@ -98,7 +98,9 @@ function linesDrawn(one: unknown): string[] {
   if (typeof one === 'string' || typeof one === 'number') return [String(one)]
   if (Array.isArray(one)) return [one.flatMap(linesDrawn).join('')]
   if (typeof one !== 'object' || one === null) return []
-  const { props = {}, children } = one as Drawn
+  const { type, props = {}, children } = one as Drawn
+  // the icon at work draws itself: one of its signs stands for it
+  if (type === 'Client') return ['✽']
   const kids = (Array.isArray(children) ? children.flat(3) : [children]).map(linesDrawn).filter(lines => lines.length > 0)
   const gap = props.gap ?? props.columnGap ?? ''
   const lines = props.flexDirection === 'column' ? kids.flat() : kids.length ? [kids.map(kid => kid.join('')).join(typeof gap === 'number' ? ' '.repeat(gap) : (GAPS[gap] ?? ''))] : []
@@ -199,16 +201,8 @@ export async function working($: any, on: any, options: { context?: object } = {
   return { ...base, start, end }
 }
 
-// The icon is painted over and not drawn: every cell it was painted with since last asked, and none where the band is not on the screen.
-export function painting(on: any) {
-  const cells: string[] = []
-  const painted = Object.assign(() => cells.splice(0), { isHidden: false })
-  on('ui.blit', (_: unknown, e: { cells: string }) => {
-    cells.push(e.cells)
-    return { value: painted.isHidden ? { deny: 'not on the screen' } : {} }
-  })
-  return painted
-}
+// The icon that breathes draws itself, on the side of the terminal: whether the band has it, or one that stands still.
+export const breathing = async (ui: any): Promise<boolean> => Boolean(await ui.find({ type: 'Client', key: 'icon' }))
 
 // A session drawn by an app: none of its pages is there as it starts, and each says so as it comes. `now`: where the session is drawn.
 export function inApp(on: any, now: string[]) {

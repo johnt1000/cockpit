@@ -51,8 +51,6 @@ export type Reading = {
   growths?: number[]
   // what the last request left in the prompt cache: the rest of the context goes out for the first time with the next one
   cached?: number | null
-  // the size of the window before the last change of it, and when that was
-  windowWas?: { size: number; at: number } | null
   // the setting is `opusplan` and plan mode is on, as Claude Code told of it
   isPlanOn?: boolean
   locale?: string
@@ -81,7 +79,7 @@ export type Reading = {
   wakes?: Wake[]
 }
 
-// what the main conversation is doing, and since when; it drives the icon
+// what the main conversation is doing, or how its last response ended, and since when; it drives the icon
 export type Activity = { phase: 'idle' | 'working' | 'compacting' | 'done' | 'failed'; since: number }
 
 // work that goes on beside the conversation
@@ -129,29 +127,48 @@ export type Lens = {
   compactAt: number | null
   // the words of the conversation these parts already count, on the mod's own count: what is said later is told apart by it
   said?: number
-  // what each part gained since the rows were last looked at
+  // every tool, by its own name
+  calls?: Named[]
+  // what each part gained since the response began
   grew?: Record<LensPart, number>
 }
 
 // the tokens each model used, one figure for each of the windows, as the sessions of this machine wrote them down
-// `rise`: what the longest window gained in the latest burst of work, and `roseAt` when it last grew; told for a minute, as on the band
 // `share`: its part of what this machine used of each window, by weight, from 0 to 100; with none, its part of the tokens
-export type ModelSpend = { name: string; fresh: number[]; share?: number[]; rise?: number; roseAt?: number }
+export type ModelSpend = { name: string; fresh: number[]; share?: number[] }
 // `from`: when the longest window began, or when the mod began to write, if later
 // `mine`: the part of this session in what this machine used of the 5-hour window, by weight, from 0 to 100; null with nothing used
-export type Spend = { windows: string[]; from: number; models: ModelSpend[]; mine?: number | null }
+// `most`: the other session that has the largest part of it, by the folder of its project, where that is known
+export type Spend = { windows: string[]; from: number; models: ModelSpend[]; mine?: number | null; most?: Part | null }
+// `isNamesake`: that folder has the name of the one of this session
+export type Part = { name: string; share: number; isNamesake?: boolean }
+// the folder of the project of a session, kept in $.store beside what it wrote down. `of`: the id it had before the last /clear
+export type Folder = { name: string; of?: string }
+
+// tokens by what became of them: `fresh`, read for the first time or written by the model; `again`, what was there before and had to be sent
+// anew because the cache of it was lost; `reread`, found in the cache
+export type Spending = { fresh: number; again: number; reread: number }
+// what one loop of requests took since that message, the conversation (`main`) or an agent. `held`: all it sent with its last request, which the
+// next should find in the cache; `all`: what is new since it began, whoever wrote meanwhile
+export type Loop = Spending & { held?: number; all?: number }
+// the last time the cache of the conversation had to be written again, how much of it, and what the person did that brought it, where it is known
+export type Miss = { at: number; tokens: number; causes: string[] }
+// all of it since the person's last message
+export type Turns = { loops: Record<string, Loop>; miss?: Miss | null }
 
 // a tool and what it is used on
 // `isPrivate`: the target is words of the model (a description, a search), shown here and never told to other sessions
 export type Doing = { tool: string; target: string; isPrivate?: boolean }
-// what another open session wrote about itself, kept in $.store while it works or waits, or since its last response failed
+// what another open session wrote about itself, kept in $.store while it works or waits, or since its last response failed or ended unseen
 export type Peer = {
   // when it was written
   at: number
   // the folder of its project
   name: string
   model: string | null
-  status: 'busy' | 'waiting'
+  // `finished`: its last response ended well with the person elsewhere, who has not been back since. Up to 0.21 the mod does not know the
+  // word, and drops the line that has it
+  status: 'busy' | 'waiting' | 'finished'
   // when that status began
   since: number
   // null while it thinks, and with no turn of its own
@@ -161,13 +178,16 @@ export type Peer = {
   agents: number
   // its last response failed, and it rests since then. Told as `waiting`, which older versions of the mod know.
   failedAt?: number
+  // what it waits for: a permission, or an answer. Only the kind, and never what is asked. With none, nobody knows
+  asks?: 'permission' | 'answer'
   // it was the quota, used up, that stopped it, and this is when that comes back
   freeAt?: number
   // a fingerprint of the folder it is open in, which says whether two are in the same one and not which
   place?: string
 }
-// a session stopped until the person acts, by the folder of its project, and since when
-export type Waiter = { name: string; since: number }
+// a session with something for the person, by the folder of its project: what that is, and since when
+export type Call = 'waiting' | 'failed' | 'finished'
+export type Waiter = { name: string; since: number; call: Call }
 
 // the rows open under the band, one kind at a time
 export type Detail = { kind: 'work'; peers: Peer[] } | { kind: 'context'; lens: Lens } | { kind: 'spend'; spend: Spend }
@@ -178,10 +198,8 @@ export type Effect =
   | { kind: 'model'; id: string; startedAt: number; from: string; to: string }
   // a percentage and its bar moving from one figure to another
   | { kind: 'level'; id: string; startedAt: number; from: number; to: number }
-  // a light that crosses an item once: it has just turned into a warning
+  // a light that crosses an item once: it has just turned into a warning, or its window has just reset
   | { kind: 'glint'; id: string; startedAt: number }
-  // a quota window that has just reset
-  | { kind: 'fresh'; id: string; startedAt: number }
 
 declare module 'claude-code' {
   interface PluginState {
@@ -191,7 +209,7 @@ declare module 'claude-code' {
       effects: Effect[]
       work: Work
       detail: Detail | null
-      // the other sessions stopped until the person acts, by the folder of their project
+      // the other sessions with something for the person: of all there are, those of the most pressing kind
       waiters: Waiter[]
       // how many other sessions work in the very folder of this one
       neighbors: number
@@ -201,6 +219,8 @@ declare module 'claude-code' {
       live: number | null
       // the hours of work of the last week, with enough of them counted
       rhythm: Rhythm | null
+      // the tokens of each loop since the person's last message
+      turns: Turns
       // bumped to redraw the band
       tick: number
     }

@@ -1,21 +1,21 @@
 import type { Register } from 'claude-code'
 
 import type { ContextUsage, UsageWindow } from '../types'
-import { answeredAt, COLD_MIN_TOKENS, compactedContext, estimateTokens, isOutdated, lastRead, limitsOf, loadedContext, toContextUsage, toWindows, withLimit } from './band'
+import { answeredAt, COLD_MIN_TOKENS, compactedContext, estimateTokens, isActive, isAtWork, isOutdated, lastRead, loadedContext, toContextUsage, toWindows } from './band'
 import { MESSAGES } from './i18n'
 import type { Locale } from './i18n'
 import { leftAfter, wakesOf } from './wake'
 import { agentsOf, clean, doingOf, forgiven, limitOf, NONE, noticeEnd, settled, shellLabel } from './work'
 import { changeModel, playLevels } from './session/changes'
-import { play, attend, enter, sleep } from './session/clock'
-import { detectLocale, effortSet, isReadAloud, isStilled, modelNow, refreshContextLimit } from './session/config'
+import { armRest, attend, enter, followTool, sleep } from './session/clock'
+import { detectLocale, effortSet, isInTurn, isReadAloud, isStilled, modelNow, refreshContextLimit } from './session/config'
 import { dropContext, measureFixed, measureRequest, saveGrowth, settleLive } from './session/context'
 import { agentRunsOn, agentStarted, aliveIds, begun, carryOver, jobEnded, pulse, restoreCarried, restWork, resumeWork, spawned, SPAWNED_MAX, taskStarted } from './session/crew'
 import { drawBand } from './session/draw'
-import { followRhythm, recordSpent, saveSpent, tidySpent } from './session/ledger'
+import { changeId, followRhythm, recordSpent, saveSpent, tidySpent } from './session/ledger'
 import { alertContext, syncAlerts } from './session/notices'
-import { announce, isDrawn, isPresent, leaveOthers, noteFailure, setPresence, takeUp, toStatus, watchPeers } from './session/others'
-import { forgetLens, closeDetail, followCompaction, followSpend, lensOnShow, refreshDetail, toggleDetail } from './session/rows'
+import { announce, forgetEnding, isDrawn, isPresent, leaveOthers, noteEnding, noteFailure, noteReturn, setPresence, takeUp, watchPeers } from './session/others'
+import { forgetLens, markLens, closeDetail, followCompaction, followSpend, lensOnShow, refreshDetail, toggleDetail } from './session/rows'
 import { applyOff, followOthers, recallNoQuota, rememberNoQuota, shareQuota, startFollowing, stopFollowing, timed, welcome } from './session/share'
 import {
   answered,
@@ -38,8 +38,10 @@ import {
   readReading,
   readWork,
   save,
+  sight,
 } from './session/state'
 import { isDemoOn, startDemo, stopDemo } from './session/tour'
+import { countAgent, countMain, countSummary, dropTurns, forgetHeld, noteAsked, newOf, noteMiss, startOver, takeTurns } from './session/turns'
 import { armCache, armExpiry, armRise, armWakes, followModel, hearSwitch, noteWakes, stopWaits } from './session/waits'
 
 // how much an agent writes between two looks at the clock: a few lines
@@ -67,8 +69,8 @@ export const register: Register = (on, options) => {
     chosen.isAnimated = canMove && !(await isStilled($))
     // a reload can cut an animation short
     await changeEffects($, () => [])
-    await changeActivity($, () => IDLE)
     await closeDetail($)
+    await takeTurns($)
     const model = await modelNow($)
     const locale = await detectLocale($, options.language)
     try {
@@ -78,6 +80,13 @@ export const register: Register = (on, options) => {
       // never turned off
     }
     const now = await $.clock.now()
+    // how the last response ended is said as before, and one under way goes on. The end of a compaction would be heard by nobody here: with it
+    // Claude Code is at work, and that is all that is known
+    const isBusy = await isInTurn($)
+    await changeActivity($, one => (isAtWork(one) ? (isBusy ? { ...one, phase: 'working' } : IDLE) : isActive(one, now) ? one : IDLE))
+    const state = await readActivity($)
+    armRest($, state, now)
+    if (isAtWork(state)) attend($)
     let held: { windows: UsageWindow[]; readAt?: number } = { windows: [] }
     let context: ContextUsage | null = null
     let isCached = false
@@ -132,7 +141,7 @@ export const register: Register = (on, options) => {
     try {
       // a reload can come in the middle of a turn
       if (isPresent) await watchPeers($)
-      if (isPresent) await setPresence($, toStatus((await $.session.info()).state))
+      if (isPresent) await setPresence($, (await $.session.info()).state)
       if (isPresent) await takeUp($)
     } catch {
       // the next change of state tells
@@ -256,10 +265,15 @@ export const register: Register = (on, options) => {
     if (isAsking && e.status !== 'waiting' && mainTurn.toolAt !== null) {
       mainTurn.toolAt = await $.clock.now()
       await changeTick($, n => (n + 1) % 1_000_000)
+      await followTool($)
     }
     isAsking = e.status === 'waiting'
-    if (e.status === 'idle') await restWork($)
-    await setPresence($, toStatus(e))
+    if (e.status === 'idle') {
+      await restWork($)
+      // a response that went on over a reload can end with nobody here to hear it
+      if (!mainTurn.isOpen) await changeActivity($, one => (one.phase === 'working' ? IDLE : one))
+    }
+    await setPresence($, e)
     return next(e)
   })
 
@@ -315,7 +329,11 @@ export const register: Register = (on, options) => {
 
   // The person writes: what failed has been seen. A notice, an agent's report or a schedule is not the person.
   on('prompt.submit', async ($, e, next) => {
-    if (['composer', 'bridge', 'sdk'].includes(e.origin.kind)) await changeWork($, forgiven)
+    if (['composer', 'bridge', 'sdk'].includes(e.origin.kind)) {
+      await noteReturn($)
+      await changeWork($, forgiven)
+      await noteAsked($, e.text, e.turnId !== undefined)
+    }
     // the person is back at work: the band is theirs again
     if (!e.text.startsWith('/')) await stopDemo($)
     return next(e)
@@ -331,11 +349,13 @@ export const register: Register = (on, options) => {
     if (!e.agentId) {
       await stopDemo($)
       const startedAt = await $.clock.now()
+      await startOver($, e.text)
       Object.assign(mainTurn, { isOpen: true, startedAt, heardAt: startedAt, isStreaming: false, toolAt: null })
       startedOn = await modelNow($)
       mainTurn.doing = null
       announce($)
       gauge.isMeasured = false
+      aside(markLens($))
       back.tokens = null
       const held = await readReading($)
       // with a message sent, what a choice of model would have it send again is said no more
@@ -346,12 +366,8 @@ export const register: Register = (on, options) => {
       }
       chosen.isSpoken = await isReadAloud($)
       chosen.isAnimated = canMove && !(await isStilled($))
-      if (chosen.isAnimated) await enter($, 'working')
-      else {
-        sleep()
-        attend($)
-        await changeTick($, n => (n + 1) % 1_000_000)
-      }
+      if (!chosen.isAnimated) sleep()
+      await enter($, 'working')
     } else {
       // one that had ended its turn can be sent back to work
       begun.set(e.agentId, await $.clock.now())
@@ -366,10 +382,9 @@ export const register: Register = (on, options) => {
     if (e.agentId) {
       const { agentId } = e
       aside(agentRunsOn($, agentId, e.model))
-      const past = pulse.get(agentId) ?? { tokens: 0, out: 0 }
       const since = await $.clock.now()
-      const open = { doing: null, since, tokens: past.tokens, out: past.out }
-      pulse.set(agentId, open)
+      const open = { doing: null, since, out: 0 }
+      pulse.set(agentId, { ...open, tokens: newOf(agentId) })
       const stream = next(e)
       let written = 0
       let heard = 0
@@ -386,17 +401,16 @@ export const register: Register = (on, options) => {
             // the last time it was heard stands
           }
         }
-        if (written >= 1 && begun.has(agentId)) pulse.set(agentId, { ...open, tokens: past.tokens + Math.round(written), heardAt })
+        if (written >= 1 && begun.has(agentId)) pulse.set(agentId, { ...open, tokens: newOf(agentId) + Math.round(written), heardAt })
         yield chunk
       }
       const r = await stream.result
       try {
         await recordSpent($, r.usage, e.model)
         followSpend($)
-        const out = past.out + (r.usage?.output_tokens ?? 0)
-        const tokens = r.usage ? r.usage.input_tokens + r.usage.cache_read_input_tokens + r.usage.cache_creation_input_tokens + out : past.tokens
+        if (r.usage) await countAgent($, agentId, r.usage, id => begun.has(id))
         // one stopped meanwhile has no turn left
-        if (begun.has(agentId)) pulse.set(agentId, { doing: doingOf(r.toolUses), since: await $.clock.now(), tokens, out, limit: limitOf(r.toolUses) })
+        if (begun.has(agentId)) pulse.set(agentId, { doing: doingOf(r.toolUses), since: await $.clock.now(), tokens: newOf(agentId), out: 0, limit: limitOf(r.toolUses) })
       } catch {
         // the step is worth more than its row
       }
@@ -410,11 +424,16 @@ export const register: Register = (on, options) => {
     answered.requests += 1
     if (e.model) answered.last.set(e.model, { at: await $.clock.now(), n: answered.requests })
 
-    Object.assign(mainTurn, { doing: null, heardAt: await $.clock.now(), isStreaming: true, toolAt: null })
+    const askedAt = await $.clock.now()
+    // loaded again in the middle of a turn, the mod did not see it start: this is the first word of it
+    if (!mainTurn.isOpen) Object.assign(mainTurn, { isOpen: true, startedAt: askedAt })
+    Object.assign(mainTurn, { doing: null, heardAt: askedAt, isStreaming: true, toolAt: null })
     announce($)
+    await followTool($)
     const stream = next(e)
     const { said } = gauge
     let calls = 0
+    let again = 0
     for await (const chunk of timed($, stream)) {
       if (chunk.kind === 'text' || chunk.kind === 'thinking') {
         const tokens = estimateTokens(chunk.text)
@@ -425,6 +444,7 @@ export const register: Register = (on, options) => {
         gauge.streamed += tokens
         calls += tokens
       } else if (chunk.kind === 'stop' && chunk.usage) {
+        again = (await countMain($, chunk.usage)).again
         await measureRequest($, chunk.usage, { said, calls, isFirst: e.index === 0 })
         await alertContext($)
         await recordSpent($, chunk.usage, e.model)
@@ -435,10 +455,13 @@ export const register: Register = (on, options) => {
     const r = await stream.result.finally(() => {
       mainTurn.isStreaming = false
     })
+    // Claude Code tells why once the response is over
+    aside(noteMiss($, again))
     mainTurn.doing = doingOf(r?.toolUses ?? [])
     mainTurn.toolAt = mainTurn.doing ? await $.clock.now() : null
     mainTurn.tools = (r?.toolUses ?? []).map(use => use.name)
     announce($)
+    await followTool($)
     return r
   })
 
@@ -450,9 +473,6 @@ export const register: Register = (on, options) => {
     const now = await $.clock.now()
     const before = await readReading($)
     const context = toContextUsage(e.context)
-    // another window as the band measures it, by the one in force and not by the model's alone
-    const sizeOf = (one: ContextUsage): number => withLimit(one, limitsOf({ ...before, context: one }).contextLimit).window
-    const resized = context && before?.context && sizeOf(context) !== sizeOf(before.context) ? sizeOf(before.context) : null
     // with no response since, they are those of an older one, which says nothing new. One that nobody saw come moves a figure: a window that
     // has only left the list says nothing of the others.
     const isMoved = e.rateLimits.some(w => !reported.some(one => one.kind === w.kind && one.percentUsed === w.percentUsed && one.resetsAt === w.resetsAt))
@@ -471,10 +491,7 @@ export const register: Register = (on, options) => {
       lastKnown: isRead ? null : previous.lastKnown,
       hasNoQuota: isRead ? false : hasNone || previous.hasNoQuota,
       context: context ?? (gauge.compactions > 0 || previous.context?.isEstimate ? previous.context : null),
-      // another model can come with a window of another size
-      windowWas: resized ? { size: resized, at: now } : previous.windowWas,
     }))
-    if (chosen.isAnimated && resized) await play($, { kind: 'glint', id: 'context', startedAt: now })
     // a figure is back: stop the fall to the estimate
     if (context) await changeEffects($, list => list.filter(one => one.kind !== 'level' || one.id !== 'context' || one.to > one.from))
     const after = await readReading($)
@@ -494,14 +511,15 @@ export const register: Register = (on, options) => {
 
   on('session.compact', async ($, e, next) => {
     // the summary is a request of its own, and no turn tells of it. One made ahead says what it took then, and not again as it is put in place
-    const count = async (usage: Parameters<typeof recordSpent>[1]) => {
+    const count = async (usage: Parameters<typeof recordSpent>[1], isPlaced: boolean) => {
+      await countSummary($, usage, e.agentId, isPlaced)
       const model = e.agentId ? spawned.get(e.agentId)?.model : (await readReading($))?.model
       if (usage && model) await recordSpent($, usage, model)
     }
     // a precompute installs nothing, and a subagent's transcript is not on the band
     if (e.agentId || e.trigger === 'precompute') {
       const r = await next(e)
-      aside(count(r.skip === undefined ? r.usage : null))
+      aside(count(r.skip === undefined ? r.usage : null, r.skip === undefined && e.trigger !== 'precompute'))
       return r
     }
     const onShow = await lensOnShow($)
@@ -512,7 +530,7 @@ export const register: Register = (on, options) => {
     try {
       await enter($, 'compacting')
       const r = await next(e)
-      aside(count(r.skip === undefined ? r.usage : null))
+      aside(count(r.skip === undefined ? r.usage : null, r.skip === undefined))
       try {
         if (r.skip === undefined) {
           // what each model cached of the conversation is of no use to the one that takes its place
@@ -539,7 +557,6 @@ export const register: Register = (on, options) => {
       pulse.delete(e.agentId)
     } else {
       Object.assign(mainTurn, { isOpen: false, doing: null, isStreaming: false, toolAt: null })
-      announce($)
       const endedAt = await $.clock.now()
       await noteWakes($, wakes => leftAfter(wakes, endedAt, e.reason === 'aborted'))
       await settleLive($)
@@ -547,9 +564,10 @@ export const register: Register = (on, options) => {
       aside(refreshDetail($))
       const hasFailed = e.reason === 'error' || e.reason === 'refusal'
       await noteFailure($, hasFailed, e.reason === 'error' && (failure ?? 'rate_limit') === 'rate_limit')
+      noteEnding($, e.reason === 'answer')
       failure = null
-      if (hasFailed) await enter($, 'failed')
-      else if (chosen.isAnimated) await enter($, e.reason === 'aborted' ? 'idle' : 'done')
+      // one the person stopped is no news to them
+      await enter($, hasFailed ? 'failed' : e.reason === 'aborted' ? 'idle' : 'done')
       // one chosen while the response came in is the session's from here on, whichever model answered. With nothing chosen meanwhile the one that
       // answered stands: in plan mode `opusplan` and `haiku` send their requests to another model than the one the session says it is on
       if ((await modelNow($)) !== startedOn) await followModel($, e.usage?.model ?? null)
@@ -569,6 +587,7 @@ export const register: Register = (on, options) => {
       isBranching = false
     })
     if (r.skip !== undefined) return r
+    await forgetHeld($)
     await restoreCarried($)
     await closeDetail($)
     forgetLens()
@@ -581,7 +600,7 @@ export const register: Register = (on, options) => {
       context = null
     }
     await changeLive($, () => null)
-    await save($, previous => ({ ...previous, growth: null, growths: [], endedAt: null, cached: null, windowWas: null, context, resumedTokens: back.tokens }))
+    await save($, previous => ({ ...previous, growth: null, growths: [], endedAt: null, cached: null, context, resumedTokens: back.tokens }))
     await armExpiry($)
     await armCache($)
     return r
@@ -593,6 +612,9 @@ export const register: Register = (on, options) => {
     sleep()
     stopWaits()
     await saveSpent($)
+    const isSwapped = e.reason === 'clear' || e.reason === 'resume'
+    if (isSwapped) await changeId($, e.reason === 'clear' || isBranching)
+    forgetEnding()
     await leaveOthers($)
     mainTurn.doing = null
     await closeDetail($)
@@ -602,11 +624,11 @@ export const register: Register = (on, options) => {
     back.tokens = null
     mainTurn.isOpen = false
     if (e.reason === 'unload') stopFollowing()
-    const isSwapped = e.reason === 'clear' || e.reason === 'resume'
     if (e.reason !== 'unload') {
       await changeEffects($, () => [])
       await changeActivity($, () => IDLE)
       await changeLive($, () => null)
+      await dropTurns($, new Set(isSwapped ? begun.keys() : []))
       if (isSwapped) {
         // what runs in the background outlives the conversation that started it, whichever takes its place
         await changeWork($, forgiven)
@@ -615,12 +637,14 @@ export const register: Register = (on, options) => {
         for (const one of [spawned, begun, pulse]) one.clear()
         await changeWork($, () => NONE)
       }
-      await save($, previous => ({ ...previous, growth: null, growths: [], endedAt: null, cached: null, windowWas: null, context: null, cacheExpiresAt: null, recacheTokens: null, coldTokens: null, cachedBy: null, switchedTo: null, resumedTokens: null, wakes: e.reason === 'clear' || isBranching ? previous.wakes : [] }))
+      await save($, previous => ({ ...previous, growth: null, growths: [], endedAt: null, cached: null, context: null, cacheExpiresAt: null, recacheTokens: null, coldTokens: null, cachedBy: null, switchedTo: null, resumedTokens: null, wakes: e.reason === 'clear' || isBranching ? previous.wakes : [] }))
       if (isSwapped) {
         await armWakes($)
         await armExpiry($)
         armRise($)
         await carryOver($)
+        // what goes on is told under the new id
+        announce($)
       }
     }
     return next(e)
@@ -641,7 +665,9 @@ export const register: Register = (on, options) => {
     // whoever asks for less motion in the middle of a response gets it there and then. The list of settings has the old answer at this moment
     if (e.key === 'reduceMotion' && r.value === true) {
       chosen.isAnimated = false
-      await changeActivity($, one => (one.phase === 'working' ? IDLE : one))
+      sleep()
+      if (mainTurn.isOpen || agentsOf(await readWork($)).length) attend($)
+      await changeTick($, n => (n + 1) % 1_000_000)
     }
     // the model and the compaction settings both move the context limit
     await refreshContextLimit($)
@@ -669,11 +695,18 @@ export const register: Register = (on, options) => {
   // something in the prompt box, which is not looked at. No event tells of it, and a ☾ that is missing says nothing false.
   on('ui.key', { component: 'Prompt', key: 'escape' }, async ($, e, next) => {
     if (!isDemoOn()) {
+      aside(noteReturn($))
       if (!mainTurn.isOpen && e.action === 'chat:cancel') aside(noteWakes($, wakes => wakes.filter(one => !one.isLoop)))
       return next(e)
     }
     await stopDemo($)
     return {}
+  })
+
+  // The terminal could not draw the icon that moves: it draws the band again by itself, with one that stands still.
+  on('ui.fault', (_$, e, next) => {
+    if (e.element === 'icon') sight.hasIcon = false
+    return next(e)
   })
 
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawBand($, e, next))

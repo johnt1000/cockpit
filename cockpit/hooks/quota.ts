@@ -1,4 +1,4 @@
-import type { Rhythm, UsageWindow } from '../types'
+import type { Part, Rhythm, UsageWindow } from '../types'
 import { bar, cellWidth, localNumber, runsOutLabel, timeLabel, windowName } from './band'
 import type { Messages } from './i18n'
 import { fit, spanWidth } from './lens'
@@ -19,9 +19,25 @@ export function paceOf(w: UsageWindow, now: number, rhythm: Rhythm | null): numb
   return due === null || due < DUE_MIN || w.percentUsed <= 0 || isSpent(w) ? null : w.percentUsed / due
 }
 
+// this long after it was read, the quota may have moved elsewhere
+const AGED_MS = 10 * 60_000
+const NAME_CELLS = 16
+
+// Who used the 5 hours on this machine: this session, and the other that spent most, by its folder where that tells the two apart.
+// Where it does not fit it says so in fewer words, then without the other: cut, a figure would say another one.
+function partsRow(mine: number, most: Part | null, t: Messages, columns: number): Span[] {
+  const [own, other] = [Math.round(mine), Math.round(most?.share ?? 0)]
+  const first = t.quota.mine.replace('{n}', String(own))
+  const name = most?.isNamesake ? t.quota.another : (most?.name ?? '')
+  const second = other > 0 ? [`${fit([{ text: name }], most?.isNamesake ? Number.MAX_SAFE_INTEGER : NAME_CELLS).map(one => one.text).join('')} ~${other}%`] : []
+  const [long, short] = t.quota.here
+  const tries = [[long, first, ...second], [short, first, ...second], [short, first]].map(([head, ...parts]) => `  ${head} ${parts.join(' · ')}`)
+  return fit([{ text: tries.find(line => cellWidth(line) <= columns) ?? tries.at(-1) ?? '', isDim: true }], columns)
+}
+
 // `mine`: the part of this session in what this machine used of the 5-hour window, from 0 to 100, or null. `isGuess`: nobody read these figures
-// in the last hour.
-export function quotaRows(windows: readonly UsageWindow[], rhythm: Rhythm | null, t: Messages, now: number, columns: number, mine: number | null, isGuess = false): Span[][] {
+// in the last hour. `most`: the other session that used most of it; `readAt`: when the figures of the windows were read.
+export function quotaRows(windows: readonly UsageWindow[], rhythm: Rhythm | null, t: Messages, now: number, columns: number, mine: number | null, isGuess = false, { most = null, readAt }: { most?: Part | null; readAt?: number } = {}): Span[][] {
   const all = windows.map(w => {
     const { out, end, isDayOnly } = forecast(w, now, rhythm)
     const pace = paceOf(w, now, rhythm)
@@ -58,5 +74,6 @@ export function quotaRows(windows: readonly UsageWindow[], rhythm: Rhythm | null
   const tries = [[true, true, true], [true, true, false], [false, true, false], [false, false, false]] as const
   const [hasBar, hasPace, hasLeft] = tries.find(([bars, pace, left]) => all.every(one => spanWidth(line(one, bars, pace, left)) <= columns)) ?? [false, false, false]
   const rows = all.map(one => fit(line(one, hasBar, hasPace, hasLeft), columns))
-  return mine === null ? rows : [...rows, fit([{ text: `  ${t.quota.mine.replace('{n}', String(Math.round(mine)))}`, isDim: true }], columns)]
+  if (readAt !== undefined && rows.length > 0 && now - readAt >= AGED_MS) rows.push(fit([{ text: `  ${t.quota.read.replace('{time}', age(now - readAt))}`, isDim: true }], columns))
+  return mine === null ? rows : [...rows, partsRow(mine, most, t, columns)]
 }

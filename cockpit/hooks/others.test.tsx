@@ -63,14 +63,14 @@ const during = async (count: { looks: number }, clock: { advance: (ms: number) =
   return count.looks - before
 }
 
-test('alone, a session looks for others twice a minute; with one at work it follows every five seconds, until a minute after the last has gone', { timeoutMs: SLOW_MS }, async ($, on) => {
+test('alone, a session looks for others six times a minute; with one at work it follows every five seconds, until a minute after the last has gone', { timeoutMs: SLOW_MS }, async ($, on) => {
   const { held, count } = counting(on)
   const { text, clock } = await working($, on, { context: ROOM })
-  expect(await during(count, clock, 5 * MIN)).toBe(10)
+  expect(await during(count, clock, 5 * MIN)).toBe(30)
 
   const line = async (status: 'busy' | 'waiting') => (held['live:a'] = peer('storefront', { status, at: await clock.now() }))
   await line('busy')
-  expect(await during(count, clock, 30_000)).toBe(1)
+  expect(await during(count, clock, 10_000)).toBe(1)
   await line('busy')
   expect(await during(count, clock, MIN)).toBe(12)
   await line('waiting')
@@ -88,7 +88,7 @@ test('alone, a session looks for others twice a minute; with one at work it foll
 
   delete held['live:a']
   expect(await during(count, clock, MIN)).toBe(12)
-  expect(await during(count, clock, 5 * MIN)).toBe(10)
+  expect(await during(count, clock, 5 * MIN)).toBe(30)
 })
 
 test('a session that was killed leaves the band as its line grows old, and the line it left keeps nobody looking', { timeoutMs: SLOW_MS }, async ($, on) => {
@@ -99,7 +99,7 @@ test('a session that was killed leaves the band as its line grows old, and the l
   await clock.advance(5_000)
   expect(await text(/◆/)).toBe(undefined)
   await clock.advance(MIN)
-  expect(await during(count, clock, 5 * MIN)).toBe(10)
+  expect(await during(count, clock, 5 * MIN)).toBe(30)
 })
 
 test('after the machine sleeps a session looks at once, and goes on looking until the others have renewed their lines', { timeoutMs: SLOW_MS }, async ($, on) => {
@@ -191,13 +191,13 @@ test('the others see a session that failed for half an hour on the band, and for
   session(on)
   const { text, clock } = await working($, on, { context: ROOM })
   await clock.advance(5_100)
-  expect(await text(/◆/)).toMatch(/^◆ storefront( \S+)?$/)
+  expect(await text(/✗/)).toMatch(/^✗ storefront( \S+)?$/)
   held['live:a'] = failed('storefront', 0, { at: NOW + 29 * MIN })
   await clock.advance(29 * MIN)
-  expect(await text(/◆/)).toMatch(/^◆ storefront( \S+)?$/)
+  expect(await text(/✗/)).toMatch(/^✗ storefront( \S+)?$/)
   held['live:a'] = failed('storefront', 0, { at: NOW + 31 * MIN })
   await clock.advance(2 * MIN)
-  expect(await text(/◆/)).toBe(undefined)
+  expect(await text(/✗|◆/)).toBe(undefined)
 })
 
 test('with the quota used up a failure is no news on the band', async ($, on) => {
@@ -210,19 +210,20 @@ test('with the quota used up a failure is no news on the band', async ($, on) =>
   expect(await text(/◆/)).toMatch(/^◆ tools( \S+)?$/)
   delete held['live:b']
   await clock.advance(5_100)
-  expect(await text(/◆/)).toBe(undefined)
+  expect(await text(/◆|✗/)).toBe(undefined)
 })
 
 test('a session that failed stands after those that wait and before those at work', () => {
   const all = [peer('busy', { since: NOW - 9 * HOUR }), failed('storefront', 12), peer('waits', { status: 'waiting', since: NOW - MIN })]
   const live = livePeers(all.map(one => ({ ...one, at: NOW })), NOW)
   expect(plain(workRows(NONE, new Map(), live, MESSAGES.en, NOW, 100, 10).rows)).toEqual([
-    '  other sessions',
+    '  3 other sessions',
     '  ◆ waits       Opus 5.5  waiting for you                    1m',
-    `  ✗ storefront  Opus 5.5  failed ${timeLabel(NOW - 12 * MIN, NOW, MESSAGES.en)}                      12m`,
+    `  ✗ storefront  Opus 5.5  failed ${timeLabel(NOW - 12 * MIN, NOW, MESSAGES.en)} · another session    12m`,
     '  ▸ busy        Opus 5.5  thinking                         9h00',
   ])
-  expect(waitersOf(live, NOW, false)).toEqual([{ name: 'waits', since: NOW - MIN }, { name: 'storefront', since: NOW - 12 * MIN }])
+  expect(waitersOf(live, NOW, false)).toEqual([{ name: 'waits', since: NOW - MIN, call: 'waiting' }])
+  expect(waitersOf(live.slice(1), NOW, false)).toEqual([{ name: 'storefront', since: NOW - 12 * MIN, call: 'failed' }])
   // what an older version of the mod wrote, and what no version did
   expect(readPeer(peer('a', { status: 'waiting' }))).toEqual(peer('a', { status: 'waiting' }))
   expect(readPeer(failed('a', 1))).toEqual(failed('a', 1))
@@ -295,10 +296,10 @@ test('a session the quota stopped says until when, and calls only when it is sti
     const peers = livePeers([{ ...line, at: now }], now)
     return [waitersOf(peers, now, isSpent).length, plain(workRows(NONE, new Map(), peers, MESSAGES.en, now, 60, 10).rows).at(-1)?.replace(/^ *(.) [^ ]+ */, '$1 ').replace(/ +/g, ' ')]
   }
-  expect(seen(5_000, false)).toEqual([0, `✗ Opus 5.5 ↺ ${back} 5s`])
-  expect(seen(HOUR, true)).toEqual([0, `✗ Opus 5.5 ↺ ${back} 1h00`])
+  expect(seen(5_000, false)).toEqual([0, `✗ Opus 5.5 out of quota until ${back} 5s`])
+  expect(seen(HOUR, true)).toEqual([0, `✗ Opus 5.5 out of quota until ${back} 1h00`])
   // Claude Code goes on by itself a minute or two after that
-  expect(seen(2 * HOUR + MIN, false)).toEqual([0, `✗ Opus 5.5 ↺ ${back} 2h01`])
+  expect(seen(2 * HOUR + MIN, false)).toEqual([0, `✗ Opus 5.5 out of quota until ${back} 2h01`])
   expect(seen(2 * HOUR + 6 * MIN, false)).toEqual([1, '◆ Opus 5.5 waiting for you 2h06'])
   expect(seen(2 * HOUR + 40 * MIN, false)).toEqual([0, '◆ Opus 5.5 waiting for you 2h40'])
 })

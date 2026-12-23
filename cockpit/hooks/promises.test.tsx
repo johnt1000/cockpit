@@ -40,6 +40,39 @@ test('the cache: its last minute, and what the next message sends again', STILL,
   expect(await bandOf(ui)).not.toMatch(/◷/)
 })
 
+test('the state of the session: at rest, at work, over, failed, and the tool in use with its time', { timeoutMs: SLOW_MS }, async ($, on) => {
+  on('turn.step', async function* () {
+    return { turnId: 't1', index: 0, answer: '', toolUses: [{ name: 'Read', input: {} }], stopReason: 'tool_use', usage: null } as never
+  })
+  const { clock, step, complete } = await open($, on, { context: context(120_000), rateLimits: [five(34, 2.5), week(45, 84)] } as never)
+  const ui = await $.ui.mount(bandAt(120))
+  const [turn, seen] = [{ turnId: 't1', text: 'hi' } as never, [await bandOf(ui)]]
+  await $.turn.start(turn)
+  await step()
+  await clock.advance(12_100)
+  seen.push(await bandOf(ui))
+  await complete('answer')
+  seen.push(await bandOf(ui))
+  await $.turn.start(turn)
+  await complete('error')
+  seen.push(await bandOf(ui))
+  expect(seen.map(line => line.slice(0, 1))).toEqual(['✻', '✽', '✓', '✗'])
+  expect(missing(seen[1] ?? '', { 'the tool in use, and its seconds': /Read 1[12]s/, 'both windows': /5h \S+ 34%.*7d \S+ 45%/, context: /Ctx \S+ 30%/ })).toEqual([])
+})
+
+// The owner of the band asked for it by its name.
+test('another model turns into its name out of particles', { timeoutMs: SLOW_MS }, async ($, on) => {
+  on('turn.step', async function* () {
+    return { turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
+  })
+  const { ui, clock, step } = await open($, on, { context: context(120_000) } as never)
+  await step('claude-sonnet-5-5')
+  await clock.advance(480)
+  expect(missing(await bandOf(ui), { particles: /[⋆✧✦]/ })).toEqual([])
+  await clock.advance(1_000)
+  expect(missing(await bandOf(ui), { 'the new name': /Sonnet 5\.5/ })).toEqual([])
+})
+
 test('what is at work: agents, one that failed, a command in the background, another session that waits, and their rows', STILL, async ($, on) => {
   storing(on, { 'live:x': peer('api', { status: 'waiting', since: NOW - 6 * MIN }) })
   on('session.id', () => ({ value: 'mine' }))
@@ -49,14 +82,16 @@ test('what is at work: agents, one that failed, a command in the background, ano
   await start('two')
   await end('two', 'error')
   await $.tool.run({ tool: 'Bash', command: 'make', description: 'Build the whole thing from the very beginning, slowly', run_in_background: true } as never)
-  // the first of the others is found within half a minute
-  await clock.advance(31_000)
+  // the first of the others is found within ten seconds
+  await clock.advance(11_000)
   const ui = await $.ui.mount(bandAt(160))
   expect(missing(await bandOf(ui), { agents: /×1/, 'one that failed': /✗1/, 'a command in the background': /▪1/, 'another session, by name and time': /◆ api 6m/ })).toEqual([])
   await ui.press({ key: 'work' })
   await clock.advance(1)
   const rows = (await screenOf(ui)).join('\n')
   expect(missing(rows, { 'the agent at work': /✶ Work one/, 'its model': /Haiku 5\.5/, 'the one that failed': /✗ Work two.*failed/, 'the command, by its whole name': /▪ Build the whole thing from the very beginning, slowly +shell/, 'the other session': /◆ api.*waiting for you/ })).toEqual([])
+  // what needs the person is told before what is at work
+  expect(rows.search(/◆ api/) < rows.search(/✶ Work one/)).toBe(true)
   await ui.unmount()
 })
 
@@ -75,5 +110,60 @@ test('the rows of the context and of the quota', STILL, async ($, on) => {
   }
   expect(missing(await rowsOf('context'), { 'the room left': /↓~/, 'where it is compacted': /┆/, tools: /tools +~\d+k +\S+ ~\d+k/, messages: /messages/, attachments: /attachments/, fixed: /fixed/ })).toEqual([])
   expect(missing(await rowsOf('five_hour'), { 'both windows': /5h +\S+ +62%[\s\S]*7d +\S+ +45%/, 'how fast': /1\.2×/, 'where it leads': /⚠ out|ends at/, 'when it resets': /resets/, 'by model': /Opus 5\.5[\s\S]*Haiku 4\.5/ })).toEqual([])
+  await ui.unmount()
+})
+
+test('the other sessions: what one waits for, that one failed or finished, and this session while it responds', STILL, async ($, on) => {
+  const held = storing(on, { 'live:x': peer('api', { status: 'waiting', asks: 'permission', since: NOW - 6 * MIN }), 'live:y': peer('docs', { status: 'finished', since: NOW - 8 * MIN }), 'live:z': peer('cli', { status: 'waiting', since: NOW - 3 * MIN, failedAt: NOW - 3 * MIN }) })
+  on('session.id', () => ({ value: 'mine' }))
+  on('session.info', () => ({ value: { transcriptPath: '', state: { status: 'idle' } } }) as never)
+  const { clock } = await working($, on, { context: context(120_000) } as never)
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  const ui = await $.ui.mount(bandAt(160))
+  await ui.press({ key: 'work' })
+  await clock.advance(1)
+  const rows = (await screenOf(ui)).join('\n')
+  expect(missing(rows, { 'one that asks for a permission': /◆ api.*asks for permission/, 'one that failed, and that it is another session': /✗ cli.*failed.*another session/, 'one that finished': /✓ docs.*finished \d\d:\d\d.*another session/, 'this one, by its model': /✶ This session +Opus 5\.5/ })).toEqual([])
+  for (const [gone, sign] of [['x', /✗ cli 3m/], ['z', /✓ docs 8m/]] as const) {
+    delete held[`live:${gone}`]
+    await clock.advance(5_100)
+    expect((await screenOf(ui)).join('\n')).toMatch(sign)
+  }
+  await ui.unmount()
+})
+
+test('where the tokens go: what the message took, by whom, what the cache had to take again, and who used the 5 hours', STILL, async ($, on) => {
+  storing(on, { 'spend:o': [{ at: NOW, model: 'claude-opus-5-5', fresh: 300_000, load: 3_000_000 }], 'folder:o': { name: 'api' } })
+  on('session.id', () => ({ value: 'mine' }))
+  on('session.root', () => ({ value: '/home/me/storefront' }))
+  on('classic.PostModelSwitch', () => ({}) as never)
+  on('turn.step', async function* (_: unknown, e: { turnId: string; agentId?: string }) {
+    const usage = { input_tokens: 0, output_tokens: 1_000, cache_read_input_tokens: 40_000, cache_creation_input_tokens: e.agentId ? 20_000 : 210_000 }
+    yield { kind: 'stop', stopReason: 'end_turn', usage } as never
+    return { turnId: e.turnId, index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage } as never
+  })
+  const promptCache = { isWarm: true, expiresAt: NOW + HOUR, ttl: '1h', recacheTokens: 248_000, lastMissCauses: ['model_changed'] }
+  const { clock, start, step, session } = await working($, on, { context: { tokens: 248_000, window: 400_000, percent: 62, breakdown: FULL }, rateLimits: [five(62, 2.5), week(45, 84)], promptCache } as never)
+  session.rows = [{ key: 'model', label: 'Model', kind: 'choice', value: 'opusplan' }]
+  await $.classic.PostModelSwitch({ source: 'auto', from_model: 'claude-sonnet-5-5', to_model: 'claude-opus-5-5', requested_model: null, context_tokens: 248_000 } as never)
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  await step()
+  await start('one')
+  for await (const _ of $.turn.step({ turnId: 'one', agentId: 'one', index: 0, model: 'claude-haiku-5-5', messageCount: 1 } as never)) {
+    // just drain the stream
+  }
+  await clock.advance(12 * MIN)
+  const ui = await $.ui.mount(bandAt(140))
+  const rowsOf = async (key: string): Promise<string> => {
+    await ui.press({ key })
+    await clock.advance(1)
+    const rows = (await screenOf(ui)).slice(2).join('\n')
+    await ui.press({ key })
+    await clock.advance(1)
+    return rows
+  }
+  expect(missing(await rowsOf('work'), { 'what is new in this message': /this message · 24k new/, 'what the cache had to take again': /\+208k cached again/, 'what was read again': /80k reread/, 'the new tokens of the agent': /Work one.* 21k$/m })).toEqual([])
+  expect(missing(await rowsOf('context'), { 'the cache written again, when, how much and why': /❄ cache written again 12m ago: 208k · model changed/, 'plan mode past 200k tokens': />200k +plan mode goes to Sonnet/ })).toEqual([])
+  expect(missing(await rowsOf('five_hour'), { 'who used the 5 hours': /this session ~\d+% · api ~\d+%/ })).toEqual([])
   await ui.unmount()
 })

@@ -3,6 +3,7 @@ import type { EngineInterface, MatchedHook } from 'claude-code'
 import type { Detail, Reading, Work } from '../../types'
 import {
   bar,
+  BREATH,
   breath,
   CACHE_COUNTDOWN_MS,
   CELLS,
@@ -11,15 +12,11 @@ import {
   COLD_MIN_TOKENS,
   contextCount,
   effortIcon,
-  FAILED_ICON,
   freedLast,
   HEAVY_RISE,
   glintAt,
-  GLINT_MS,
-  cellOf,
   icon,
-  isBreathing,
-  isActive,
+  isAtWork,
   isOldReading,
   isRunning,
   levelAt,
@@ -33,7 +30,6 @@ import {
   morphFrame,
   morphStep,
   pickFit,
-  REST_ICON,
   resetLabel,
   RISE_VISIBLE_MS,
   TICK_MS,
@@ -47,18 +43,20 @@ import {
 } from '../band'
 import type { BarPart, Fit } from '../band'
 import type { Messages } from '../i18n'
-import { fit, grownLens, HEADED, lensRows, rowGaps } from '../lens'
+import { fit, grownLens, HEADED, lensNotes, lensRows, rowGaps } from '../lens'
 import type { Span, View } from '../lens'
 import { dueShare, forecast, isOnCourse, unusedShare } from '../pace'
 import { isSpendWindow, spendRows } from '../spend'
 import { quotaRows } from '../quota'
+import { CALL_SIGNS } from '../peers'
 import { comingWakes, lateBy } from '../wake'
-import { AGENT_ICON, age, agentsOf, clean, crewRise, shownActivity, stuckFor, tasksOf, turnSign, workRows } from '../work'
+import { AGENT_ICON, age, agentsAge, agentsOf, clean, crewAge, crewRise, hereOf, shownActivity, stuckFor, tasksOf, turnSign, workRows } from '../work'
+import { toldAt } from './clock'
 import { pulse } from './crew'
 import { toggleDetail } from './rows'
-import { chosen, gauge, mainTurn, messagesFor, readActivity, readDetail, readEffects, readIsOff, readLive, readNeighbors, readReading, readRhythm, readTick, readWaiters, readWork, sight, signed } from './state'
+import { chosen, gauge, mainTurn, messagesFor, readActivity, readDetail, readEffects, readIsOff, readLive, readNeighbors, readReading, readRhythm, readTick, readTurns, readWaiters, readWork, renewed, sight, signed } from './state'
 import { demoScene } from './tour'
-import { PLAN_LONG_TOKENS } from './waits'
+import { isPlanLong } from './waits'
 
 // The band, and the rows open under it.
 
@@ -66,8 +64,11 @@ import { PLAN_LONG_TOKENS } from './waits'
 const CALM = { inverse: false } as const
 const DETAIL_ROWS = 7
 const WORK_ROWS = 10
+const MISS_MS = 3_600_000
 // of the name of another session, on the band
 const NAME_CELLS = 16
+// and with little room
+const NAME_LEAST = 10
 // from this much of the context on, the bar shows where it is compacted
 const STOP_FROM = 50
 
@@ -91,8 +92,6 @@ type Item = {
   bar: { percent: number; from: number; due: number | null; stop?: number | null }
   percent: string
   isRising: boolean
-  // the window has just reset
-  isFresh: boolean
   // read by another session, before this one had anything of its own
   isFaint?: boolean
   rise?: string
@@ -157,18 +156,14 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const scene = e.props.hasSurvey ? null : await demoScene($, held, e.surface === 'terminal')
   const data = scene ? scene.data : held
   if (e.props.hasSurvey || data === null || (!scene && (await readIsOff($)))) return next(e)
-  // on the screen, so the clock keeps its pace
-  if (e.surface === 'terminal' && !e.props.isCollapsed) sight.isRefused = false
-
   const { Box, Button, Text } = $.ui.resolve(e)
-  // only a terminal has the cell that is painted over, and a demo draws its own frames
-  const { Raster } = e.surface === 'terminal' ? $.ui.resolve(e) : { Raster: null }
+  // only a terminal has the icon that draws itself, and a demo draws its own frames
+  const { Client } = e.surface === 'terminal' && !scene && chosen.isAnimated && sight.hasIcon ? $.ui.resolve(e) : { Client: null }
   // elsewhere a Button is drawn as a native one; in a demo nothing opens
   const isClickable = e.surface === 'terminal' && !scene
   const now = await $.clock.now()
   const state = scene ? scene.state : await readActivity($)
-  // with the animations off the ✦ stays, which is a sign and not a movement
-  const running = (scene ? scene.effects.filter(one => chosen.isAnimated || one.kind === 'fresh') : await readEffects($)).filter(one => isRunning(one, now))
+  const running = (scene ? scene.effects.filter(() => chosen.isAnimated) : await readEffects($)).filter(one => isRunning(one, now))
   const t = messagesFor(data)
   const isWorking = state.phase === 'working'
   const isCompacting = state.phase === 'compacting'
@@ -176,7 +171,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const open = scene ? scene.open : isClickable ? await readDetail($) : null
   const caption = scene ? scene.caption : ''
   const shownState = shownActivity(state, jobs, now)
-  const hasFailed = state.phase === 'failed' && isActive(state, now)
+  const hasFailed = shownState.phase === 'failed'
   // the model of the conversation, in the color of its family
   const tone = modelColor(data.model)
 
@@ -184,35 +179,45 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const atWork = agentsOf(jobs).length
   const stuck = stuckFor(jobs, scene ? scene.pulse : pulse, now)
   const tasks = tasksOf(jobs)
-  const tasksFor = tasks.since !== null && now - tasks.since >= 60_000 ? ` ${tasks.isAbout ? '~' : ''}${age(now - tasks.since)}` : ''
+  const tasksFor = crewAge(tasks, now)
   const failures = jobs.failed.filter(one => one.kind === 'agent').length
   const waiters = scene ? scene.waiters : await readWaiters($)
   const hasNeighbor = scene ? scene.hasNeighbor : (await readNeighbors($)) > 0
-  // a response that takes its time. With the animations off nothing hears it come in, so it is not said to have gone quiet
-  const turn = isCompacting ? null : turnSign(scene ? (scene.turn ?? { ...mainTurn, isOpen: false }) : { ...mainTurn, isStreaming: mainTurn.isStreaming && chosen.isAnimated }, now)
+  // the tool in use, or that the model has gone quiet
+  const turn = isCompacting ? null : turnSign(scene ? (scene.turn ?? { ...mainTurn, isOpen: false }) : mainTurn, now, t, !chosen.isAnimated)
   const change = running.find(one => one.kind === 'model')
   const nameParts =
     change?.kind === 'model'
       ? morphFrame({ from: change.from, to: change.to, step: morphStep(change, now) })
       : [{ text: modelName(data.model, t), isParticle: false }]
   // one other session alone goes by its name, which tells where to look
-  const waiter = waiters.length === 1 ? fit([{ text: clean(waiters[0]?.name ?? '') }], NAME_CELLS).map(one => one.text).join('') : ''
+  // one that failed always does, on any band: a ✗ with a number is that of the agents of this session
+  const first = waiters[0]
+  const isFailed = first?.call === 'failed'
+  const waiterIn = (d: Fit): string => {
+    if (!first || !(isFailed || (waiters.length === 1 && d.names))) return ''
+    return fit([{ text: clean(first.name) || (isFailed ? t.needs.elsewhere : '') }], d.names ? NAME_CELLS : NAME_LEAST).map(one => one.text).join('')
+  }
+  // all of one kind, the most pressing there is
+  const call = waiters[0]?.call ?? 'waiting'
   const waitedFor = Math.max(0, ...waiters.map(one => now - one.since))
   const waited = waitedFor >= 60_000 ? ` ${age(waitedFor)}` : ''
-  // past this many tokens `opusplan` plans with Sonnet, while Claude Code goes on naming Opus
-  const isPlanLong = data.isPlanOn === true && (data.context?.tokens ?? 0) > PLAN_LONG_TOKENS
-  const headOf = (d: Fit): Run[][] => {
+  // What is alive has one place, right after the model, and is lit: the agents or, with none, the tool in use, and what runs in the background.
+  // `room`: what there is of it for what takes the place of nothing else. The least is for the tool or for how long the agents have been at it;
+  // with more, a tool that has lasted a minute stands beside the agents. The time of a command in the background is then in the rows alone.
+  const headOf = (d: Fit, room: 0 | 1 | 2): Run[][] => {
     const pieces: Run[][] = [nameParts.map((part, i): Run => ({ key: `name-${i}`, text: part.text, color: part.isParticle ? 'warning' : change ? tone : 'text', isBold: !part.isParticle }))]
-    if (isPlanLong) pieces.push([{ key: 'plan', text: '>200k', isDim: true }])
-    if (turn && (turn.isQuiet || d.words)) pieces.push([{ key: 'turn', text: turn.text, ...(turn.isLong ? toneOf('turn', 'warning') : turn.isQuiet ? { color: 'text' as const } : { isDim: true }) }])
-    const count: Run = { key: 'count', text: `×${atWork}`, isDim: true }
-    // the count stays quiet: the time is that of one agent, and not of the crew
-    if (atWork) pieces.push(stuck === null ? [count] : [count, { key: 'stuck', text: ` ⚠ ${age(stuck)}`, ...toneOf('stuck', 'warning') }])
+    if (turn && (turn.isQuiet || (room > 0 && !atWork) || (room === 2 && turn.isLasting))) pieces.push([{ key: 'turn', text: turn.text, ...(turn.isLong ? toneOf('turn', 'warning') : { color: 'text' as const }) }])
+    const count: Run = { key: 'count', text: `×${atWork}`, color: 'text' }
+    // of one that has stopped the ⚠ says for how long, and that alone: the count stays out of its color
+    if (atWork) pieces.push([count, stuck === null ? { key: 'crew', text: room ? agentsAge(jobs, now) : '', color: 'text' as const } : { key: 'stuck', text: ` ⚠ ${age(stuck)}`, ...toneOf('stuck', 'warning') }].filter(run => run.text !== ''))
     // a command left running: with the rest of the band still, it is what says that something is going on
-    if (tasks.count) pieces.push([{ key: 'tasks', text: `▪${tasks.count}${d.longBars ? tasksFor : ''}`, isDim: true }])
+    if (tasks.count) pieces.push([{ key: 'tasks', text: `▪${tasks.count}${d.longBars && !atWork ? tasksFor : ''}`, color: 'text' }])
     if (failures) pieces.push([{ key: 'failed', text: `✗${failures}`, ...toneOf('failed', 'error') }])
     if (hasNeighbor) pieces.push([{ key: 'neighbor', text: '⇄', color: 'text' }])
-    if (waiters.length) pieces.push([{ key: 'waiting', text: `${waiter && d.names ? `◆ ${waiter}` : `◆${waiters.length}`}${d.longBars ? waited : ''}`, ...toneOf('waiting', 'warning') }])
+    const waiter = waiterIn(d)
+    const more = waiters.length > 1 ? ` +${waiters.length - 1}` : ''
+    if (waiters.length) pieces.push([{ key: 'waiting', text: `${CALL_SIGNS[call]}${waiter ? ` ${waiter}${more}` : waiters.length}${d.longBars ? waited : ''}`, ...toneOf('waiting', call === 'failed' ? 'error' : 'warning') }])
     return pieces
   }
 
@@ -230,17 +235,17 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     const move = running.find(one => one.kind === 'level' && one.id === id)
     const from = move?.kind === 'level' ? move.from : percent
     const isRising = move?.kind === 'level' && move.to > move.from
-    // the live count already climbs by itself; only its fall is played
+    // the figure is the one that was read, from the first moment: only the bar takes its time. That of the live count already climbs by itself
     const shown = move?.kind === 'level' && (!isLive || !isRising) ? levelAt(move, now) : percent
+    const said = `${isGuess ? '~' : ''}${Math.round(percent)}`
     return {
       id,
       label,
-      alert: alertOf(Math.round(shown), id === 'context' ? topLevel(data) : 90, isCalm),
+      alert: alertOf(Math.round(percent), id === 'context' ? topLevel(data) : 90, isCalm),
       bar: { percent: shown, from: isRising ? from : shown, due },
-      // two figures wide from the start, so nothing shifts on the way from 9 to 10
-      percent: `${isGuess ? '~' : ''}${Math.round(shown)}`.padStart(Math.max(2, `${isGuess ? '~' : ''}${Math.round(percent)}`.length), '\u00a0') + '%',
+      // two figures wide from the start, so nothing shifts from 9 to 10
+      percent: `${said.padStart(2, '\u00a0')}%`,
       isRising,
-      isFresh: running.some(one => one.kind === 'fresh' && one.id === id),
     }
   }
 
@@ -283,14 +288,9 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     const count = contextCount(context, data, t)
     const base = item('context', t.context, context.percent, { isLive: true })
     const took = now - state.since
-    const isResized = data.windowWas != null && now - data.windowWas.at < RISE_VISIBLE_MS && data.windowWas.size !== context.window
-    // little room left is news that does not wait
-    const said = isResized && !count.text.includes('↓') ? `${shortTokens(data.windowWas?.size ?? 0, t)} → ${shortTokens(context.window, t)}` : count.text
     const { compactAt } = limitsOf(data)
-    // what is not in the prompt cache is lit: the next message sends it for the first time, or all of it again once that has expired
-    const kept = isCold ? 0 : data.cached == null ? context.percent : Math.min(context.percent, (data.cached / context.window) * 100)
-    const line = { ...base.bar, ...(base.isRising ? {} : { from: Math.min(base.bar.percent, kept) }), stop: compactAt && context.percent >= STOP_FROM ? (compactAt / context.window) * 100 : null }
-    items.push(isCompacting ? { ...base, bar: line, count: `${t.compacting}${took >= 10_000 && !scene ? ` ${age(took)}` : ''}`, isKept: true } : { ...base, bar: line, count: said, isTight: count.isWarning, isEstimate: data.context?.isEstimate })
+    const line = { ...base.bar, stop: compactAt && context.percent >= STOP_FROM ? (compactAt / context.window) * 100 : null }
+    items.push(isCompacting ? { ...base, bar: line, count: `${t.compacting}${took >= 10_000 && !scene ? ` ${age(took)}` : ''}`, isKept: true } : { ...base, bar: line, count: count.text, isTight: count.isWarning, isEstimate: data.context?.isEstimate })
   } else if (running.some(one => one.kind === 'level' && one.id === 'context')) {
     // draining after a compaction
     items.push(item('context', t.context, 0))
@@ -303,7 +303,10 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const inContext = items.find(one => one.id === 'context')
   const hot: string | undefined = [
     items.find(one => one.isSpent)?.id,
-    waiters.length ? 'waiting' : undefined,
+    // of this very conversation
+    hasFailed ? 'over' : undefined,
+    // what is finished is lit, and asks for nothing
+    waiters.length && call !== 'finished' ? 'waiting' : undefined,
     inContext && (inContext.alert === 'error' || inContext.isTight) ? 'context' : undefined,
     // of two windows, the one that runs out first
     items.filter(one => one.id !== 'context' && isWarned(one)).sort((a, b) => (a.outAt ?? now) - (b.outAt ?? now))[0]?.id,
@@ -339,8 +342,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     if (one.out) pieces.push([{ key: 'warning', text: `⚠ ${d.words && !one.isSoon ? `${t.runsOut} ` : ''}${one.out}`, color: isHot ? color : 'text', isBold: isHot }])
     if (one.unused) pieces.push([{ key: 'unused', text: `◌ ${d.words ? t.unused.replace('{n}', String(one.unused)) : `~${one.unused}%`}`, color: isHot ? color : 'text' }])
     if (one.isUnstarted && d.words) pieces.push([{ key: 'unstarted', text: t.unstarted, isDim: true }])
-    if (one.isFresh) pieces.push([{ key: 'fresh', text: '✦', color: 'text' }])
-    else if (one.reset && one.isSpent) pieces.push([{ key: 'reset', text: `↺ ${one.reset}`, color: isHot ? color : 'text' }])
+    if (one.reset && one.isSpent) pieces.push([{ key: 'reset', text: `↺ ${one.reset}`, color: isHot ? color : 'text' }])
     // beside a ⚠ it says for how long there would be no quota, and needs its sign to be told from it
     else if (one.reset && (one.id.startsWith('seven_day') ? (one.out ? d.weekOutReset : d.weekResets) : one.out ? d.outReset : d.resets)) pieces.push([{ key: 'reset', text: one.out ? `↺ ${one.reset}` : one.reset, isDim: true }])
     if (one.count && one.isTight) pieces.push([{ key: 'tokens', text: one.count, color: isHot ? color : 'text' }])
@@ -372,20 +374,29 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const markOf = (d: Fit): string => (scene ? `▶ ${d.words ? 'demo ' : ''}${scene.left}` : '')
   // between the groups; the icon comes with a space after it
   const gapOf = (d: Fit): number => (d.air ? 4 : 2)
-  const shape = pickFit(e.props.bodyColumns, d => {
+  const widthAt = (d: Fit, room: 0 | 1 | 2): number => {
     const groups = [
       cellWidth(markOf(d)),
-      2 + widthOf(headOf(d)) + (data.effort ? 2 : 0),
+      2 + widthOf(headOf(d, room)) + (data.effort ? 2 : 0),
       isPending && d.words ? cellWidth(t.quotaPending) : 0,
       ...items.map(one => widthOf(piecesOf(one, d))),
       cellWidth(cacheText(d)),
       cellWidth(wakeText(d)),
     ].filter(cells => cells > 0)
     return groups.reduce((n, cells) => n + cells, gapOf(d) * (groups.length - 1))
-  })
-  const isMoving = !scene && !hasFailed && chosen.isAnimated && isBreathing(shownState, now)
-  // a drawing for an app, beside the terminal's, leaves the terminal's icon to be painted
-  if (e.surface === 'terminal') sight.site = isMoving && Raster ? e.requestId : null
+  }
+  const { bodyColumns = Number.POSITIVE_INFINITY } = e.props
+  const least = pickFit(e.props.bodyColumns, d => widthAt(d, 0))
+  // the tool in use comes and goes, and what stands on the band stays as it is: nothing leaves for it but the wider space
+  const { shape, room: spare } = ([2, 1] as const).flatMap(room => [least, { ...least, air: false }].map(d => ({ shape: d, room }))).find(one => widthAt(one.shape, one.room) <= bodyColumns) ?? { shape: least, room: 0 as const }
+  const isWorkingNow = isAtWork(shownState)
+  if (e.surface === 'terminal' && !scene) {
+    sight.hasTool = spare > 0 && atWork === 0
+    sight.hasCount = items.some(one => one.id === 'context' && Boolean(one.count) && (shape.words || one.isTight === true))
+    sight.told = toldAt(state, jobs, now, turn)
+  }
+  // in color while it works, and that color is given up to whatever calls for the person
+  const iconColor = hasFailed ? toneOf('over', 'error').color : isWorkingNow && hot === undefined ? 'suggestion' : 'text'
   const cache = cacheText(shape)
   const wake = wakeText(shape)
   const mark = markOf(shape)
@@ -401,12 +412,15 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const spaced = (pieces: ReturnType<typeof written>[][]) =>
     pieces.flatMap((piece, i) => (i === 0 ? piece : [<Text key={`space-${i}`} dimColor>{' '}</Text>, ...piece]))
 
+  // one light at a time, on the most pressing of the items that call for it
+  const glints = running.filter(it => it.kind === 'glint')
+  const glint = glints.find(it => it.id === hot) ?? glints.at(-1)
   // the name opens the rows of what is at work, with anything at work or not
   const shone = (id: string, pieces: Run[][]): Run[][] => {
-    const one = running.find(it => it.id === id && (it.kind === 'glint' || (it.kind === 'fresh' && chosen.isAnimated && now - it.startedAt < GLINT_MS)))
+    const one = glint?.id === id ? glint : undefined
     return one ? lit(pieces, glintAt(one, now, widthOf(pieces))) : pieces
   }
-  const head = headOf(shape)
+  const head = headOf(shape, spare)
   const name = spaced((waiters.length ? [...head.slice(0, -1), ...shone('waiting', head.slice(-1))] : head).map(piece => piece.map(run => written(run, { isOpen: open?.kind === 'work', hasHover: isClickable }))))
 
   const opener = (key: string, kind: Detail['kind'], inside: ReturnType<typeof written>) =>
@@ -427,27 +441,30 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     const head = [
       modelName(data.model, t),
       data.effort ? say(t.spoken.effort, { level: (t.effort[data.effort as keyof Messages['effort']] ?? data.effort).toLocaleLowerCase() }) : '',
-      isCompacting ? t.compacting : '',
-      hasFailed ? t.work.failed : '',
+      isCompacting ? t.compacting : isWorking || mainTurn.isOpen ? [t.spoken.responding, turn?.text].filter(Boolean).join(', ') : '',
+      hasFailed ? t.work.failed : shownState.phase === 'done' ? t.work.done : '',
       atWork ? say(t.counts.agent[atWork === 1 ? 0 : 1], { n: String(atWork) }) : '',
       stuck === null ? '' : say(t.spoken.silent, { time: age(stuck) }),
       tasks.count ? `${say(t.counts.shell[tasks.count === 1 ? 0 : 1], { n: String(tasks.count) })}${tasksFor}` : '',
       failures ? `${say(t.counts.agent[failures === 1 ? 0 : 1], { n: String(failures) })}: ${t.work.failed}` : '',
       hasNeighbor ? t.spoken.neighbor : '',
-      ...waiters.map(one => `${clean(one.name)}: ${t.work.waiting}`),
+      ...waiters.map(one => `${clean(one.name)}: ${{ waiting: t.work.waiting, failed: t.work.failed, finished: t.work.done }[one.call]}`),
     ]
     const each = items.map(one =>
       [
         `${one.label} ${one.percent.trim()}`,
+        now - (renewed.get(one.id) ?? Number.NEGATIVE_INFINITY) < RISE_VISIBLE_MS ? t.spoken.fresh : '',
+        one.rise ? say(t.spoken.rise, { n: one.rise.slice(1) }) : '',
         one.out ? `${t.runsOut} ${one.out}` : '',
         one.unused ? t.unused.replace('{n}', String(one.unused)) : '',
         one.reset ? say(t.quota.resets, { time: one.reset }) : '',
         one.count ? (one.count.includes('↓') ? say(t.spoken.left, { n: one.count.replace(/^[^↓]*↓/, '') }) : one.count) : '',
+        one.isTight ? t.spoken.tight : '',
       ],
     )
     const cacheSaid = isCounting ? cacheText(shape).replace(/^◷ /, '') : isCold && cold ? say(t.spoken.cold, { n: shortTokens(cold, t) }) : ''
-    const wakeSaid = nextWake && isResting ? `${t.work.wake}: ${wakeLabel(nextWake.at, now, t)}` : ''
-    return [head, ...each, [cacheSaid], [wakeSaid]].map(parts => parts.filter(Boolean).join(', ')).filter(Boolean)
+    const wakeSaid = nextWake && isResting ? `${t.work.wake}: ${wakeLabel(nextWake.at, now, t)}${late ? `, ${say(t.spoken.late, { time: age(late) })}` : ''}` : ''
+    return [head, [isPending ? t.quotaPending : ''], ...each, [cacheSaid], [wakeSaid]].map(parts => parts.filter(Boolean).join(', ')).filter(Boolean)
   }
 
   // ---------- the rows ----------
@@ -457,15 +474,22 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const columns = e.props.bodyColumns ?? 80
   // rows are drawn again once a second: a frame for each, in place of whichever the clock happens to be on
   const beat = chosen.isAnimated ? breath(Math.floor(now / 1_000) * TICK_MS) : AGENT_ICON
+  const message = scene ? scene.message : !open ? null : { turns: await readTurns($), isOver: !mainTurn.isOpen && atWork === 0 }
   const under = (): View => {
-    if (open?.kind === 'work') return workRows(jobs, scene ? scene.pulse : pulse, open.peers, t, now, columns, room, beat, wakes)
+    if (open?.kind === 'work') return workRows(jobs, scene ? scene.pulse : pulse, open.peers, t, now, columns, room, beat, wakes, scene ? scene.here : hereOf(mainTurn, data.model), message)
     if (open?.kind === 'spend') {
       // where each window stands, and under it what was used of them
-      const quota = quotaRows(data.windows, rhythm, t, now, columns, open.spend.mine ?? null, isOld).slice(0, room)
-      const used = spendRows(open.spend, t, now, columns, Math.min(DETAIL_ROWS, room - quota.length), modelName(data.model, t), workingModels(!isResting, jobs, data, t), beat)
+      // on a short terminal the models have their rows first: the band has the windows as well, and the part of this session goes before them
+      const forUsed = Math.min(DETAIL_ROWS, maxRows - 1, Math.max(2, open.spend.models.length + 2))
+      const quota = quotaRows(data.windows, rhythm, t, now, columns, open.spend.mine ?? null, isOld, { most: open.spend.most, readAt: data.readAt }).slice(0, Math.max(0, maxRows - 1 - forUsed))
+      const used = spendRows(open.spend, t, now, columns, forUsed, modelName(data.model, t), workingModels(!isResting, jobs, data, t), beat)
       return { rows: [...quota, ...used], breaks: [0, quota.length, quota.length + 1] }
     }
-    return { rows: open?.kind === 'context' && context ? lensRows(grownLens(open.lens, context.tokens, gauge.said), t, columns, room) : [], breaks: HEADED }
+    // of a message that is over it is news for an hour
+    const last = message?.turns.miss
+    const miss = last && message.isOver && now - last.at >= MISS_MS ? null : last
+    const notes = lensNotes(miss, age(now - (miss?.at ?? now)), isPlanLong(data), t, columns)
+    return { rows: open?.kind === 'context' && context ? lensRows(grownLens(open.lens, context.tokens, gauge.said), t, columns, room, notes) : [], breaks: HEADED }
   }
   const view = under()
   const { rows } = view
@@ -488,11 +512,11 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
       <Box columnGap={gapOf(shape)} flexWrap="wrap">
         {mark ? <Text color="suggestion">{drawn(mark)}</Text> : null}
         <Box gap="xs">
-          {isMoving && Raster ? (
-            <Raster key="icon" columns={1} rows={1} cells={cellOf(signed(icon(shownState, now)))} />
+          {isWorkingNow && Client ? (
+            <Client key="icon" module="./icon.tsx" width={1} height={1} props={{ signs: BREATH.map(signed), still: signed(AGENT_ICON), beat: TICK_MS, color: iconColor }} />
           ) : (
-            <Text color={hasFailed ? 'error' : undefined} dimColor={!hasFailed} bold={hasFailed}>
-              {drawn(hasFailed ? FAILED_ICON : chosen.isAnimated ? icon(shownState, now) : REST_ICON)}
+            <Text color={shownState.phase === 'idle' ? undefined : iconColor} dimColor={shownState.phase === 'idle'} bold={isWorkingNow || hasFailed}>
+              {drawn(icon(shownState, now, !scene || !chosen.isAnimated))}
             </Text>
           )}
           {isClickable ? (

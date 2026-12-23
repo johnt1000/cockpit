@@ -42,7 +42,7 @@ export async function explain($: EngineInterface): Promise<void> {
   const data = await readReading($)
   if (!data) return
   const t = messagesFor(data)
-  const others = (await readWaiters($)).length + (await readNeighbors($))
+  const others = (await readWaiters($)).filter(one => one.call === 'waiting').length + (await readNeighbors($))
   const left = signsOn(data, await readRhythm($), others, await $.clock.now(), t).filter(name => !known.has(name))
   if (left.length === 0 || !(await mayTell($))) return
   try {

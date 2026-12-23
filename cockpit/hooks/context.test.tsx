@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { MESSAGES } from './i18n'
 import { grownLens, lensOf, lensTotal } from './lens'
 import type { Spent } from './spend'
-import { at, BAND, bandAt, breakdown, FULL, HOUR, limits, MIN, NOW, open, ROOM, screenOf, SLOW_MS, storing, usageOf, painting } from './testing'
+import { at, BAND, bandAt, breakdown, FULL, HOUR, limits, MIN, NOW, open, ROOM, screenOf, SLOW_MS, storing, usageOf, breathing } from './testing'
 
 // ---------- past the window Claude Code tells ----------
 
@@ -57,15 +57,11 @@ for (const animations of [false, true]) {
   })
 }
 
-test('with the animations off a window that has just reset says so for a few seconds', { options: { animations: false } }, async ($, on) => {
+test('with the animations off a window that has just reset has its figure at once,', { options: { animations: false } }, async ($, on) => {
   const { text, clock } = await open($, on, { rateLimits: [{ kind: 'five_hour', percentUsed: 80, resetsAt: at(60_000) }] })
-  expect(await text(/^✦$/)).toBe(undefined)
+  expect(await text(/%$/)).toBe('80%')
   await clock.advance(61_500)
-  expect(await text(/^✦$/)).toBe('✦')
-  // the figure is there at once: nothing counts down to it
   expect(await text(/%$/)).toBe('~0%')
-  await clock.advance(4_000)
-  expect(await text(/^✦$/)).toBe(undefined)
 })
 
 // ---------- what fills the context, between two measurements ----------
@@ -233,7 +229,7 @@ test('a compaction shows with the animations off, and nothing that belongs to a 
   expect(await text(/◷/)).toBe('◷ cache 0:50 · 90k')
   const compaction = $.session.compact({ trigger: 'manual', messages: kept } as never)
   await clock.advance(1_000)
-  expect([await text(/^compacting$/), await text(/◷/), await text(/^[·✢✶✻✽]$/)]).toEqual(['compacting', undefined, '✻'])
+  expect([await text(/^compacting$/), await text(/◷/), await text(/^[·✢✶✻✽]$/)]).toEqual(['compacting', undefined, '✶'])
   // on a narrow band too, where nothing else would say so
   const narrow = await $.ui.mount(bandAt(75))
   expect((await screenOf(narrow)).at(-1)).toMatch(/ compacting$/)
@@ -418,9 +414,8 @@ for (const [endedAt, what] of [[101_000, 'as measured'], [null, 'as the estimate
 test('a screen reader turned on with the session open stills the band at the next turn, and hears the countdown four times', async ($, on) => {
   let isScreenReader = false
   storing(on)
-  const painted = painting(on)
   on('session.info', () => ({ value: { transcriptPath: '', isScreenReader } }) as never)
-  const { text, clock, complete } = await open($, on, { context: { tokens: 90_000, window: 400_000, percent: 23 }, promptCache: cacheFor(120_000) } as never)
+  const { ui, text, clock, complete } = await open($, on, { context: { tokens: 90_000, window: 400_000, percent: 23 }, promptCache: cacheFor(120_000) } as never)
   const seen = async (pattern: RegExp, ms: number, times: number) => {
     const all = new Set<string | undefined>()
     for (let i = 0; i < times; i++) {
@@ -430,15 +425,13 @@ test('a screen reader turned on with the session open stills the band at the nex
     return [...all]
   }
   await $.turn.start({ turnId: 't1', text: 'hi' } as never)
-  await clock.advance(720)
-  expect(new Set(painted()).size > 1).toBe(true)
+  expect(await breathing(ui)).toBe(true)
   await complete('answer')
   isScreenReader = true
   await $.turn.start({ turnId: 't2', text: 'hi' } as never)
-  painted()
+  expect(await breathing(ui)).toBe(false)
   expect(await seen(/^[·✢✶✻✽]$/, 120, 6)).toEqual([undefined])
-  expect(await text(/^Opus/)).toBe('Opus 5.5, effort high.')
-  expect(painted()).toEqual([])
+  expect(await text(/^Opus/)).toBe('Opus 5.5, effort high, responding.')
   await complete('answer')
   // read again as a response would have it read
   await $.session.measure({ changed: ['promptCache'], context: { tokens: 90_000, window: 400_000, percent: 23 }, rateLimits: [] } as never)

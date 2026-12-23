@@ -1,9 +1,10 @@
-import type { Activity, Doing, Ended, Job, JobKind, Peer, UsageWindow, Wake, Work } from '../types'
+import type { Activity, Doing, Ended, Job, JobKind, Peer, Turns, UsageWindow, Wake, Work } from '../types'
 import { cellWidth, isActive, isSameWindow, modelName, shortTokens, timeLabel, wakeLabel } from './band'
 import type { Messages } from './i18n'
 import { fit, toolName } from './lens'
 import type { Span, View } from './lens'
-import { isHeld } from './peers'
+import { callOf, isHeld } from './peers'
+import { messageLine, totalOf } from './spend'
 
 // Pure logic of what goes on beside the conversation: agents, workflows, background shells and monitors.
 
@@ -19,6 +20,9 @@ const NOTICE = '<task-notification>'
 // what an agent does now, and since when; with no tool named, a request is open
 // `heardAt`: when the model last wrote something in it; `limit`: the time the call it waits for was given
 export type Pulse = { doing: Doing | null; since: number; tokens: number; out: number; heardAt?: number; limit?: number }
+
+// The conversation itself, while a turn of it is open: its row is that of an agent.
+export type Here = { model: string | null; startedAt: number; pulse: Pulse }
 
 // Silence, and not a long step: an agent that goes on writing, or waits for a command within the time it was given, is at work.
 export function isQuiet(one: Pulse | undefined, now: number, after = QUIET_MS): boolean {
@@ -137,10 +141,12 @@ export function stuckFor(w: Work, pulse: ReadonlyMap<string, Pulse>, now: number
   return steps.length ? Math.max(...steps) : null
 }
 
-// Agents keep the icon breathing while the conversation rests; a compaction or a failure still shows over them.
+// Agents keep the icon breathing while the conversation rests; a compaction or a failure still shows over them. What is over is said to be only
+// once nothing it left behind goes on: a command in the background has a sign of its own, and the icon rests beside it.
 export function shownActivity(activity: Activity, w: Work, now: number): Activity {
-  if (!agentsOf(w).length || (activity.phase !== 'done' && isActive(activity, now))) return activity
-  return { phase: 'working', since: w.since }
+  if (activity.phase !== 'done' && activity.phase !== 'idle') return activity
+  if (agentsOf(w).length) return { phase: 'working', since: w.since }
+  return isActive(activity, now) && tasksOf(w).count === 0 ? activity : { phase: 'idle', since: activity.since }
 }
 
 // ---------- words ----------
@@ -225,23 +231,26 @@ const TOOL_MAX = 12
 // kept wide, so that the figures stay in place as the words change
 const DOING = { min: 10, besideModel: 24, usual: 30, max: 48 }
 const FIGURE = 5
-const FAILED_MAX = 3
 // an agent, when its icon does not move
 export const AGENT_ICON = '✶'
 // one that spends this much more than the next one stands out
 const HEAVY = 1.5
-// what runs in the background with no agent of its own to follow, and what only waits for something to happen there
+// What is alive is lit; what is over, or only waits for something to happen, is dim. This is what runs in the background with no agent of its own
+// to follow, and what only waits there
 const TASK: Span = { text: '▪' }
 const WATCH: Span = { text: '▪', isDim: true }
 
 // `tool` has a column of its own, with `words` beside it; with no tool, the words take both
 // `isName`: a folder's name, written as it is; `brief`: what the suffix says with no room for its words
-type Row = { mark: Span; isName?: boolean; label: string; model: string; tool: string; words: string; suffix: string; brief?: string; color?: Span['color']; time: string; tokens: number }
+// `isStill`: over, or only waiting; `isWhole`: its words are what it is there for, and the figures of the others go before any of them is cut
+// `forms`: the words in fewer and fewer of them, in place of `words`, of which the first that fits is written
+type Row = { mark: Span; forms?: readonly string[]; isName?: boolean; isStill?: boolean; isWhole?: boolean; label: string; model: string; tool: string; words: string; suffix: string; brief?: string; color?: Span['color']; time: string; tokens: number }
 const BLANK: Omit<Row, 'mark' | 'label'> = { model: '', tool: '', words: '', suffix: '', time: '', tokens: 0 }
 
 function endedRow(one: Ended, hasFailed: boolean, t: Messages, now: number): Row {
   return {
     mark: hasFailed ? { text: '✗', color: 'error' } : { text: '✓', isDim: true },
+    isStill: !hasFailed,
     label: one.label,
     model: one.model ? modelName(one.model, t) : '',
     tool: '',
@@ -254,10 +263,11 @@ function endedRow(one: Ended, hasFailed: boolean, t: Messages, now: number): Row
 }
 
 // An agent at work breathes with the band; one silent for long has a ⚠ in place of its icon, and its row in the warning color.
-function jobRow(job: Job, one: Pulse | undefined, isStuck: boolean, beat: string, t: Messages, now: number): Row {
+function jobRow(job: Job, one: Pulse | undefined, isStuck: boolean, beat: string, t: Messages, now: number, counted = 0): Row {
   const step = one ? now - one.since : 0
   return {
-    mark: job.kind === 'monitor' ? WATCH : job.kind !== 'agent' ? TASK : isStuck ? { text: '⚠', color: 'warning' } : { text: beat, isDim: true },
+    mark: job.kind === 'monitor' ? WATCH : job.kind !== 'agent' ? TASK : isStuck ? { text: '⚠', color: 'warning' } : { text: beat },
+    isStill: job.kind === 'monitor',
     label: job.label,
     model: job.model ? modelName(job.model, t) : '',
     tool: one?.doing?.tool ?? '',
@@ -266,7 +276,8 @@ function jobRow(job: Job, one: Pulse | undefined, isStuck: boolean, beat: string
     color: isStuck ? 'warning' : undefined,
     // since it is known, where nobody saw it start: it has been at it for longer, and the first minute of that says nothing
     time: job.startedAt !== null ? age(now - job.startedAt) : now - (job.seenAt ?? now) >= 60_000 ? `~${age(now - (job.seenAt ?? now))}` : '',
-    tokens: one?.tokens ?? 0,
+    // after a reload it has no pulse until its next request
+    tokens: one?.tokens || counted,
   }
 }
 
@@ -274,17 +285,23 @@ const countOf = (kind: JobKind, n: number, t: Messages) => t.counts[kind][n === 
 
 // What it brings is the person's own words, and is not told.
 function wakeRow(one: Wake, t: Messages, now: number): Row {
-  return { ...BLANK, mark: { text: '☾', color: 'inactive' }, isName: true, label: `${one.isRecurring ? '~' : ''}${wakeLabel(one.at, now, t)}`, words: t.work.wake + (one.isRecurring ? ` · ${t.work.repeats}` : '') }
+  return { ...BLANK, mark: { text: '☾', color: 'inactive' }, isName: true, isStill: true, label: `${one.isRecurring ? '~' : ''}${wakeLabel(one.at, now, t)}`, words: t.work.wake + (one.isRecurring ? ` · ${t.work.repeats}` : '') }
 }
 
 function peerRow(one: Peer, t: Messages, now: number): Row {
   const isWaiting = one.status === 'waiting'
   const row = { ...BLANK, isName: true, label: one.name, model: one.model ? modelName(one.model, t) : '', time: age(now - one.since) }
-  // held by the quota: with the sign the band has for when it comes back
-  if (one.freeAt !== undefined && isHeld(one, now)) return { ...row, mark: { text: '✗', color: 'error' }, words: `↺ ${timeLabel(one.freeAt, now, t)}` }
-  if (one.failedAt !== undefined && one.freeAt === undefined) return { ...row, mark: { text: '✗', color: 'error' }, words: `${t.work.failed} ${timeLabel(one.failedAt, now, t)}`, color: 'error' }
-  if (isWaiting) return { ...row, mark: { text: '◆', color: 'warning' }, words: t.work.waiting, color: 'warning' }
-  const mark: Span = { text: '▸', isDim: true }
+  // the signs of these are those of this session's own work as well: the row says that it is not, before it says when
+  const { elsewhere } = t.needs
+  const said = (word: string, at: number) => ({ forms: [`${word} ${timeLabel(at, now, t)} · ${elsewhere}`, `${word} · ${elsewhere}`, elsewhere] })
+  if (one.freeAt !== undefined && isHeld(one, now)) {
+    const held = t.needs.held.replace('{time}', timeLabel(one.freeAt, now, t))
+    return { ...row, isStill: true, mark: { text: '✗', color: 'error' }, forms: [`${held} · ${elsewhere}`, held, elsewhere] }
+  }
+  if (one.failedAt !== undefined && one.freeAt === undefined) return { ...row, ...said(t.work.failed, one.failedAt), mark: { text: '✗', color: 'error' }, color: 'error' }
+  if (one.status === 'finished') return { ...row, ...said(t.work.done, one.since), mark: { text: '✓' } }
+  if (isWaiting) return { ...row, isWhole: true, mark: { text: '◆', color: 'warning' }, words: one.asks ? t.needs[one.asks] : t.work.waiting, color: 'warning' }
+  const mark: Span = { text: '▸' }
   // its agents go on by themselves
   if (!one.isInTurn) return { ...row, mark, words: one.agents ? countOf('agent', one.agents, t) : '' }
   const crew = one.agents ? { suffix: ` · ${countOf('agent', one.agents, t)}`, brief: ` · ×${one.agents}` } : {}
@@ -307,7 +324,7 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
   const widest = (text: (one: Row) => string): number => Math.max(0, ...all.map(one => cellWidth(text(one))))
   const tool = Math.min(TOOL_MAX, widest(one => one.tool))
   const besideTool = (one: Row) => (one.tool ? tool + (one.words || one.suffix ? 2 : 0) : 0)
-  const words = Math.min(DOING.max, Math.max(0, ...all.map(one => besideTool(one) + cellWidth(one.words + one.suffix))))
+  const words = Math.min(DOING.max, Math.max(0, ...all.map(one => besideTool(one) + cellWidth((one.forms?.[0] ?? one.words) + one.suffix))))
   // what an agent does changes all the time, and the figures beside it stay in place. With none, they stand by the words
   const doing = all.some(one => one.model) ? Math.max(DOING.usual, words) : words
   const full = {
@@ -319,9 +336,10 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
   const label = Math.min(widest(one => one.label), Math.max(Math.min(LABEL_MAX, Math.floor(columns * 0.4)), spare))
   const left = columns - 4 - label - 2
   // how long an agent has been at its step, and how many another session has, are told before the figures: cut, they would say others
-  const whole = Math.max(DOING.min, ...all.map(one => (one.suffix ? besideTool(one) + cellWidth(one.suffix) : 0)))
+  const asked = Math.max(0, ...all.map(one => (one.isWhole ? cellWidth(one.words) : cellWidth(one.forms?.[1] ?? ''))))
+  const whole = Math.max(DOING.min, asked, ...all.map(one => (one.suffix ? besideTool(one) + cellWidth(one.suffix) : 0)))
   // the model gives way to them as well, but not to words that have a shorter form
-  const least = Math.max(DOING.besideModel, ...all.map(one => (one.suffix ? besideTool(one) + cellWidth(one.brief ?? one.suffix) : 0)))
+  const least = Math.max(DOING.besideModel, asked, ...all.map(one => (one.suffix ? besideTool(one) + cellWidth(one.brief ?? one.suffix) : 0)))
   const size = [full, { ...full, model: 0 }, { ...full, model: 0, tokens: 0 }, { model: 0, time: 0, tokens: 0 }].find(
     one => left - one.model - one.time - one.tokens >= Math.min(one.model ? least : one.time ? whole : DOING.min, words),
   )
@@ -329,10 +347,10 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
 
   return all.map((one): Span[] => {
     const head: Span[] = [{ text: '  ' }, one.mark, { text: ' ' }]
-    if (!size) return fit([...head, { text: one.isName ? one.label : capital(one.label) }], columns)
+    if (!size) return fit([...head, { text: one.isName ? one.label : capital(one.label), ...(one.isStill ? { isDim: true } : {}) }], columns)
     const room = Math.min(doing, left - size.model - size.time - size.tokens)
     const tone: Pick<Span, 'color' | 'isDim'> = one.color ? { color: one.color } : { isDim: true }
-    const spans: Span[] = [...head, { text: padded(one.isName ? one.label : capital(one.label), label) }]
+    const spans: Span[] = [...head, { text: padded(one.isName ? one.label : capital(one.label), label), ...(one.isStill ? { isDim: true } : {}) }]
     if (size.model) spans.push({ text: `  ${padded(one.model, size.model - 2)}`, isDim: true })
     spans.push({ text: '  ' })
     const inTool = Math.min(room, besideTool(one))
@@ -341,7 +359,8 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
     // the count of another session's agents gives up its words before the file is cut, and what does not fit whole is left out
     const short = one.brief && cellWidth(one.words + one.suffix) > beside ? one.brief : one.suffix
     const suffix = cellWidth(short) <= beside ? short : ''
-    spans.push({ text: padded(cut(one.words, beside - cellWidth(suffix)) + suffix, beside), ...tone })
+    const said = one.forms?.find(form => cellWidth(form) <= beside) ?? one.forms?.at(-1) ?? one.words
+    spans.push({ text: padded(cut(said, beside - cellWidth(suffix)) + suffix, beside), ...tone })
     if (size.time) spans.push({ text: one.time.padStart(size.time), isDim: true })
     if (size.tokens) {
       const isHeavy = one.tokens === first && second > 0 && first >= second * HEAVY
@@ -351,85 +370,144 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
   })
 }
 
-// How many of each kind are at work, or have just finished when none is. The tokens stay on the rows: added up,
-// they would read as what was spent.
-function title(w: Work, t: Messages, now: number): string {
+// How many of each kind are at work, or have just finished when none is, and how many other sessions there are to tell of. The conversation has its
+// row and is not counted.
+function countsOf(w: Work, peers: number, t: Messages, now: number): string {
   const isOver = w.jobs.length === 0
   const all = isOver ? doneOf(w, now) : w.jobs
   const counts = (['agent', 'workflow', 'shell', 'monitor'] as const).map(kind => ({ kind, n: all.filter(j => j.kind === kind).length })).filter(one => one.n > 0)
-  if (counts.length === 0) return t.work.empty
-  return counts.map(one => `${isOver ? '✓ ' : ''}${countOf(one.kind, one.n, t)}`).join(' · ')
+  const said = counts.map(one => `${isOver ? '✓ ' : ''}${countOf(one.kind, one.n, t)}`)
+  if (peers > 0) said.push(t.needs.sessions[peers === 1 ? 0 : 1].replace('{n}', String(peers)))
+  return said.join(' · ')
 }
 
-// A title, then one row for each thing at work: failures first, then what has been still for long, then the wake-ups to come, and at the
-// end what has just finished. The other sessions come under them, and keep two rows when there is much to show.
-// At most `rows` rows, none wider than `columns`. A single one goes to the first thing: the band itself has the count.
-export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: readonly Peer[], t: Messages, now: number, columns: number, rows: number, beat = AGENT_ICON, wakes: readonly Wake[] = []): View {
+// What the person's last message took, the agents it started included. `isOver`: neither the conversation nor an agent is at it any more.
+export type Message = { turns: Turns; isOver: boolean }
+
+// The counts, and what the message took as far as it fits. A conversation at work, alone, needs no count.
+function title(w: Work, peers: number, isInTurn: boolean, message: Message | null, t: Messages, now: number, columns: number): string {
+  const counts = countsOf(w, peers, t, now)
+  const head = counts || (isInTurn || (message && !message.isOver) ? '' : t.work.empty)
+  const said = message ? messageLine(totalOf(message.turns), message.isOver, t, columns - (head ? cellWidth(head) + 3 : 0)) : ''
+  return [head, said].filter(Boolean).join(' · ')
+}
+
+// The jobs in the order they are told: what seems stuck, each workflow with its agents, the other agents, commands, and what only waits.
+function inOrder(w: Work, isStuck: (job: Job) => boolean): Job[] {
+  const since = (j: Job) => j.startedAt ?? j.seenAt ?? Number.MAX_VALUE
+  const flows = w.jobs.filter(j => j.kind === 'workflow').sort((a, b) => since(a) - since(b))
+  const rank = (j: Job): number => {
+    if (isStuck(j)) return -1
+    const flow = flows.findIndex(one => one === j || isOfRun(j, one, w.jobs))
+    if (flow >= 0) return j.kind === 'workflow' ? flow : flow + 0.5
+    return flows.length + { workflow: 0, agent: 1, shell: 2, monitor: 3 }[j.kind]
+  }
+  return [...w.jobs].sort((a, b) => rank(a) - rank(b) || since(a) - since(b))
+}
+
+// What there may be a row for, and which goes first when not all fit: the lower `rank` is the last to go.
+type Told = { row: Row; rank: number }
+// of what failed or finished, this many before what is at work
+const NEWS_MAX = 3
+// of the other sessions at work, where there is room for this many rows
+const PEERS_MIN = 2
+const ROOMY = 7
+
+// A title, then one row for each thing, in the order of three questions. What needs the person: the other sessions that wait, failed or finished,
+// and what failed here. What is at work: what has been still for long, this session, its agents, what runs in the background, the wake-ups to
+// come and the other sessions. And what is over.
+// At most `rows` rows, none wider than `columns`. Of what does not fit the last row has the number. One thing at work stays from three rows up,
+// and then come the sessions that wait, three of those that failed or finished, two of the other sessions at work, the rest of what is at work,
+// more of what failed or finished, and what only waits. This session gives its row up before any of that: the band itself is about it. A single
+// row goes to the first thing: the band has the count.
+export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: readonly Peer[], t: Messages, now: number, columns: number, rows: number, beat = AGENT_ICON, wakes: readonly Wake[] = [], here: Here | null = null, message: Message | null = null): View {
   if (rows < 1) return { rows: [], breaks: [] }
   const dim = (text: string) => fit([{ text: `  ${text}`, isDim: true }], columns)
   const parents = parentsOf(w)
   const isStuck = (j: Job) => j.kind === 'agent' && !parents.has(j.id) && isQuiet(pulse.get(j.id), now)
-  // a workflow comes before the agents at work, which are mostly its own, and what only waits comes last
-  const rank = (j: Job) => (isStuck(j) ? 0 : { workflow: 1, agent: 2, shell: 3, monitor: 4 }[j.kind])
-  const since = (j: Job) => j.startedAt ?? j.seenAt ?? Number.MAX_VALUE
-  const jobs = [...w.jobs].sort((a, b) => rank(a) - rank(b) || since(a) - since(b))
-  const total = w.failed.length + jobs.length + wakes.length
-  const own = [
-    ...w.failed.slice(0, FAILED_MAX).map(one => endedRow(one, true, t, now)),
-    ...jobs.map(j => jobRow(j, pulse.get(j.id), isStuck(j), beat, t, now)),
-    ...wakes.map(one => wakeRow(one, t, now)),
-    // news of what is over never takes the place of what goes on
-    ...doneOf(w, now).map(one => endedRow(one, false, t, now)),
-  ]
-  const hidden = w.failed.length - Math.min(w.failed.length, FAILED_MAX)
+  const calling = (call: ReturnType<typeof callOf>) => peers.filter(one => callOf(one, now) === call)
+  const rowsOf = (all: readonly Peer[]) => all.map(one => peerRow(one, t, now))
+  const working = (row: Row): Told => ({ row, rank: row.isStill ? 6 : 4 })
+  const jobRows = (jobs: readonly Job[]) => jobs.map(j => working(jobRow(j, pulse.get(j.id), isStuck(j), beat, t, now, message?.turns.loops[j.id]?.all)))
+  const jobs = inOrder(w, isStuck)
+  const news = [...rowsOf(calling('failed')), ...w.failed.map(one => endedRow(one, true, t, now)), ...rowsOf(calling('finished'))]
+  const needs: Told[] = [...rowsOf(calling('waiting')).map(row => ({ row, rank: 1 })), ...news.map((row, i) => ({ row, rank: i < NEWS_MAX ? 2 : 5 }))]
+  const own: Told[] = here ? [working(jobRow({ id: '', kind: 'agent', label: t.needs.here, startedAt: here.startedAt, model: here.model ?? undefined }, here.pulse, false, beat, t, now, message?.turns.loops.main?.fresh))] : []
+  const quiet = calling(null)
+  const [busy, held] = [quiet.filter(one => one.status === 'busy'), quiet.filter(one => one.status !== 'busy')]
+  const others: Told[] = [...rowsOf(busy).map((row, i) => ({ row, rank: rows >= ROOMY && i < PEERS_MIN ? 3 : 4 })), ...rowsOf(held).map(working)]
+  const waking = wakes.map(one => working(wakeRow(one, t, now)))
+  const over = doneOf(w, now).map(one => endedRow(one, false, t, now))
+  const atWork = (hasOwn: boolean): Told[] => [...jobRows(jobs.filter(isStuck)), ...(hasOwn ? own : []), ...jobRows(jobs.filter(j => !isStuck(j))), ...waking, ...others]
 
-  const heads = (own.length ? rows > 3 : peers.length === 0) ? 1 : 0
-  const kept = peers.length > 0 && rows >= 7 ? 1 + Math.min(2, peers.length) : 0
-  const room = rows - heads - kept
-  // what is over is dropped without a word
-  const counted = total - hidden
-  const shown = own.slice(0, (counted > room || hidden > 0) && room > 1 ? room - 1 : room)
-  const missing = hidden + Math.max(0, counted - shown.length)
-  const more = missing > 0 && room > 1 ? [dim(`+${missing}`)] : []
-  const left = rows - heads - shown.length - more.length
-  const others = peers.slice(0, Math.max(0, left - 1))
-
-  const lines = table([...shown, ...others.map(one => peerRow(one, t, now))], t, columns)
-  const top = [...(heads ? [dim(title(w, t, now))] : []), ...lines.slice(0, shown.length), ...more]
-  if (others.length === 0) return { rows: top, breaks: heads ? [0, 1] : [0] }
-  const rest = peers.length - others.length
-  return { rows: [...top, dim(`${t.work.others}${rest ? ` · +${rest}` : ''}`), ...lines.slice(shown.length)], breaks: [0, ...(top.length ? [top.length] : []), ...(heads && top.length > 1 ? [1] : [])] }
+  const said = title(w, peers.length, here !== null, message, t, now, columns - 2)
+  const isAny = needs.length + own.length + atWork(false).length + over.length > 0
+  const isHeaded = said !== '' && (isAny ? rows > 3 : true)
+  const room = rows - (isHeaded ? 1 : 0)
+  const isFull = needs.length + atWork(true).length > room
+  const work = atWork(!(isFull && atWork(false).some(one => !one.row.isStill)))
+  const all = [...needs, ...work]
+  const space = all.length > room && room > 1 ? room - 1 : room
+  const first = room >= 3 ? work.find(one => !one.row.isStill) : undefined
+  const rankOf = (one: Told): number => (one === first ? 0 : one.rank)
+  const kept = new Set([...all].sort((a, b) => rankOf(a) - rankOf(b)).slice(0, space))
+  const shown = all.filter(one => kept.has(one)).map(one => one.row)
+  const missing = all.length - shown.length
+  const top = isHeaded ? [dim(said)] : []
+  // news of what is over never takes the place of what goes on, and is dropped without a word
+  const lines = table([...shown, ...(missing > 0 ? [] : over.slice(0, room - shown.length))], t, columns)
+  const asking = needs.filter(one => kept.has(one)).length
+  return {
+    rows: [...top, ...lines, ...(missing > 0 && room > 1 ? [dim(`+${missing}`)] : [])],
+    breaks: [0, ...(asking > 0 && asking < lines.length ? [top.length + asking] : []), ...(isHeaded && lines.length > 0 ? [1] : [])],
+  }
 }
 
 // ---------- the turn of the conversation ----------
 
-// What the band says of a response that takes its time: that nothing has come for a while, the tool it waits for, or how long it has been at it.
+// What the band says of the response coming in: that nothing has come for a while, or the tool it waits for.
 export type Turn = { isOpen: boolean; doing: Doing | null; startedAt: number; heardAt: number; isStreaming: boolean; toolAt: number | null; tools?: readonly string[] }
-const TURN_LONG_MS = 60_000
+// `isLasting`: a tool that has been at it for a minute or more
+export type Sign = { text: string; isQuiet: boolean; isLong: boolean; isLasting?: boolean }
+// most tools are over sooner, and would only flicker
+export const TOOL_SHOWN_MS = 5_000
 const SILENCE_MS = 30_000
 // a model can think for a good while with nothing told of it: only well past that is it worth a color
 const SILENCE_LONG_MS = 3 * 60_000
 // these wait for the person, or are counted on their own
 const NOT_WAITED = /^(Agent|Task|Workflow|AskUserQuestion|ExitPlanMode|EnterPlanMode)$/
-export function turnSign(turn: Turn, now: number): { text: string; isQuiet: boolean; isLong: boolean } | null {
+// `isStill`: with nothing that moves nobody hears the response come in, so it is not said to have gone quiet, and seconds would stand still
+export function turnSign(turn: Turn, now: number, t: Messages, isStill = false): Sign | null {
   if (!turn.isOpen) return null
   const quiet = now - turn.heardAt
-  if (turn.isStreaming && quiet >= SILENCE_MS) return { text: `… ${age(quiet)}`, isQuiet: true, isLong: quiet >= SILENCE_LONG_MS }
+  if (turn.isStreaming) return !isStill && quiet >= SILENCE_MS ? { text: `… ${age(quiet)}`, isQuiet: true, isLong: quiet >= SILENCE_LONG_MS } : null
+  const { tools = [], doing, toolAt } = turn
+  if (toolAt === null || !doing || now - toolAt < TOOL_SHOWN_MS || [doing.tool, ...tools].some(name => NOT_WAITED.test(name))) return null
   // of several at once nothing tells which is still running
-  const { tools = [] } = turn
-  const tool = tools.length > 1 ? '' : (turn.doing?.tool ?? '')
-  if (turn.toolAt !== null && tools.some(name => NOT_WAITED.test(name))) return null
-  if (turn.toolAt !== null && tool && !NOT_WAITED.test(tool) && now - turn.toolAt >= TURN_LONG_MS) return { text: `${tool} ${age(now - turn.toolAt)}`, isQuiet: false, isLong: false }
-  if (turn.toolAt !== null && NOT_WAITED.test(tool)) return null
-  return now - turn.startedAt >= TURN_LONG_MS ? { text: age(now - turn.startedAt), isQuiet: false, isLong: false } : null
+  const tool = new Set(tools).size > 1 ? t.lens.tools : cut(doing.tool, TOOL_MAX)
+  const isLasting = now - toolAt >= 60_000
+  return { text: isStill && !isLasting ? tool : `${tool} ${age(now - toolAt)}`, isQuiet: false, isLong: false, isLasting }
 }
 
-// ---------- what runs in the background ----------
+// The row of the conversation among what is at work, or null with no turn open. Its step is the tool it waits for, or the model since it was last
+// heard.
+export const hereOf = (turn: Turn, model: string | null): Here | null =>
+  turn.isOpen ? { model, startedAt: turn.startedAt, pulse: { doing: turn.doing, since: turn.toolAt ?? turn.heardAt, tokens: 0, out: 0 } } : null
 
-// Commands, and workflows with none of their agents at work to follow: how many, and since when the first of them. A monitor is left out: it waits.
-export function tasksOf(w: Work): { count: number; since: number | null; isAbout: boolean } {
-  const all = w.jobs.filter(job => job.kind === 'shell' || (job.kind === 'workflow' && !w.jobs.some(one => isOfRun(one, job, w.jobs))))
+// ---------- what goes on beside it ----------
+
+type Crew = { count: number; since: number | null; isAbout: boolean }
+// how many, and since when the first of them
+function crewOf(all: readonly Job[]): Crew {
   const known = all.map(job => ({ at: job.startedAt ?? job.seenAt ?? null, isAbout: job.startedAt === null })).filter((one): one is { at: number; isAbout: boolean } => one.at !== null)
   const first = known.sort((a, b) => a.at - b.at)[0]
   return { count: all.length, since: first?.at ?? null, isAbout: first?.isAbout ?? false }
 }
+
+// Commands, and workflows with none of their agents at work to follow. A monitor is left out: it waits.
+export const tasksOf = (w: Work): Crew => crewOf(w.jobs.filter(job => job.kind === 'shell' || (job.kind === 'workflow' && !w.jobs.some(one => isOfRun(one, job, w.jobs)))))
+
+// For how long, as the band writes it: from a minute on, with a space before it.
+export const crewAge = ({ since, isAbout }: Crew, now: number): string => (since !== null && now - since >= 60_000 ? ` ${isAbout ? '~' : ''}${age(now - since)}` : '')
+
+export const agentsAge = (w: Work, now: number): string => crewAge(crewOf(agentsOf(w)), now)

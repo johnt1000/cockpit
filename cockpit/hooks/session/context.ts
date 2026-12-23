@@ -2,7 +2,7 @@ import type { EngineInterface, ModelUsage } from 'claude-code'
 
 import type { ContextUsage } from '../../types'
 import { fixedTokens, GROWTHS_KEPT, isCut, liveContext, withLimit } from '../band'
-import { play, wake } from './clock'
+import { play } from './clock'
 import { refreshContextLimit } from './config'
 import { back, changeLive, chosen, forgetLive, gauge, liveTarget, readLive, readReading, save } from './state'
 
@@ -25,8 +25,8 @@ export async function measureRequest($: EngineInterface, usage: ModelUsage, one:
   gauge.said = one.said + opened + Math.max(0, usage.output_tokens - one.calls)
   if ((await readReading($))?.cached !== cached) await save($, previous => ({ ...previous, cached }))
   if (isCut(total, before)) await correctContext($, total)
-  // nothing climbs with the animations off: the figure moves once for each request
-  else if (!chosen.isAnimated) await changeLive($, () => total)
+  // from here on the figure is exact, whatever the count had come to
+  else await changeLive($, () => total)
 }
 
 // No reading comes before the first turn is over, however long it is: until then its requests tell.
@@ -39,13 +39,10 @@ async function openContext($: EngineInterface, tokens: number): Promise<void> {
   }
 }
 
-// The response is over: what is left to climb still climbs, and an estimate that ran high is corrected.
+// The response is over: what came in since the last look is counted.
 export async function settleLive($: EngineInterface): Promise<void> {
   const target = liveTarget()
-  if (target === null) return
-  const shown = await readLive($)
-  if (!chosen.isAnimated || shown === null || shown > target) await changeLive($, () => target)
-  else if (shown < target) wake($)
+  if (target !== null) await changeLive($, () => target)
 }
 
 // What the turn added: the difference between two exact totals, or nothing.

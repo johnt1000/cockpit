@@ -1,7 +1,7 @@
-import type { Activity, Detail, Effect, Reading, UsageWindow, Waiter, Work } from '../types'
+import type { Activity, Detail, Effect, Reading, Turns, UsageWindow, Waiter, Work } from '../types'
 import { modelName } from './band'
 import type { Messages } from './i18n'
-import type { Pulse, Turn } from './work'
+import type { Here, Message, Pulse, Turn } from './work'
 
 // Three quarters of a minute of made-up figures on the band, to show what it says and when. Nothing here is read from the session,
 // and nothing is written anywhere: the band draws a scene in place of what it holds, and goes back to it.
@@ -19,6 +19,9 @@ export type Scene = {
   // the rows open under it, and what the agents in them are at
   open: Detail | null
   pulse: Map<string, Pulse>
+  // the row of the conversation, and what the last message took
+  here: Here | null
+  message: Message | null
   // what the response says of itself, and whether another session works in this folder
   turn: Turn | null
   hasNeighbor: boolean
@@ -28,20 +31,20 @@ const HOUR = 3_600_000
 
 // The scenes in the order they play, and how many seconds each one stands.
 const LENGTHS = {
-  rest: 3,
-  response: 3,
+  rest: 2.5,
+  response: 4.5,
   pace: 3,
-  spent: 3,
-  fresh: 2.5,
-  unused: 3,
+  spent: 2.5,
+  fresh: 3,
+  unused: 2.5,
   cache: 2.5,
   cold: 2.5,
-  tight: 3,
-  waiting: 3.5,
+  tight: 2.5,
+  waiting: 4.5,
   rows: 5,
   lens: 4,
-  spend: 4,
-  wake: 3,
+  spend: 3.5,
+  wake: 2.5,
 } as const
 export type SceneName = keyof typeof LENGTHS
 export const SCENES = Object.keys(LENGTHS) as readonly SceneName[]
@@ -102,7 +105,9 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
   // the week is half used; in one scene it is about to reset with much left
   const week: UsageWindow = { kind: 'seven_day', percentUsed: 45, resetsAt: iso(origin + (is('unused') ? 30 : 72) * HOUR) }
 
-  const tokens = from('waiting') ? 56_000 : from('tight') ? 332_000 : from('pace') ? 89_000 : 72_000
+  const share = (elapsed - start) / Math.max(1, end - start)
+  // the rows of the context are of a long conversation, with plan mode gone to another model
+  const tokens = is('lens') ? 248_000 : from('waiting') ? 56_000 : from('tight') ? 332_000 : from('pace') ? 89_000 : 72_000
   const data: Reading = {
     windows: [five, week],
     lastKnown: null,
@@ -118,51 +123,72 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
     recacheTokens: is('cache') ? tokens : null,
     coldTokens: is('cold') ? tokens : null,
     wakes: is('wake') ? [{ at: origin + 1.5 * HOUR, isRecurring: true }] : [],
+    isPlanOn: is('lens'),
+    readAt: is('spend') ? began - 14 * 60_000 : undefined,
   }
 
+  // the response: a model that has gone quiet, then a tool, then it is over
+  const isQuiet = is('response') && share < 1 / 3
+  const isOver = is('response') && share >= 2 / 3
   const state: Activity = is('response')
-    ? { phase: 'working', since: began }
+    ? { phase: isOver ? 'done' : 'working', since: began }
     : { phase: 'idle', since: origin }
 
   const effects: Effect[] = []
   if (isClimbing) effects.push({ kind: 'level', id: 'five_hour', startedAt: began, from: before, to: percent })
   if (is('pace')) effects.push({ kind: 'glint', id: 'five_hour', startedAt: began })
-  if (is('fresh')) effects.push({ kind: 'fresh', id: 'five_hour', startedAt: began }, { kind: 'level', id: 'five_hour', startedAt: began, from: before, to: AFTER_RESET })
+  if (is('fresh')) effects.push({ kind: 'glint', id: 'five_hour', startedAt: began }, { kind: 'level', id: 'five_hour', startedAt: began, from: before, to: AFTER_RESET })
   if (is('tight')) effects.push({ kind: 'level', id: 'context', startedAt: began, from: 22, to: 83 }, { kind: 'glint', id: 'context', startedAt: began })
 
   const isAtWork = is('rows')
   const since = at('rows')
+  const [review, search, failed, done, server] = t.demoJobs
   const jobs: Work = isAtWork
     ? {
         jobs: [
-          { id: 'demo-a', kind: 'agent', label: t.demoJobs[0], startedAt: since - 95_000, model: AFTER },
-          { id: 'demo-b', kind: 'agent', label: t.demoJobs[1], startedAt: since - 40_000, model: AFTER },
+          { id: 'demo-a', kind: 'agent', label: review, startedAt: since - 95_000, model: AFTER },
           // one that has said nothing for a long while
-          { id: 'demo-c', kind: 'agent', label: t.demoJobs[2], startedAt: since - 800_000, model: SMALL },
-          { id: 'demo-s', kind: 'shell', label: t.demoJobs[5], startedAt: since - 1_320_000 },
+          { id: 'demo-c', kind: 'agent', label: search, startedAt: since - 800_000, model: SMALL },
+          { id: 'demo-s', kind: 'shell', label: server, startedAt: since - 1_320_000 },
         ],
-        failed: [{ id: 'demo-d', kind: 'agent', label: t.demoJobs[3], at: since - 30_000, model: SMALL }],
-        done: [{ id: 'demo-e', kind: 'agent', label: t.demoJobs[4], at: since - 12_000, model: SMALL, ms: 48_000, tokens: 31_000 }],
+        failed: [{ id: 'demo-d', kind: 'agent', label: failed, at: since - 30_000, model: SMALL }],
+        done: [{ id: 'demo-e', kind: 'agent', label: done, at: since - 12_000, model: SMALL, ms: 48_000, tokens: 31_000 }],
         from: null,
         since,
       }
-    : { jobs: [], failed: [], from: null, since: 0 }
+    : // a command left running, with the rest at rest
+      { jobs: is('fresh') ? [{ id: 'demo-s', kind: 'shell', label: server, startedAt: at('fresh') - 7 * 60_000 }] : [], failed: [], from: null, since: 0 }
 
   const pulse = new Map<string, Pulse>()
   if (isAtWork) {
     const seconds = Math.floor((elapsed + origin - since) / 1_000)
     pulse.set('demo-a', { doing: { tool: 'Read', target: 'checkout.ts' }, since: since + seconds * 1_000, tokens: 48_000 + seconds * 900, out: 0 })
-    pulse.set('demo-b', { doing: null, since, tokens: 21_000 + seconds * 400, out: 0 })
     pulse.set('demo-c', { doing: { tool: 'WebFetch', target: 'docs.example.com' }, since: since - 722_000, tokens: 90_000, out: 0 })
   }
   // a wake-up is the first thing a narrow band gives up, and its row shows it on any
   const isWaking = is('wake') && hasRows
   const other = { at: began, model: BEFORE, doing: null, isInTurn: true, agents: 0 }
+  // the other sessions that have something for the person, one kind after the other on the band
+  const [asking, broke, ended] = [at('waiting') - 4 * 60_000, at('waiting') - 2 * 60_000, at('waiting') - 7 * 60_000]
+  const calls: Waiter[] = [
+    { name: 'storefront', since: asking, call: 'waiting' },
+    { name: 'api', since: broke, call: 'failed' },
+    { name: 'docs', since: ended, call: 'finished' },
+  ]
+  const call = calls[Math.min(calls.length - 1, Math.floor(share * calls.length))]
+  // what the last message took
+  const took = (fresh: number, again: number, reread: number) => ({ fresh, again, reread })
+  const turns: Turns | null = isAtWork
+    ? { loops: { main: took(96_000, 150_000, 1_900_000), 'demo-a': took(48_000, 0, 300_000), 'demo-c': took(90_000, 0, 500_000) } }
+    : is('lens')
+      ? { loops: {}, miss: { at: began - 2 * 60_000, tokens: 238_000, causes: ['effort_changed'] } }
+      : null
   const open: Detail | null = is('rows')
     ? {
         kind: 'work',
         peers: [
-          { ...other, name: 'storefront', status: 'waiting', since: since - 40_000 },
+          { ...other, name: 'storefront', status: 'waiting', asks: 'permission', since: asking },
+          { ...other, name: 'docs', status: 'finished', since: ended },
           { ...other, name: 'tools', model: AFTER, status: 'busy', since: since - 240_000, doing: { tool: 'Edit', target: 'search.ts' }, agents: 2 },
         ],
       }
@@ -172,10 +198,11 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
       ? {
           kind: 'context',
           lens: {
-            parts: { fixed: 32_000, attachments: 4_000, messages: 8_000, tools: 12_000 },
-            tops: { tools: [{ name: 'Read', tokens: 7_000 }, { name: 'Bash', tokens: 4_000 }], fixed: [{ name: 'System tools', tokens: 14_000 }, { name: 'Memory files', tokens: 9_000 }] },
+            parts: { fixed: 32_000, attachments: 20_000, messages: 46_000, tools: 150_000 },
+            tops: { tools: [{ name: 'Read', tokens: 96_000 }, { name: 'Bash', tokens: 31_000 }], fixed: [{ name: 'System tools', tokens: 14_000 }, { name: 'Memory files', tokens: 9_000 }] },
             window: WINDOW,
             compactAt: COMPACT_AT,
+            grew: { fixed: 0, attachments: 0, messages: 4_000, tools: 38_000 },
           },
         }
       : is('spend')
@@ -185,8 +212,9 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
               windows: ['five_hour', 'seven_day'],
               from: origin - 96 * HOUR,
               mine: 38,
+              most: { name: 'storefront', share: 41 },
               models: [
-                { name: modelName(BEFORE, t), fresh: [420_000, 6_100_000], share: [83, 85], rise: 12_000, roseAt: began },
+                { name: modelName(BEFORE, t), fresh: [420_000, 6_100_000], share: [83, 85] },
                 { name: modelName(AFTER, t), fresh: [130_000, 2_400_000], share: [15, 13] },
                 { name: modelName(SMALL, t), fresh: [64_000, 900_000], share: [2, 2] },
               ],
@@ -194,20 +222,26 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
           }
         : null
 
-  const share = is('response') ? (elapsed - start) / (end - start) : 0
   const left = Math.max(0, Math.ceil((demoLength(hasRows) - elapsed) / 1_000))
   return {
     data,
     state,
     effects,
     jobs,
-    waiters: is('waiting', 'rows') ? [{ name: 'storefront', since: at('waiting') - 40_000 }] : [],
+    waiters: is('waiting') && call ? [call] : is('rows') ? calls.slice(0, 1) : [],
     live: is('response') ? Math.round(72_000 + share * 17_000) : null,
     left: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`,
     caption: `${n + 1}/${list.length} · ${t.demo[name]}`,
     open,
     pulse,
-    turn: is('response') ? { isOpen: true, doing: null, startedAt: began - 2 * 60_000, heardAt: began + 60_000, isStreaming: true, toolAt: null } : null,
+    here: isAtWork ? { model: BEFORE, startedAt: since - 540_000, pulse: { doing: null, since, tokens: 0, out: 0 } } : null,
+    message: turns && { turns, isOver: false },
+    turn:
+      !is('response') || isOver
+        ? null
+        : isQuiet
+          ? { isOpen: true, doing: null, startedAt: began - 60_000, heardAt: began - 45_000, isStreaming: true, toolAt: null }
+          : { isOpen: true, doing: { tool: 'Read', target: '' }, startedAt: began - 60_000, heardAt: began, isStreaming: false, toolAt: began - 10_000 },
     hasNeighbor: is('waiting'),
   }
 }

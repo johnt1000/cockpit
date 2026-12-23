@@ -58,7 +58,7 @@ export async function armPace($: EngineInterface): Promise<void> {
   const known = data?.lastKnown
   const moments = [
     ...(data?.windows ?? []).flatMap(w => [...nextChange(w, now, rhythm), ...[staleAt(w, now, rhythm)].filter(at => at !== null)]),
-    ...[data?.readAt === undefined ? 0 : data.readAt + READING_OLD_MS, data?.windowWas ? data.windowWas.at + RISE_VISIBLE_MS : 0, ...(known?.windows ?? []).flatMap(w => [known ? known.at + knownFor(w.kind) : 0, w.resetsAt ? Date.parse(w.resetsAt) : 0])].filter(at => at > now),
+    ...[data?.readAt === undefined ? 0 : data.readAt + READING_OLD_MS, ...(known?.windows ?? []).flatMap(w => [known ? known.at + knownFor(w.kind) : 0, w.resetsAt ? Date.parse(w.resetsAt) : 0])].filter(at => at > now),
   ]
   paceTimer?.cancel()
   paceTimer = null
@@ -143,7 +143,9 @@ async function noteSwitch($: EngineInterface, switchedTo: string[]): Promise<voi
 // Under these settings the session says it is on one model, and in plan mode the requests go to another.
 const PLAN_RULES: Record<string, string[]> = { opusplan: ['opus', 'sonnet'], haiku: ['haiku', 'sonnet'] }
 // Above this many tokens `opusplan` sends to Sonnet in plan mode too, though Claude Code still names Opus as the model of the next request.
-export const PLAN_LONG_TOKENS = 200_000
+const PLAN_LONG_TOKENS = 200_000
+// Whether that is so now: the band names Opus, and the next message goes to Sonnet.
+export const isPlanLong = (data: Pick<Reading, 'isPlanOn' | 'context'>): boolean => data.isPlanOn === true && (data.context?.tokens ?? 0) > PLAN_LONG_TOKENS
 
 // The setting the person is on, when it is one of those with a model of its own for plan mode; an empty string for any other.
 async function planSetting($: EngineInterface): Promise<string> {

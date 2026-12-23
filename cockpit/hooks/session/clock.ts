@@ -1,8 +1,9 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Activity, Effect } from '../../types'
-import { cellOf, EFFECT_MS, GLINT_MS, icon, isActive, isBreathing, isRunning, TICK_MS } from '../band'
-import { agentsOf, shownActivity } from '../work'
+import type { Activity, Effect, Work } from '../../types'
+import { contextCount, DONE_MS, isAtWork, isRunning, liveContext, TICK_MS } from '../band'
+import { age, agentsAge, agentsOf, crewAge, shownActivity, stuckFor, tasksOf, TOOL_SHOWN_MS, turnSign } from '../work'
+import type { Sign } from '../work'
 import {
   aside,
   changeActivity,
@@ -10,10 +11,12 @@ import {
   changeLive,
   changeTick,
   chosen,
-  IDLE,
   gauge,
+  IDLE,
   liveTarget,
   mainTurn,
+  messagesFor,
+  pulse,
   readActivity,
   readDetail,
   readEffects,
@@ -22,33 +25,39 @@ import {
   readReading,
   readWork,
   sight,
-  signed,
 } from './state'
 import type { Timer } from './state'
 
-// One clock for every animation. It runs only while something moves. Effects carry when they started, and the drawing works out the frame.
+// One clock for all that moves by itself. While an effect plays it takes a step for each frame; otherwise, with something at work, one a second,
+// and the band is drawn again only for what has changed on it. At rest it stands still. The icon at work has a clock of its own (icon.tsx).
 
+const BEAT_MS = 1_000
 let ticker: Timer | null = null
+let stepMs = 0
 // with the animations off, the band is drawn once a minute while agents work or a turn is open
 let slowTicker: Timer | null = null
 const SLOW_MS = 60_000
 let wakes = 0
 let isAdvancing = false
-
-// The band is drawn again for what has changed on it, and not at every step of the clock: while something plays, once a second with rows open,
-// and otherwise every few seconds, which is when the live count, the ages and what expires catch up.
-const BEAT_TICKS = Math.round(6_000 / TICK_MS)
-const ROWS_TICKS = Math.round(1_000 / TICK_MS)
-let steps = 0
 let heardCount = 0
+let beatAt = 0
 
-export function wake($: EngineInterface): void {
-  wakes += 1
-  if (ticker !== null) return
-  ticker = $.clock.every(TICK_MS, () => {
+function run($: EngineInterface, ms: number): void {
+  if (ticker !== null && stepMs === ms) return
+  ticker?.cancel()
+  stepMs = ms
+  ticker = $.clock.every(ms, () => {
     aside(advance($))
   })
 }
+
+export function wake($: EngineInterface): void {
+  wakes += 1
+  if (ticker === null) run($, BEAT_MS)
+}
+
+// Whether it runs: what is drawn once a second is then drawn by it.
+export const isAwake = (): boolean => ticker !== null
 
 export function sleep(): void {
   for (const one of [ticker, slowTicker]) one?.cancel()
@@ -56,7 +65,7 @@ export function sleep(): void {
   slowTicker = null
 }
 
-// While agents are at work the band has something to tell by itself: their breath or, with the animations off, that one of them has stopped.
+// While something is at work the band has something to tell by itself: for how long and, of an agent, that it has stopped.
 export function attend($: EngineInterface): void {
   if (chosen.isAnimated) return wake($)
   slowTicker ??= $.clock.every(SLOW_MS, () => {
@@ -74,60 +83,91 @@ async function passMinute($: EngineInterface): Promise<void> {
   await changeTick($, n => (n + 1) % 1_000_000)
 }
 
-// The count on its way to its target: where it stood and where it goes, or null with nothing to add. It never goes back during a response;
-// the correction waits for the end.
-async function behind($: EngineInterface): Promise<{ from: number | null; to: number } | null> {
-  const target = liveTarget()
-  if (target === null) return null
-  const data = await readReading($)
-  const shown = await readLive($)
-  return target > (shown ?? data?.context?.tokens ?? target) ? { from: shown, to: target } : null
+// What the band tells by the clock alone, as it would be written now. The minute is for whatever else goes by it. With no room for the tool in
+// use its seconds are nothing to draw for, and its name still is: another may fit.
+export function toldAt(state: Activity, jobs: Work, now: number, sign: Sign | null): string {
+  const said = !sign ? '' : sign.isQuiet || sign.isLasting || sight.hasTool ? sign.text : (sign.text.split(' ')[0] ?? '')
+  const stuck = stuckFor(jobs, pulse, now)
+  const took = state.phase === 'compacting' && now - state.since >= 10_000 ? age(now - state.since) : ''
+  return [said, gauge.isMeasured && gauge.streamed === 0, agentsAge(jobs, now), crewAge(tasksOf(jobs), now), stuck === null ? '' : age(stuck), took, Math.floor(now / 60_000)].join('|')
 }
 
-// While nothing of the band is on the screen, as behind a question or once the person has collapsed it, the icon is tried once a second.
-const UNSEEN_TICKS = Math.round(1_000 / TICK_MS)
+async function toldNow($: EngineInterface, now: number): Promise<string> {
+  const data = await readReading($)
+  const sign = data && turnSign(mainTurn, now, messagesFor(data), !chosen.isAnimated)
+  return toldAt(await readActivity($), await readWork($), now, sign)
+}
+
+// Whether that is something else than what stands on the screen. A band that is not on it is not drawn, and is asked for once.
+async function hasNews($: EngineInterface, now: number): Promise<boolean> {
+  const told = await toldNow($, now)
+  if (told === sight.told) return false
+  sight.told = told
+  return true
+}
+
+// The tool in use begins or is over: the band says so there and then. With the animations off nothing else would draw it while it runs.
+export async function followTool($: EngineInterface): Promise<void> {
+  if (await readIsOff($)) return
+  if (await hasNews($, await $.clock.now())) await changeTick($, n => (n + 1) % 1_000_000)
+  if (chosen.isAnimated || mainTurn.toolAt === null) return
+  const { toolAt } = mainTurn
+  $.clock.after(TOOL_SHOWN_MS, () => {
+    if (mainTurn.toolAt === toolAt) aside(changeTick($, n => (n + 1) % 1_000_000))
+  })
+}
+
+// The count goes up to what has come in, where that would be seen. It never goes back during a request: its end brings the exact figure.
+async function climb($: EngineInterface): Promise<boolean> {
+  const target = liveTarget()
+  const data = await readReading($)
+  if (target === null || !data?.context) return false
+  const from = await readLive($)
+  if (target <= (from ?? data.context.tokens)) return false
+  const t = messagesFor(data)
+  const written = (live: number | null): string => {
+    const context = liveContext(data, live)
+    return context ? `${context.percent}${sight.hasCount ? contextCount(context, data, t).text : ''}` : ''
+  }
+  if (written(target) === written(from)) return false
+  // a count taken back meanwhile, as by a /clear, stays as it is
+  await changeLive($, was => (was === from ? target : was))
+  return true
+}
 
 async function advance($: EngineInterface): Promise<void> {
   if (isAdvancing) return
-  sight.ticks += 1
   isAdvancing = true
   try {
     // nothing is drawn: turning the band on starts the clock again
     if (await readIsOff($)) return sleep()
+    // less motion was asked for meanwhile
+    if (!chosen.isAnimated) {
+      sleep()
+      return attend($)
+    }
     const seen = wakes
     const now = await $.clock.now()
-    const step = await behind($)
     // the text coming in is counted as it comes: a count that moved is the model being heard
     if (heardCount !== gauge.streamed) mainTurn.heardAt = now
     heardCount = gauge.streamed
     const all = await readEffects($)
     const running = all.filter(one => isRunning(one, now))
-    if (running.length < all.length) {
-      await changeEffects($, list => list.filter(one => isRunning(one, now)))
-    }
-    const state = await readActivity($)
-    const isBusy = isActive(state, now)
-    if (!isBusy && state.phase !== 'idle') await changeActivity($, one => (one.since === state.since ? IDLE : one))
-    const jobs = await readWork($)
-    // the icon is painted over where it stands. A refusal says the band is not on the screen
-    const shown = shownActivity(state, jobs, now)
-    if (chosen.isAnimated && sight.site !== null && isBreathing(shown, now) && (!sight.isRefused || sight.ticks % UNSEEN_TICKS === 0)) {
-      // a call that fails must not take the rest of the step with it
-      const painted = await $.ui.blit({ requestId: sight.site, key: 'icon', cells: cellOf(signed(icon(shown, now))) }).catch(() => ({ deny: 'failed' }))
-      sight.isRefused = painted.deny !== undefined
-    }
-    steps += 1
-    // one write for each drawing. A ✦ stands still once the light has crossed its item: it is drawn when it comes and when it goes
-    const isPlaying = running.some(one => one.kind !== 'fresh' || now - one.startedAt < GLINT_MS + TICK_MS)
-    const isDue = steps % BEAT_TICKS === 0 || (steps % ROWS_TICKS === 0 && (await readDetail($)) !== null)
-    // a count taken back meanwhile, as by a /clear, stays as it is
-    if (isDue && step !== null) await changeLive($, was => (was === step.from ? step.to : was))
-    else if (isPlaying || isDue) await changeTick($, n => (n + 1) % 1_000_000)
+    const isOver = running.length < all.length
+    if (isOver) await changeEffects($, list => list.filter(one => isRunning(one, now)))
+    // half a step early is for a timer that comes early
+    const isBeat = now - beatAt >= BEAT_MS - TICK_MS / 2
+    const hasClimbed = isBeat && (await climb($))
+    if (isBeat) beatAt = now
+    // one write for each drawing
+    if (!isOver && !hasClimbed && (running.length > 0 || (await readDetail($)) !== null || (await hasNews($, now)))) await changeTick($, n => (n + 1) % 1_000_000)
     // a wake that came meanwhile has something new to play
-    const hasAgents = agentsOf(jobs).length > 0
-    if (isBusy || (hasAgents && chosen.isAnimated) || step !== null || running.length > 0 || seen !== wakes) return
+    if (seen !== wakes) return
+    if (running.length > 0) return run($, TICK_MS)
+    const jobs = await readWork($)
+    if (isAtWork(shownActivity(await readActivity($), jobs, now)) || agentsOf(jobs).length > 0) return run($, BEAT_MS)
     sleep()
-    if (hasAgents || mainTurn.isOpen) attend($)
+    if (mainTurn.isOpen) attend($)
   } finally {
     isAdvancing = false
   }
@@ -135,26 +175,25 @@ async function advance($: EngineInterface): Promise<void> {
 
 export async function play($: EngineInterface, effect: Effect): Promise<void> {
   await changeEffects($, list => [...list.filter(one => one.kind !== effect.kind || one.id !== effect.id), effect])
-  wake($)
+  wakes += 1
+  run($, TICK_MS)
 }
 
-// A sign that stays for a few seconds is news, and not a movement: with the animations off one timer takes it away.
-export async function show($: EngineInterface, effect: Effect): Promise<void> {
-  if (chosen.isAnimated) return play($, effect)
-  await changeEffects($, list => [...list.filter(one => one.kind !== effect.kind || one.id !== effect.id), effect])
-  $.clock.after(EFFECT_MS[effect.kind], () => {
-    aside(dropOver($))
+// That a response ended well is said until the next message, or for as long as somebody may still come back to it.
+let restTimer: Timer | null = null
+export function armRest($: EngineInterface, { phase, since }: Activity, now: number): void {
+  restTimer?.cancel()
+  restTimer = null
+  if (phase !== 'done') return
+  restTimer = $.clock.after(Math.max(0, since + DONE_MS - now), () => {
+    aside(changeActivity($, one => (one.phase === 'done' && one.since === since ? IDLE : one)))
   })
 }
 
-async function dropOver($: EngineInterface): Promise<void> {
-  const now = await $.clock.now()
-  await changeEffects($, list => list.filter(one => isRunning(one, now)))
-}
-
-// With the animations off nothing moves in a phase; only the red of a failure has to be taken away.
 export async function enter($: EngineInterface, phase: Activity['phase']): Promise<void> {
   const since = await $.clock.now()
-  await changeActivity($, () => ({ phase, since }))
-  if (phase === 'failed' || (phase !== 'idle' && chosen.isAnimated)) wake($)
+  const next: Activity = { phase, since }
+  await changeActivity($, () => next)
+  armRest($, next, since)
+  if (isAtWork(next)) attend($)
 }

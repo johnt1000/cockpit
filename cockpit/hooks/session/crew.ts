@@ -2,10 +2,11 @@ import type { AgentInfo, EngineInterface } from 'claude-code'
 
 import type { Job, Reading, Rhythm, Work } from '../../types'
 import { agentsOf, clean, crewRise, ended, GRACE_MS, rejoined, rested, started } from '../work'
-import type { Outcome, Pulse } from '../work'
+import type { Outcome } from '../work'
 import { attend } from './clock'
 import { announce } from './others'
-import { changeIsOff, changeReading, changeRhythm, changeWork, readIsOff, readReading, readRhythm, readWork, save } from './state'
+import { newOf } from './turns'
+import { changeIsOff, changeReading, changeRhythm, changeWork, pulse, readIsOff, readReading, readRhythm, readWork, save } from './state'
 import { armRise } from './waits'
 
 // Agents, shells and monitors. What the band counts is state. What an agent is doing stays in memory: it changes at every step,
@@ -14,7 +15,7 @@ import { armRise } from './waits'
 export const spawned = new Map<string, Pick<Job, 'label' | 'model' | 'runId' | 'parentId'>>()
 // when the turn each agent has open started
 export const begun = new Map<string, number>()
-export const pulse = new Map<string, Pulse>()
+export { pulse }
 // their names are kept, up to this many
 export const SPAWNED_MAX = 200
 
@@ -45,14 +46,16 @@ export async function taskStarted($: EngineInterface, id: string, kind: 'shell' 
 
 // The notice that an agent is over can come before its last turn ends: whichever is first takes its tokens along.
 export async function jobEnded($: EngineInterface, id: string, outcome: Outcome): Promise<void> {
-  const tokens = pulse.get(id)?.tokens ?? 0
+  // after a reload it has no pulse until its next request
+  const tokensOf = (one: string): number => pulse.get(one)?.tokens || newOf(one)
+  const tokens = tokensOf(id)
   const now = await $.clock.now()
   // the agent that waited for it has just been given something to go on with
   const before = (await readWork($)).jobs
   const parent = before.find(job => job.id === id)?.parentId
   const waiting = parent === undefined ? undefined : pulse.get(parent)
   if (parent !== undefined && waiting) pulse.set(parent, { ...waiting, heardAt: now })
-  await changeWork($, one => ended(one, id, outcome, now, tokens, other => pulse.get(other)?.tokens ?? 0))
+  await changeWork($, one => ended(one, id, outcome, now, tokens, tokensOf))
   // those it took along are over as well
   const left = new Set((await readWork($)).jobs.map(job => job.id))
   for (const job of before) if (job.id !== id && !left.has(job.id)) forget(job.id)

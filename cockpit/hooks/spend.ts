@@ -1,5 +1,5 @@
-import type { ModelSpend, Spend, UsageWindow } from '../types'
-import { bar, CELLS, RISE_VISIBLE_MS, cellWidth, isAhead, shortTokens, timeLabel, windowName } from './band'
+import type { Folder, Loop, ModelSpend, Part, Spend, Spending, Turns, UsageWindow } from '../types'
+import { bar, CELLS, COLD_MIN_TOKENS, cellWidth, isAhead, shortTokens, timeLabel, windowName } from './band'
 import type { Messages } from './i18n'
 import { fit, spanWidth } from './lens'
 import type { Span } from './lens'
@@ -24,6 +24,8 @@ const familyWeight = (model: string): number => FAMILY_WEIGHTS.find(([family]) =
 const slotOf = (at: number) => at - (at % SLOT_MS)
 const KEEP_MS = WEEK_MS + SLOT_MS
 export const SPEND_PREFIX = 'spend:'
+// the entry of the sessions that went silent, which is no session
+export const PAST = 'past'
 
 export function toSpent(usage: Usage | null | undefined, model: string, now: number): Spent | null {
   if (!usage) return null
@@ -106,12 +108,107 @@ export function shareOf(mine: readonly Spent[], all: readonly Spent[], start: nu
   return total > 0 ? Math.min(100, (sum(mine) / total) * 100) : null
 }
 
+// ---------- the sessions of this machine ----------
+
+export const FOLDER_PREFIX = 'folder:'
+export function readFolder(value: unknown): Folder | null {
+  const one = value as Partial<Folder> | null | undefined
+  return typeof one?.name === 'string' && (one.of === undefined || typeof one.of === 'string') ? (one as Folder) : null
+}
+
+// What one session wrote down. A /clear gives it another id: `of` says which it had before.
+export type Session = { id: string; spent: readonly Spent[]; folder: Folder | null }
+// The ids a session has had, up to the first. One opened again under an older id does not come upon the later ones.
+function linesUp(id: string, sessions: ReadonlyMap<string, Session>): string[] {
+  const ids = [id]
+  for (let of = sessions.get(id)?.folder?.of; of !== undefined && !ids.includes(of); of = sessions.get(of)?.folder?.of) ids.push(of)
+  return ids
+}
+
+// The part of this session, under every id it has had, and of the other one that spent most since `start`. `ids`: those this one is known by.
+// With no name for that one, it goes with the rest: naming the one after it would say what is not so.
+export function partsOf(sessions: readonly Session[], ids: ReadonlySet<string>, start: number, now: number): { mine: number | null; most: Part | null } {
+  const all = withSpent(sessions.flatMap(one => one.spent), [], now)
+  const byId = new Map(sessions.map(one => [one.id, one]))
+  const mine = new Set([...ids].flatMap(id => linesUp(id, byId)))
+  const isMine = (one: Session): boolean => mine.has(one.id)
+  const others = new Map<string, Session[]>()
+  for (const one of sessions) {
+    if (isMine(one) || one.id === PAST) continue
+    const first = linesUp(one.id, byId).at(-1) ?? one.id
+    others.set(first, [...(others.get(first) ?? []), one])
+  }
+  const spentBy = (list: readonly Session[]): number | null => shareOf(list.flatMap(one => one.spent), all, start)
+  const [first] = [...others.values()].map(list => ({ name: list.find(one => one.folder?.name)?.folder?.name ?? '', share: spentBy(list) ?? 0 })).sort((a, b) => b.share - a.share)
+  return { mine: spentBy(sessions.filter(isMine)), most: first && first.name !== '' && first.share > 0 ? first : null }
+}
+
+// ---------- what a message took ----------
+
+export const NO_TURNS: Turns = { loops: {} }
+// what the engine asks for itself: a summary of the conversation, and the agents of long ago in a message that started very many
+export const OTHER = 'other'
+const LOOPS_MAX = 200
+// of a size that is only estimated, a cache that falls short by less than this part of it was most likely found whole
+const GUESS_SLACK = 0.2
+// less than this written again is not worth a word: what the band takes for a cold cache as well
+export const AGAIN_MIN = COLD_MIN_TOKENS
+
+// The API says how much was read from the cache and how much was not, and not whether it had been sent before. The size of the request before
+// it tells: whatever of that was not found in the cache this time is the same content, sent again. With no request before it, all is new.
+export function splitUsage(usage: Usage, held: number | undefined, isGuess = false): Loop {
+  const read = usage.cache_read_input_tokens ?? 0
+  const sent = (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0)
+  const lost = Math.max(0, (held ?? 0) - read)
+  const again = isGuess && lost < (held ?? 0) * GUESS_SLACK ? 0 : Math.min(lost, sent)
+  const fresh = sent - again + (usage.output_tokens ?? 0)
+  // a server that keeps no cache lost none: what is sent with every request is only read again
+  const hasCache = read + (usage.cache_creation_input_tokens ?? 0) > 0
+  return { fresh, again: hasCache ? again : 0, reread: hasCache ? read : again, held: read + sent || held }
+}
+
+const plus = (a: Spending | undefined, b: Spending): Spending => ({ fresh: (a?.fresh ?? 0) + b.fresh, again: (a?.again ?? 0) + b.again, reread: (a?.reread ?? 0) + b.reread })
+
+export function withLoop(turns: Turns, id: string, one: Loop, isAtWork: (id: string) => boolean = () => true): Turns {
+  const loops = { ...turns.loops, [id]: { ...plus(turns.loops[id], one), held: one.held, all: (turns.loops[id]?.all ?? 0) + one.fresh } }
+  // a message can start hundreds of agents: the first of those that are over are told as one
+  for (const old of Object.keys(loops).filter(name => name !== 'main' && name !== OTHER && name !== id && !isAtWork(name)).slice(0, Math.max(0, Object.keys(loops).length - LOOPS_MAX))) {
+    loops[OTHER] = plus(loops[OTHER], loops[old] as Loop)
+    delete loops[old]
+  }
+  return { ...turns, loops }
+}
+
+// The person wrote: all of it starts over, but for what each one's cache should hold and what an agent took since it began. `stays`: those that
+// go on, where not all of them do.
+export const restarted = (turns: Turns, stays: (id: string) => boolean = id => id !== OTHER): Turns => ({
+  loops: Object.fromEntries(Object.entries(turns.loops).flatMap(([id, { held, all }]) => (stays(id) ? [[id, { fresh: 0, again: 0, reread: 0, held, all }]] : []))),
+})
+
+// Another conversation, or a shorter one, took the place of this: what it sent last says nothing of what comes next.
+export const unheld = (turns: Turns): Turns => (turns.loops.main ? { ...turns, loops: { ...turns.loops, main: { ...turns.loops.main, held: undefined } } } : turns)
+
+export const totalOf = (turns: Turns): Spending => Object.values(turns.loops).reduce<Spending>(plus, { fresh: 0, again: 0, reread: 0 })
+
+// What the message took, in at most `columns`: the parts go one by one, and none is cut.
+export function messageLine(all: Spending, isOver: boolean, t: Messages, columns: number): string {
+  if (all.fresh <= 0) return ''
+  const of = (text: string, n: number) => text.replace('{n}', shortTokens(n, t))
+  const again = all.again >= AGAIN_MIN ? [of(t.message.again, all.again)] : []
+  const reread = all.reread > 0 ? [of(t.message.reread, all.reread)] : []
+  const least = [isOver ? t.message.last : t.message.now, of(t.message.fresh, all.fresh)]
+  const lines = [[...least, ...again, ...reread], [...least, ...again], least].map(parts => parts.join(' · '))
+  return lines.find(line => cellWidth(line) <= columns) ?? ''
+}
+
+// ---------- the rows of the models ----------
+
 // the same cells as the bars on the band
 const BAR = CELLS
 
 // What the figures cover, the windows, then one row for each model with its share of each window.
 // A narrow band gives up the bars. With few rows the title goes first; a single one goes to the first model.
-// The model of this session stands in the color it has on the band, and what a model gained in the latest burst of work is told beside it for a minute.
+// The model of this session stands in the color it has on the band.
 // A model at work right now, in the conversation or in an agent, breathes as the icon on the band does.
 export function spendRows(
   spend: Spend,
@@ -128,7 +225,7 @@ export function spendRows(
   const dim = (text: string) => fit([{ text: `  ${text}`, isDim: true }], columns)
   const title = dim(t.spend.since.replace('{time}', timeLabel(spend.from, now, t)))
   if (models.length === 0) return [title, dim(t.spend.empty)].slice(-rows)
-  const heads = rows > 3 ? 2 : rows > 1 ? 1 : 0
+  const heads = rows > 5 || rows >= models.length + 2 ? 2 : rows > 1 ? 1 : 0
   const room = rows - heads
   const shown = models.slice(0, models.length > room ? Math.max(1, room - 1) : room)
 
@@ -161,11 +258,12 @@ export function spendRows(
       const figure = (part.figures[k] ?? '').padStart(part.width)
       line.push(filled > 0 ? { text: figure, isBold: true } : { text: figure, isDim: true })
     }
-    const rise = one.rise && one.roseAt !== undefined && now - one.roseAt < RISE_VISIBLE_MS ? `  ↑${shortTokens(one.rise, t)}` : ''
-    // cut in the middle it would say another figure
-    if (rise && spanWidth(line) + cellWidth(rise) <= columns) line.push({ text: rise, isDim: true })
     return fit(line.filter(span => span.text !== ''), columns)
   })
-  const more = models.length > shown.length && room > 1 ? [dim(`+${models.length - shown.length}`)] : []
+  const missing = models.length > shown.length ? `+${models.length - shown.length}` : ''
+  const more = missing && room > 1 ? [dim(missing)] : []
+  // with a single row left for them, the count of the others stands on it
+  const last = body.at(-1)
+  if (missing && room <= 1 && last && spanWidth(last) + 2 + cellWidth(missing) <= columns) last.push({ text: `  ${missing}`, isDim: true })
   return [...[title, fit(header, columns)].slice(2 - heads), ...body, ...more]
 }

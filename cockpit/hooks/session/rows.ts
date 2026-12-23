@@ -2,27 +2,44 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Detail, Lens } from '../../types'
 import { isCut, limitsOf } from '../band'
-import { grownSince, imageExcess, lensOf, lensTotal } from '../lens'
+import { grownLens, grownSince, imageExcess, lensOf, lensTotal, NO_LENS, toolsSince } from '../lens'
 import { comingWakes } from '../wake'
+import { isSamePeer } from '../peers'
 import { doneOf } from '../work'
+import { isAwake } from './clock'
 import { syncAgents } from './crew'
-import { forgetRise, measureSpend, SPEND_MS } from './ledger'
-import { PEERS_EVERY, readPeers } from './others'
-import { aside, changeDetail, changeTick, gauge, liveTarget, readDetail, readReading, readWork } from './state'
+import { measureSpend, SPEND_MS } from './ledger'
+import { isPresent, noteReturn, PEERS_EVERY, readPeers } from './others'
+import { aside, changeDetail, changeTick, gauge, liveTarget, mainTurn, readDetail, readIsOff, readReading, readWork } from './state'
 import type { Timer } from './state'
 
 // The rows under the band: opening them, keeping them up with what happens, and closing them.
 
+const MINUTE_MS = 60_000
 let detailTimer: Timer | null = null
 // counts openings and closings, so a measurement that comes back late changes nothing
 let detailTurn = 0
 let refreshTurn = 0
 let opening: Detail['kind'] | null = null
 
-// the parts of the context as they were when its rows were last closed
-let looked: Lens | null = null
+// the parts of the context as the last response began
+let base: Lens | null = null
+let baseTurn = 0
 export function forgetLens(): void {
-  looked = null
+  baseTurn += 1
+  base = null
+}
+
+// A response begins: what its rows tell to have grown is counted from here, whether they are open or not.
+export async function markLens($: EngineInterface): Promise<void> {
+  forgetLens()
+  if (!isPresent || (await readIsOff($))) return
+  const turn = baseTurn
+  const target = liveTarget()
+  const { said } = gauge
+  const isFirst = target === null && !(await readReading($))?.context
+  const lens = isFirst ? NO_LENS : await measureLens($)
+  if (lens && turn === baseTurn) base = isFirst ? lens : grownLens(lens, target ?? lensTotal(lens), said)
 }
 
 export async function closeDetail($: EngineInterface, kind?: Detail['kind']): Promise<void> {
@@ -32,8 +49,6 @@ export async function closeDetail($: EngineInterface, kind?: Detail['kind']): Pr
   opening = null
   detailTimer?.cancel()
   detailTimer = null
-  forgetRise()
-  if (open?.kind === 'context') looked = open.lens
   if (open) await changeDetail($, () => null)
 }
 
@@ -56,8 +71,8 @@ async function measureLens($: EngineInterface): Promise<Lens | null> {
     const missing = Math.max(0, (liveTarget() ?? data.context.tokens) - lensTotal(lens))
     // the rows are of the window in force, as the count on the band
     const { contextLimit, compactAt } = limitsOf(data)
-    if (looked && lensTotal(lens) < lensTotal(looked)) looked = null
-    return { ...lens, ...(looked ? { grew: grownSince(lens, looked) } : {}), window: contextLimit ? lens.window : data.context.window, compactAt: compactAt ?? null, said: gauge.said - missing }
+    if (base && lensTotal(lens) < lensTotal(base)) base = null
+    return { ...lens, ...(base ? { grew: grownSince(lens, base), tops: { ...lens.tops, tools: toolsSince(lens, base) } } : {}), window: contextLimit ? lens.window : data.context.window, compactAt: compactAt ?? null, said: gauge.said - missing }
   } catch {
     return null
   }
@@ -75,6 +90,8 @@ async function measureDetail($: EngineInterface, kind: Detail['kind']): Promise<
 
 // Opens the rows of one item in place of another's, or closes them. What cannot be measured stays closed.
 export async function toggleDetail($: EngineInterface, kind: Detail['kind']): Promise<void> {
+  // whoever opens them is at this session
+  aside(noteReturn($))
   if ((await readDetail($))?.kind === kind) return closeDetail($)
   detailTurn += 1
   // asked for twice before it could open: the second one takes it back
@@ -92,10 +109,9 @@ export async function toggleDetail($: EngineInterface, kind: Detail['kind']): Pr
   if (!next) return
   detailTimer?.cancel()
   detailTimer = null
-  // the rows of the context give way to others: what grows from here on is told as they come back
-  const past = await readDetail($)
-  if (past?.kind === 'context') looked = past.lens
-  await changeDetail($, () => next)
+  await changeDetail($, held => (turn === detailTurn ? next : held))
+  // closed again while they were put in place, when there was nothing yet to close
+  if (turn !== detailTurn) return void (await changeDetail($, held => (held?.kind === kind ? null : held)))
   // the times of the agents move by themselves, with the animations off too; other sessions write when they please
   if (kind === 'work') {
     emptyFor = 0
@@ -108,6 +124,11 @@ export async function toggleDetail($: EngineInterface, kind: Detail['kind']): Pr
     detailTimer = $.clock.every(SPEND_MS, () => {
       aside(refreshDetail($))
     })
+  } else {
+    // how long ago the cache was written again is told by the minute, and nothing else draws a band at rest
+    detailTimer = $.clock.every(MINUTE_MS, () => {
+      aside(changeTick($, n => (n + 1) % 1_000_000))
+    })
   }
 }
 
@@ -119,10 +140,15 @@ async function followWork($: EngineInterface, isRead: boolean): Promise<void> {
   if (open?.kind !== 'work') return
   const one = await readWork($)
   const now = await $.clock.now()
-  const isEmpty = one.jobs.length + one.failed.length + doneOf(one, now).length + comingWakes((await readReading($))?.wakes, now).length + open.peers.length === 0
+  const isEmpty = !mainTurn.isOpen && one.jobs.length + one.failed.length + doneOf(one, now).length + comingWakes((await readReading($))?.wakes, now).length + open.peers.length === 0
   emptyFor = isEmpty ? emptyFor + 1 : 0
   if (emptyFor >= EMPTY_S) return closeDetail($, 'work')
-  await (isRead ? refreshDetail($) : changeTick($, n => (n + 1) % 1_000_000))
+  // one drawing a second: with the animations on, their clock has it, and the others are drawn here only as they change
+  if (!isAwake()) return isRead ? refreshDetail($) : void (await changeTick($, n => (n + 1) % 1_000_000))
+  if (!isRead) return
+  const peers = await readPeers($)
+  const isSame = peers.length === open.peers.length && peers.every((one, i) => isSamePeer(one, open.peers[i] ?? one))
+  if (!isSame) await changeDetail($, held => (held?.kind === 'work' ? { ...held, peers } : held))
 }
 
 export async function refreshDetail($: EngineInterface): Promise<void> {
@@ -133,7 +159,8 @@ export async function refreshDetail($: EngineInterface): Promise<void> {
   const mine = refreshTurn
   const next = await measureDetail($, kind)
   // of two measurements under way, the one asked for last is the one to keep
-  if (next && turn === detailTurn && mine === refreshTurn) await changeDetail($, () => next)
+  // closed by the person in the meantime, up to the very moment it is written, they stay closed
+  if (next && mine === refreshTurn) await changeDetail($, held => (turn === detailTurn && held?.kind === kind ? next : held))
 }
 
 // The tokens the open rows add up to, or null with those of the context closed.
@@ -156,7 +183,7 @@ export function followCompaction($: EngineInterface, before: number, tries = 1):
       const lens = await measureLens($)
       if (turn !== detailTurn) return
       const isLast = tries >= SHORTER_TRIES
-      if (lens && (isLast || isCut(lensTotal(lens), before))) await changeDetail($, () => ({ kind: 'context', lens }))
+      if (lens && (isLast || isCut(lensTotal(lens), before))) await changeDetail($, held => (turn === detailTurn && held?.kind === 'context' ? { kind: 'context', lens } : held))
       else if (!isLast) followCompaction($, before, tries + 1)
       // with no figure on the band the rows wait for one, as it does
       else if ((await readReading($))?.context) await closeDetail($, 'context')

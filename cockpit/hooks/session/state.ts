@@ -1,11 +1,13 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { Activity, Detail, Doing, Effect, Reading, Rhythm, Waiter, Work } from '../../types'
+import type { Activity, Detail, Doing, Effect, Reading, Rhythm, Turns, Waiter, Work } from '../../types'
 import { plain } from '../band'
 import { MESSAGES } from '../i18n'
 import type { Locale, Messages } from '../i18n'
+import { NO_TURNS } from '../spend'
 import { NONE } from '../work'
+import type { Pulse } from '../work'
 
 // What the band holds: the values of $.state it draws from, and what the parts of the mod share in memory.
 
@@ -21,6 +23,7 @@ const waiters = atom({ plugin: 'cockpit', key: 'waiters' } as const, [])
 const neighbors = atom({ plugin: 'cockpit', key: 'neighbors' } as const, 0)
 const live = atom({ plugin: 'cockpit', key: 'live' } as const, null)
 const rhythm = atom({ plugin: 'cockpit', key: 'rhythm' } as const, null)
+const turns = atom({ plugin: 'cockpit', key: 'turns' } as const, NO_TURNS)
 const isOff = atom({ plugin: 'cockpit', key: 'isOff' } as const, false)
 const tick = atom({ plugin: 'cockpit', key: 'tick' } as const, 0)
 
@@ -96,6 +99,14 @@ export function changeRhythm($: EngineInterface, change: (previous: Rhythm | nul
   return update($, rhythm, change)
 }
 
+export function readTurns($: EngineInterface): Promise<Turns> {
+  return read($, turns)
+}
+
+export function changeTurns($: EngineInterface, change: (previous: Turns) => Turns): Promise<unknown> {
+  return update($, turns, change)
+}
+
 export function readIsOff($: EngineInterface): Promise<boolean> {
   return read($, isOff)
 }
@@ -117,9 +128,12 @@ export const chosen: { hasAlerts: boolean; isAnimated: boolean; isPlain: boolean
 // what is written, in the signs the person chose
 export const signed = (text: string): string => (chosen.isPlain ? plain(text) : text)
 
-// Where the icon is painted over, how many steps the clock has taken, and whether the last painting was refused, as for a band that is not on
-// the screen.
-export const sight: { ticks: number; site: string | null; isRefused: boolean } = { ticks: 0, site: null, isRefused: false }
+// What the band has on the screen of what the clock alone changes: as it was last written, whether it had room for the count of the context and
+// for the tool in use, and whether the terminal draws the icon that moves.
+export const sight: { told: string; hasCount: boolean; hasTool: boolean; hasIcon: boolean } = { told: '', hasCount: true, hasTool: true, hasIcon: true }
+
+// For a screen reader, which hears no light cross the item: when each window was seen to reset.
+export const renewed = new Map<string, number>()
 
 export type Timer = { cancel: () => void }
 
@@ -135,6 +149,9 @@ export function messagesFor(data: Reading): Messages {
 export async function save($: EngineInterface, change: (previous: Reading) => Reading): Promise<void> {
   await update($, reading, previous => change(previous ?? { windows: [], model: null, effort: null }))
 }
+
+// What each agent is doing. It changes at every step, and so stays out of $.state.
+export const pulse = new Map<string, Pulse>()
 
 // The turn of the main conversation: whether one is open (its requests keep the cache warm), and what it is doing.
 // `startedAt`: when it began. `heardAt`: when the model was last heard, while a request is `isStreaming`. `toolAt`: since when it waits for a tool.

@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { BAND, five, reading, ROOM, SLOW_MS, storing, usageOf, week, working, painting } from './testing'
+import { five, reading, ROOM, SLOW_MS, storing, usageOf, week, working, breathing } from './testing'
 
 // What moves on the band, how often, and when nothing does.
 
@@ -18,12 +18,8 @@ const writing = (on: any) => {
   }
 }
 
-// On a slow machine the clock may miss a step, and it never takes one twice.
-const isAbout = (steps: number, n: number) => n <= steps && n > steps * 0.7
-
-test('a minute of a response asks for few drawings, while the icon is painted over at every step', { timeoutMs: SLOW_MS }, async ($, on) => {
+test('a minute of a response is drawn at most once a second, and the count goes up with it', { timeoutMs: SLOW_MS }, async ($, on) => {
   const writes = writing(on)
-  const painted = painting(on)
   const held: { clock?: { sleep: (ms: number) => Promise<void> } } = {}
   on('turn.step', async function* (_: unknown, e: { turnId: string; index: number }) {
     // some sixty tokens a second
@@ -33,7 +29,7 @@ test('a minute of a response asks for few drawings, while the icon is painted ov
     }
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
   } as never)
-  const { clock, text } = await working($, on, { context: ROOM })
+  const { ui, clock, text } = await working($, on, { context: ROOM })
   held.clock = clock as never
   await $.turn.start({ turnId: 't1', text: 'hi' } as never)
   const over = (async () => {
@@ -44,13 +40,14 @@ test('a minute of a response asks for few drawings, while the icon is painted ov
   await clock.advance(1_200)
   const before = await text(/\/400k$/)
   writes()
-  painted()
   await clock.advance(60_000)
   const { live, tick } = writes()
-  // what the band is drawn again for: ten times a minute, and once more for the edge of it
-  expect(live + tick <= 11).toBe(true)
-  expect(live > 5).toBe(true)
-  expect(isAbout(500, painted().length)).toBe(true)
+  // once a second, and once more for either edge of the minute
+  expect(live + tick <= 62).toBe(true)
+  // a tenth of a thousand comes in every couple of seconds
+  expect(live > 25).toBe(true)
+  // the icon asks nothing of the mod
+  expect(await breathing(ui)).toBe(true)
   expect((await text(/\/400k$/)) !== before).toBe(true)
   await clock.advance(15_000)
   await over
@@ -78,24 +75,33 @@ test('a count that has less to climb than it writes gets there, and the clock st
 
 test('a count that is taken back in the middle of a step, as by a /clear, is not written again', { timeoutMs: SLOW_MS }, async ($, on) => {
   let isClearing = false
+  let more = () => {}
+  const gate = new Promise<void>(resolve => {
+    more = resolve
+  })
   on('state.get', async (_: unknown, e: { key: string }, next: any) => {
     // what a step reads last, before it writes
-    if (isClearing && e.key === 'activity') {
+    const held = await next(e)
+    if (isClearing && e.key === 'live') {
       isClearing = false
       await $.session.end({ reason: 'clear' } as never)
     }
-    return next(e)
+    return held
   })
   on('turn.step', async function* (_: unknown, e: { turnId: string; index: number }) {
     // too little for the percentage to move
+    yield { kind: 'text', text: 'x'.repeat(1_200), index: 0 } as never
+    await gate
     yield { kind: 'text', text: 'x'.repeat(1_200), index: 0 } as never
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
   } as never)
   const { clock, text, step } = await working($, on, { context: ROOM })
   await $.turn.start({ turnId: 't1', text: 'hi' } as never)
-  await step()
-  await clock.advance(6_100)
+  const over = step()
+  await clock.advance(1_100)
   expect(await text(/\/400k$/)).toBe('~100.3k/400k')
+  more()
+  await over
   isClearing = true
   await clock.advance(6_000)
   expect(isClearing).toBe(false)
@@ -103,32 +109,6 @@ test('a count that is taken back in the middle of a step, as by a /clear, is not
   await $.session.measure({ changed: ['context'], context: small, rateLimits: [] } as never)
   expect(await text(/\/400k$/)).toBe('20.0k/400k')
 })
-
-for (const isCollapsed of [true, false]) {
-  test(`a band that is not on the screen, ${isCollapsed ? 'collapsed' : 'behind a question'}, is tried once a second until it is back`, { timeoutMs: SLOW_MS }, async ($, on) => {
-    const painted = painting(on)
-    const { ui, clock, start } = await working($, on, { context: ROOM })
-    await start('a1')
-    await clock.advance(3_000)
-    painted()
-    await clock.advance(1_200)
-    expect(isAbout(10, painted().length)).toBe(true)
-    painted.isHidden = true
-    if (isCollapsed) await ui.redraw({ hasSurvey: false, isCollapsed: true } as never)
-    else await ui.unmount()
-    await clock.advance(3_000)
-    painted()
-    await clock.advance(10_000)
-    expect(isAbout(11, painted().length)).toBe(true)
-    painted.isHidden = false
-    if (isCollapsed) await ui.redraw({ hasSurvey: false } as never)
-    else await $.ui.mount({ ...BAND, surface: 'terminal' })
-    await clock.advance(1_000)
-    painted()
-    await clock.advance(1_200)
-    expect(isAbout(10, painted().length)).toBe(true)
-  })
-}
 
 test('with the band off the clock stops, whatever goes on', async ($, on) => {
   const writes = writing(on)
@@ -144,15 +124,8 @@ test('with the band off the clock stops, whatever goes on', async ($, on) => {
 })
 
 test('less motion asked of Claude Code in the middle of a response stills the band there and then, and is asked for again at the next turn', { timeoutMs: SLOW_MS }, async ($, on) => {
-  const painted = painting(on)
   on('config.set', (_: unknown, e: { value: unknown }) => ({ value: e.value }) as never)
-  const { clock, text, session, start, complete } = await working($, on, { context: ROOM })
-  const steps = async () => {
-    await clock.advance(240)
-    painted()
-    await clock.advance(1_200)
-    return painted().length
-  }
+  const { ui, clock, text, session, start, complete } = await working($, on, { context: ROOM })
   // as Claude Code does: the list of settings has the new answer only once the change is over
   const ask = async (value: boolean) => {
     await $.config.set({ key: 'reduceMotion', value } as never)
@@ -160,14 +133,15 @@ test('less motion asked of Claude Code in the middle of a response stills the ba
   }
   await $.turn.start({ turnId: 't1', text: 'hi' } as never)
   await start('a1')
-  expect(isAbout(10, await steps())).toBe(true)
+  expect(await breathing(ui)).toBe(true)
   await ask(true)
-  expect(await steps()).toBe(0)
-  expect(await text(/^[·✢✶✻✽]$/)).toBe('✻')
+  await clock.advance(1_200)
+  expect(await breathing(ui)).toBe(false)
+  expect(await text(/^[·✢✶✻✽]$/)).toBe('✶')
   await complete('answer')
   await ask(false)
   await $.turn.start({ turnId: 't2', text: 'hi' } as never)
-  expect(isAbout(10, await steps())).toBe(true)
+  expect(await breathing(ui)).toBe(true)
 })
 
 for (const { whom, surfaces, rows } of [
@@ -187,7 +161,7 @@ for (const { whom, surfaces, rows } of [
     writes()
     await clock.advance(5_000)
     expect(writes()).toEqual({ live: 0, tick: 0 })
-    expect(await text(/^[·✢✶✻✽]$/)).toBe('✻')
+    expect(await text(/^[·✢✶✻✽]$/)).toBe('✶')
     await reading($, [five(12, 4), week(35)])
     expect(await text(/^12%$/)).toBe('12%')
     await complete('answer')

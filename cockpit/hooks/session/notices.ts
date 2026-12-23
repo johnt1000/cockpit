@@ -5,6 +5,7 @@ import { alertLevel, isCarriedOn, isExpired, isTold, levels, PACED, quotaLevel, 
 import type { Messages } from '../i18n'
 import { canBurst, forecast } from '../pace'
 import { play } from './clock'
+import { focusOf } from './focus'
 import { isDrawn, isPresent } from './others'
 import { aside, chosen, gauge, messagesFor, readIsOff, readReading, readRhythm, save } from './state'
 
@@ -95,15 +96,6 @@ export async function alertContext($: EngineInterface): Promise<void> {
   const context = { tokens, window, percent: Math.round((tokens / window) * 100) }
   const now = await $.clock.now()
   await announceRisen($, await recordLevels($, data, { ...data, context }, now), now, messagesFor(data))
-}
-
-// Whether the person is at this terminal. Not every one says.
-async function focusOf($: EngineInterface): Promise<'focused' | 'blurred' | 'unknown'> {
-  try {
-    return (await $.state.get({ plugin: 'engine', key: 'focus' })).value ?? 'unknown'
-  } catch {
-    return 'unknown'
-  }
 }
 
 // The levels of the quota no session has told yet. `risen` are those this one saw rise, for when there is no store to ask.

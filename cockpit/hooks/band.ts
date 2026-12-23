@@ -504,42 +504,39 @@ export function bar(percent: number, { from = percent, due = null, stop = null, 
 // Every sign of the band with one of any keyboard in its place, as wide as it.
 const PLAIN: Record<string, string> = {
   '─': '-', '╾': '=', '━': '=', '┼': '|', '┽': '|', '┿': '|', '┤': '|', '┥': '|', '┆': '|', '⇄': '=', '→': '>', '░': '.', '▒': ':', '▓': '%', '█': '#',
-  '✢': '+', '✶': '*', '✻': '*', '✽': '*', '⋆': '*', '✧': '*', '✦': '+', '○': '0', '◔': '1', '◑': '2', '◕': '3', '●': '4', '◉': '5',
+  '✢': '+', '✶': '+', '✻': '*', '✽': '*', '⋆': '*', '✧': '*', '✦': '+', '○': '0', '◔': '1', '◑': '2', '◕': '3', '●': '4', '◉': '5',
   '⚠': '!', '↺': '@', '◌': 'o', '❄': '#', '◷': '&', '☾': 'z', '◆': '?', '✗': 'X', '✓': 'v', '▸': '>', '▪': '_', '▶': '>', '↑': '^', '↓': 'v', '×': 'x', '·': '.', '…': '~',
 }
 export const plain = (text: string): string => [...text].map(c => PLAIN[c] ?? c).join('')
 
-// The icon breathes while the model responds or compacts, blooms once when it is done, and rests.
-const BREATH = ['·', '✢', '✶', '✻', '✽', '✽', '✻', '✶', '✢', '·']
+// The icon is the state of the session, in its one cell: it breathes while the model responds or compacts, says how the last response ended,
+// and rests.
+export const BREATH = ['·', '✢', '✶', '✻', '✽', '✽', '✻', '✶', '✢', '·']
 export const REST_ICON = '✻'
+// at work where nothing moves, as the rows have it of an agent
+export const WORK_ICON = '✶'
+export const DONE_ICON = '✓'
 // of a response that failed: the red alone would not tell it in every theme
 export const FAILED_ICON = '✗'
 // The same breath, for one agent at work.
 export const breath = (now: number): string => BREATH[Math.floor(now / TICK_MS) % BREATH.length] ?? REST_ICON
-// Whether the icon is on the move: in a response, a compaction, and the bloom that ends them.
-export const isBreathing = (activity: Activity, now: number): boolean => activity.phase === 'working' || activity.phase === 'compacting' || (activity.phase === 'done' && now - activity.since < TICK_MS * 3)
+export const isAtWork = (activity: Activity): boolean => activity.phase === 'working' || activity.phase === 'compacting'
 
-// The cell of a Raster one column wide, in the colors of the terminal: what `$.ui.blit` paints over without the band being drawn again. A
-// Raster takes no color of the theme, so the default is the one that reads in a light terminal and in a dark one.
-const DEFAULT_COLOR = 0x01000000
-export function cellOf(text: string): string {
-  const words = Uint32Array.of(text.codePointAt(0) ?? 32, DEFAULT_COLOR, DEFAULT_COLOR)
-  return (new Uint8Array(words.buffer) as Uint8Array & { toBase64(): string }).toBase64()
+// `isStill`: with nothing that moves, one sign stands for the whole breath.
+export function icon(activity: Activity, now: number, isStill = false): string {
+  if (isAtWork(activity)) return isStill ? WORK_ICON : breath(Math.max(0, now - activity.since))
+  if (!isActive(activity, now)) return REST_ICON
+  return activity.phase === 'done' ? DONE_ICON : activity.phase === 'failed' ? FAILED_ICON : REST_ICON
 }
 
-export function icon(activity: Activity, now: number): string {
-  const elapsed = Math.max(0, now - activity.since)
-  if (activity.phase === 'working' || activity.phase === 'compacting') return BREATH[Math.floor(elapsed / TICK_MS) % BREATH.length] ?? REST_ICON
-  if (activity.phase === 'done' && elapsed < TICK_MS * 3) return '✽'
-  return REST_ICON
-}
-
+export const DONE_MS = 10 * 60_000
 const PHASE_MS: Record<Activity['phase'], number> = {
   idle: 0,
   working: Number.POSITIVE_INFINITY,
   compacting: Number.POSITIVE_INFINITY,
-  done: 500,
-  failed: 3_000,
+  // until the next message, or for as long as somebody may still come back to it
+  done: DONE_MS,
+  failed: Number.POSITIVE_INFINITY,
 }
 export function isActive(activity: Activity, now: number): boolean {
   return now - activity.since < PHASE_MS[activity.phase]
@@ -547,7 +544,7 @@ export function isActive(activity: Activity, now: number): boolean {
 
 const COUNT_MS = 720
 export const GLINT_MS = 1_200
-export const EFFECT_MS: Record<Effect['kind'], number> = { model: MORPH_STEPS * 100, level: COUNT_MS + 360, glint: GLINT_MS, fresh: 4_000 }
+export const EFFECT_MS: Record<Effect['kind'], number> = { model: MORPH_STEPS * 100, level: COUNT_MS + 360, glint: GLINT_MS }
 export function isRunning(effect: Effect, now: number): boolean {
   return now - effect.startedAt < EFFECT_MS[effect.kind]
 }
