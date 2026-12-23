@@ -2,6 +2,23 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.17.0 (2026-12-23)
+
+The band costs much less while Claude responds: it is drawn about ten times a minute, down from some five hundred.
+
+### Faster
+
+- The icon is painted over where it stands, and the rest of the band is drawn again only for what has changed: something playing, rows open, or every six seconds.
+- The forecast of the quota looks up the hours worked instead of going through them, and each text is measured once.
+- With no other session at work, the machine's store is read every thirty seconds in place of every five. Once another one is seen, every five again.
+
+### What changes on the band
+
+- The next cell of each bar no longer blinks, and the context bar stands still during a compaction.
+- The live count of the context catches up every six seconds.
+- While it moves, the icon takes the color of your terminal's text, and the family color of the model stays on its name.
+- The first session to start work after a quiet minute can take up to half a minute to show.
+
 ## 0.16.1 (2026-12-22)
 
 Plan mode now says what the next message sends again, the warnings keep to your hours, and on 80 columns the reset of the 5 hours stays.
