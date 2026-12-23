@@ -2,6 +2,11 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.22.1 (2026-12-23)
+
+- `ctrl+x j` no longer says what was read again from the cache: it was the largest figure in the row, and nothing was to be done about it. What is new and what had to be cached again stay.
+- `/cockpit demo` ends with a change of model again, particles and all.
+
 ## 0.22.0 (2026-12-23)
 
 The band is alive again, it tells what needs you, and it says where the tokens went.
