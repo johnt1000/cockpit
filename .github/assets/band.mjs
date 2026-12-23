@@ -98,7 +98,8 @@ function lensPieces(line) {
 
 function spendPieces(line, lines) {
   const family = familyOf(line)
-  if (!family) return fieldsOf(line).map(one => ({ ...one, color: HUE.dim }))
+  // the rows of the quota, the titles and the names of the windows
+  if (!family) return fieldsOf(line).map((one, i) => ({ ...one, color: /^\d+%$/.test(one.text) || (i === 3 && !one.text.startsWith('⚠')) ? HUE.text : one.text.startsWith('⚠') ? HUE.warn : HUE.dim, isBold: /^\d+%$/.test(one.text) }))
   const isMine = family === familyOf(lines[0])
   const tone = isMine ? HUE.text : HUE.dim
   let isUsed = false
