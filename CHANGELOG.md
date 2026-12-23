@@ -2,6 +2,23 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.19.0 (2026-12-23)
+
+The quota says more where it matters: how fast it goes, where it is heading, and how long until it is back.
+
+### The quota
+
+- `ctrl+x u`, or a click on `5h` or `7d`, opens with where each window stands: how much is used, how many times faster than an even pace (`1.4×`), where that leads and when it resets. A line says which part of what this machine used in the 5 hours was this session's.
+- Within the hour a `⚠` says in how many minutes the quota runs out: `⚠ 35 min`.
+- With the quota used up, the bar is the time gone by until it is back, and the last five minutes are counted down.
+- A response that takes five points of the 5 hours or more has its `↑` in bold.
+- A 5-hour window nobody has used yet says that it starts with your next message.
+
+### The cache and the wake-ups
+
+- The end of a prompt cache that lasts an hour, with 100k tokens or more, is told from five minutes on: `◷ cache 4 min`.
+- A wake-up that will find the cache expired says so (`☾ 14:30 ❄`), and one that is late says by how much (`☾ ~14:30 +4m`).
+
 ## 0.18.0 (2026-12-23)
 
 A new look. The band is grey while there is nothing to do, and one thing at a time has a color: where there is one, there is something to look at.
