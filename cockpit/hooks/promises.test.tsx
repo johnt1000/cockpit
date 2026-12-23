@@ -162,7 +162,7 @@ test('where the tokens go: what the message took, by whom, what the cache had to
     await clock.advance(1)
     return rows
   }
-  expect(missing(await rowsOf('work'), { 'what is new in this message': /this message · 24k new/, 'what the cache had to take again': /\+208k cached again/, 'what was read again': /80k reread/, 'the new tokens of the agent': /Work one.* 21k$/m })).toEqual([])
+  expect(missing(await rowsOf('work'), { 'what is new in this message': /this message · 24k new/, 'what the cache had to take again': /\+208k cached again/, 'the new tokens of the agent': /Work one.* 21k$/m })).toEqual([])
   expect(missing(await rowsOf('context'), { 'the cache written again, when, how much and why': /❄ cache written again 12m ago: 208k · model changed/, 'plan mode past 200k tokens': />200k +plan mode goes to Sonnet/ })).toEqual([])
   expect(missing(await rowsOf('five_hour'), { 'who used the 5 hours': /this session ~\d+% · api ~\d+%/ })).toEqual([])
   await ui.unmount()

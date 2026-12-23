@@ -121,7 +121,7 @@ There are up to ten rows, or seven for what fills the context, and fewer in a sh
 ```
 ✻ Opus 5.5 ×3 9m ✗1 ◆ storefront 12m ◑    5h ━╾┼─── 23% ↑3 04:30    7d ━━╾┼── 40% Thu    Ctx ━━╾─── 40%
 
-  3 agents · 1 shell · 2 other sessions · this message · 303k new · 2.3M reread
+  3 agents · 1 shell · 2 other sessions · this message · 303k new
 
   ◆ storefront         Opus 5.5    asks for permission                12m
   ✗ Check:api          Haiku 5.5   failed 14:32                        2m    12k
@@ -140,7 +140,7 @@ There are up to ten rows, or seven for what fills the context, and fewer in a sh
 <details>
 <summary>How to read these rows</summary>
 
-- The first row counts what is at work and the other sessions, and says what your last message took, the agents it started included: `this message` while they are at it, `last message` after. `new` is what the models read for the first time or wrote; `cached again`, from 50k on, what had been sent before and had to be sent anew because the cache of it was lost; `reread`, what was found in the cache. Where it does not all fit, `reread` goes first, then `cached again`, then the whole of it: no figure is cut.
+- The first row counts what is at work and the other sessions, and says what your last message took, the agents it started included: `this message` while they are at it, `last message` after. `new` is what the models read for the first time or wrote; `cached again`, from 50k on, what had been sent before and had to be sent anew because the cache of it was lost. What was found in the cache is not told: it is the largest figure by far, and nothing is to be done about it. Where it does not all fit, `cached again` goes first, then the whole of it: no figure is cut.
 - The rows come in the order of what they ask of you: the sessions that wait for you, those that failed, what failed here and the sessions that finished; then what is at work, what seems stuck first, then this session, the workflows with their agents, the other agents, commands, monitors, wake-ups and the other sessions at work; and last what has just finished here. What is alive is lit, and what is over or only waits is dim.
 - `✶` an agent at work or, as `This session`, the conversation while it responds: the icon breathes. Then its model, the tool it is using, how long it has been at work, and its new tokens. `(+2)` means it asked for two more tools at once.
 - `· 6m`: how long it has been on that same step, shown from one minute. After five minutes without writing anything, the icon of an agent turns into a `⚠` and it moves up, since it may be stuck, or waiting for you. One that runs a command is given until a minute past its time limit, when that comes later, and one that waits for an agent of its own is not marked.
@@ -269,7 +269,7 @@ With `symbols` set to `plain`, every sign is drawn with a character of any keybo
 
 `/cockpit off` hides the band, its notices and its shortcuts. `/cockpit on` brings it back, and `/cockpit` alone changes nothing: it says whether the band is on, what else can be typed and, at a terminal with the band on, the shortcuts of the rows. The choice is kept for your next sessions, and the open ones follow within 30 seconds. The mod goes on counting tokens and telling the other sessions about this one; to stop that too, disable the plugin in `/plugin`.
 
-`/cockpit demo` plays 45 seconds of made-up figures on the band, with a line under it saying what each scene shows: the band at rest, a response at work and its end, the pace warning, the quota used up, a window that resets with a command still running, the quota that would go unused, the cache, the context near compaction, other sessions that wait, failed or finished, the rows of what is at work, of what fills the context and of the quota, and a session that will wake by itself. In an app, where no rows open and `Esc` does not reach it, it leaves out their scenes and takes half a minute. `▶ demo 0:42` stays on the band meanwhile. It ends by itself, with `Esc`, with `/cockpit demo` again, with `/cockpit off`, or when you send a message. Nothing of it is saved or told to other sessions, and the session's own figures are kept and come back as they are.
+`/cockpit demo` plays 45 seconds of made-up figures on the band, with a line under it saying what each scene shows: the band at rest, a response at work and its end, the pace warning, the quota used up, a window that resets with a command still running, the quota that would go unused, the cache, the context near compaction, other sessions that wait, failed or finished, the rows of what is at work, of what fills the context and of the quota, a session that will wake by itself, and a change of model. In an app, where no rows open and `Esc` does not reach it, it leaves out their scenes and takes half a minute. `▶ demo 0:42` stays on the band meanwhile. It ends by itself, with `Esc`, with `/cockpit demo` again, with `/cockpit off`, or when you send a message. Nothing of it is saved or told to other sessions, and the session's own figures are kept and come back as they are.
 
 </details>
 

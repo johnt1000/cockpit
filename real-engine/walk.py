@@ -214,7 +214,7 @@ def rewind(box, check):
     one.type('say three ;; tokens 140000 ;; usage [[10, 60000, 80000, 10]]')
     check.shows('and what comes in after the rewind is new, and not a cache that was lost', one, r'Ctx .*140\.0k')
     one.click('Haiku')
-    check.shows('as the rows of what is at work say', one, r'message · 60k new · 80k reread', one.flat)
+    check.shows('as the rows of what is at work say', one, r'message · 60k new', one.flat)
 
 
 @part
@@ -339,23 +339,23 @@ def tokens(box, check):
     one.type(f'say hi ;; {limits(30)} ;; tokens 34000 ;; usage [[10, 30000, 0, 10], [10, 4000, 30000, 10]] ;; {look}')
     check.shows('an agent at work is counted', one, r'×1')
     one.click('×1')
-    check.shows('the two requests: what is new apart from what was read again', one, r'1 agent · this message · 34k new · 30k reread', one.flat)
+    check.shows('the two requests: what is new, without what was read again', one, r'1 agent · this message · 34k new', one.flat)
     # with no file changed there is nothing to load again
     with open(f'{box.mod}/hooks/demo.ts', 'a', encoding='utf-8') as held:
         held.write('\n// changed by the walk\n')
     one.type('/reload-plugins')
     box.wait(3)
     one.click('×1')
-    check.shows('a reload leaves the count as it was', one, r'1 agent · this message · 34k new · 30k reread', one.flat)
+    check.shows('a reload leaves the count as it was', one, r'1 agent · this message · 34k new', one.flat)
     # the request the agent had under way as the mod was loaded again is known to neither copy of it
-    check.shows('and the turn that its end brings adds to it', one, r'✓ 1 agent · last message · 34k new · 60k reread', one.flat, seconds=40)
+    check.shows('and the turn that its end brings adds to it', one, r'✓ 1 agent · last message · 34k new', one.flat, seconds=40)
     one.type(f'say hi ;; tokens 35000 ;; usage [[10, 1000, 34000, 10]] ;; {look}')
-    check.shows('another message and another agent, which adds what it took and has it in its row', one, r'message · 10k new · .*Look around [^✓]* 9k', one.flat, seconds=40)
+    check.shows('another message and another agent, which adds what it took and has it in its row', one, r'message · 10k new.*Look around [^✓]* 9k', one.flat, seconds=40)
     box.wait(3)
     one.type('say more ;; tokens 120000 ;; usage [[10, 85000, 35000, 10]] ;; slow 5')
     box.wait(2)
     one.type('say again ;; usage [[10, 1000, 120000, 10]]')
-    check.shows('the next message starts over, and so does one typed over it, as its own turn begins', one, r'last message · 1k new · 120k reread', one.flat, seconds=25)
+    check.shows('the next message starts over, and so does one typed over it, as its own turn begins', one, r'last message · 1k new', one.flat, seconds=25)
     one.type('/effort low')
     box.wait(1)
     one.type('say more ;; tokens 125000 ;; usage [[10, 122000, 0, 10]]')

@@ -40,11 +40,12 @@ const LENGTHS = {
   cache: 2.5,
   cold: 2.5,
   tight: 2.5,
-  waiting: 4.5,
-  rows: 5,
-  lens: 4,
-  spend: 3.5,
-  wake: 2.5,
+  waiting: 4,
+  rows: 4.5,
+  lens: 3.5,
+  spend: 3,
+  wake: 2,
+  model: 2.5,
 } as const
 export type SceneName = keyof typeof LENGTHS
 export const SCENES = Object.keys(LENGTHS) as readonly SceneName[]
@@ -112,7 +113,7 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
   const data: Reading = {
     windows: [five, week],
     lastKnown: null,
-    model: BEFORE,
+    model: is('model') ? AFTER : BEFORE,
     effort: 'high',
     locale,
     context: { tokens, window: WINDOW, percent: Math.round((tokens / WINDOW) * 100), ...(from('waiting') ? { isEstimate: true } : {}) },
@@ -122,7 +123,8 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
     growth: is('tight') ? 30_000 : null,
     cacheExpiresAt: is('cache', 'cold') ? at('cold') : null,
     recacheTokens: is('cache') ? tokens : null,
-    coldTokens: is('cold') ? tokens : null,
+    // another model has none of the conversation in its cache
+    coldTokens: is('cold', 'model') ? tokens : null,
     wakes: is('wake') ? [{ at: origin + 1.5 * HOUR, isRecurring: true }] : [],
     isPlanOn: is('lens'),
     readAt: is('spend') ? began - 14 * 60_000 : undefined,
@@ -140,6 +142,8 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
   if (is('pace')) effects.push({ kind: 'glint', id: 'five_hour', startedAt: began })
   if (is('fresh')) effects.push({ kind: 'glint', id: 'five_hour', startedAt: began }, { kind: 'level', id: 'five_hour', startedAt: began, from: before, to: AFTER_RESET })
   if (is('tight')) effects.push({ kind: 'level', id: 'context', startedAt: began, from: 22, to: 83 }, { kind: 'glint', id: 'context', startedAt: began })
+
+  if (is('model')) effects.push({ kind: 'model', id: 'model', startedAt: began, from: modelName(BEFORE, t), to: modelName(AFTER, t) })
 
   const isAtWork = is('rows')
   const since = at('rows')

@@ -1710,7 +1710,7 @@ test('the notice that an agent is over can come first: it still keeps the tokens
   }
   await $.session.append({ door: 'queue', origin: { kind: 'engine' }, uuid: 'q1', message: { type: 'user', role: 'user', content: [{ type: 'text', text: '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>' }] } } as never)
   await clock.advance(1)
-  expect(await text(/✓ 1 agent/)).toBe('  ✓ 1 agent · last message · 2k new · 20k reread')
+  expect(await text(/✓ 1 agent/)).toBe('  ✓ 1 agent · last message · 2k new')
   expect(await text(/^ +2k$/)).toBe('     2k')
   await ui.unmount()
 })
@@ -1888,6 +1888,7 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
     lens: [/System tools ~14k/, /^┆$/, /↑38k/, /cache written again 2m ago: 238k · effort changed/, />200k/],
     spend: [/Opus 5\.5/, /6\.1M/, /storefront ~41%/, /quota read 14m ago/],
     wake: [/^☾ ~/, /wakes by itself · repeats/],
+    model: [/^Sonnet 5\.5$/, /^❄/],
   }
   let at = 0
   const missing: string[] = []

@@ -190,14 +190,14 @@ export const unheld = (turns: Turns): Turns => (turns.loops.main ? { ...turns, l
 
 export const totalOf = (turns: Turns): Spending => Object.values(turns.loops).reduce<Spending>(plus, { fresh: 0, again: 0, reread: 0 })
 
-// What the message took, in at most `columns`: the parts go one by one, and none is cut.
+// What the message took, in at most `columns`: the parts go one by one, and none is cut. What was found in the cache is left out: it is the
+// largest figure by far, and nothing is to be done about it.
 export function messageLine(all: Spending, isOver: boolean, t: Messages, columns: number): string {
   if (all.fresh <= 0) return ''
   const of = (text: string, n: number) => text.replace('{n}', shortTokens(n, t))
   const again = all.again >= AGAIN_MIN ? [of(t.message.again, all.again)] : []
-  const reread = all.reread > 0 ? [of(t.message.reread, all.reread)] : []
   const least = [isOver ? t.message.last : t.message.now, of(t.message.fresh, all.fresh)]
-  const lines = [[...least, ...again, ...reread], [...least, ...again], least].map(parts => parts.join(' · '))
+  const lines = [[...least, ...again], least].map(parts => parts.join(' · '))
   return lines.find(line => cellWidth(line) <= columns) ?? ''
 }
 

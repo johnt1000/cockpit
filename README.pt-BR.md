@@ -121,7 +121,7 @@ São até dez linhas, ou sete para o que enche o contexto, e menos em um termina
 ```
 ✻ Opus 5.5 ×3 9m ✗1 ◆ storefront 12m ◑    5h ━╾┼─── 23% ↑3 04:30    7d ━━╾┼── 40% Qui    Ctx ━━╾─── 40%
 
-  3 agentes · 1 shell · 2 outras sessões · esta mensagem · 303k novos · 2,3M relidos
+  3 agentes · 1 shell · 2 outras sessões · esta mensagem · 303k novos
 
   ◆ storefront         Opus 5.5    pede permissão                     12m
   ✗ Check:api          Haiku 5.5   falhou 14:32                        2m    12k
@@ -140,7 +140,7 @@ São até dez linhas, ou sete para o que enche o contexto, e menos em um termina
 <details>
 <summary>Como ler estas linhas</summary>
 
-- A primeira linha conta o que está rodando e as outras sessões, e diz o que a sua última mensagem consumiu, incluindo os agentes que ela iniciou: `esta mensagem` enquanto eles ainda trabalham nela, `última mensagem` depois. `novos` é o que os modelos leram pela primeira vez ou escreveram; `refeitos no cache`, a partir de 50k, o que já tinha sido enviado e precisou ser enviado de novo porque o cache se perdeu; `relidos`, o que veio do cache. Onde não cabe tudo, saem primeiro os `relidos`, depois os `refeitos no cache`, e então tudo isso: nenhum número é cortado.
+- A primeira linha conta o que está rodando e as outras sessões, e diz o que a sua última mensagem consumiu, incluindo os agentes que ela iniciou: `esta mensagem` enquanto eles ainda trabalham nela, `última mensagem` depois. `novos` é o que os modelos leram pela primeira vez ou escreveram; `refeitos no cache`, a partir de 50k, o que já tinha sido enviado e precisou ser enviado de novo porque o cache se perdeu. O que veio do cache não aparece: é de longe o maior número, e não pede nada de você. Onde não cabe tudo, saem primeiro os `refeitos no cache`, e então tudo isso: nenhum número é cortado.
 - As linhas vêm na ordem do que pedem de você: as sessões que esperam por você, as que falharam, o que falhou aqui e as sessões que terminaram; depois o que está rodando, primeiro o que parece travado, em seguida esta sessão, os workflows com os seus agentes, os outros agentes, comandos, monitores, despertares e as outras sessões trabalhando; e por último o que acabou de terminar aqui. O que está vivo fica aceso, e o que acabou ou só espera fica esmaecido.
 - `✶` um agente trabalhando ou, como `Esta sessão`, a conversa enquanto responde: o ícone respira. Depois, o modelo, a ferramenta em uso, há quanto tempo trabalha e os seus tokens novos. `(+2)` quer dizer que ele pediu mais duas ferramentas de uma vez.
 - `· 6m`: há quanto tempo ele está nesse mesmo passo, a partir de um minuto. Depois de cinco minutos sem escrever nada, o ícone de um agente vira um `⚠` e ele sobe na lista, porque pode estar travado ou esperando por você. Um que roda um comando tem até um minuto depois do tempo limite que recebeu, quando isso vem mais tarde, e um que espera por um agente dele não é marcado.
@@ -269,7 +269,7 @@ Com `symbols` em `plain`, cada sinal é desenhado com um caractere de qualquer t
 
 `/cockpit off` esconde a faixa, os avisos e os atalhos. `/cockpit on` traz tudo de volta, e `/cockpit` sozinho não muda nada: diz se a faixa está ligada, o que mais dá para digitar e, em um terminal com a faixa ligada, os atalhos das linhas. A escolha fica guardada para as próximas sessões, e as abertas acompanham em até 30 segundos. O mod continua contando os tokens e avisando as outras sessões sobre esta; para parar isso também, desative o plugin em `/plugin`.
 
-`/cockpit demo` mostra na faixa 45 segundos de números de exemplo, com uma linha embaixo dizendo o que cada cena mostra: a faixa em repouso, uma resposta em andamento e o fim dela, o aviso de ritmo, a cota esgotada, uma janela que renova com um comando ainda rodando, a cota que ficaria sem uso, o cache, o contexto perto da compactação, outras sessões que esperam, falharam ou terminaram, as linhas do que está rodando, do que enche o contexto e da cota, e uma sessão que vai acordar sozinha. Em um aplicativo, onde não há linhas para abrir e o `Esc` não chega até ela, essas cenas ficam de fora e ela leva meio minuto. `▶ demo 0:42` fica na faixa enquanto isso. Termina sozinha, com `Esc`, com `/cockpit demo` de novo, com `/cockpit off` ou quando você envia uma mensagem. Nada da demo é gravado nem mostrado às outras sessões, e os números da sua sessão continuam guardados e voltam como estavam.
+`/cockpit demo` mostra na faixa 45 segundos de números de exemplo, com uma linha embaixo dizendo o que cada cena mostra: a faixa em repouso, uma resposta em andamento e o fim dela, o aviso de ritmo, a cota esgotada, uma janela que renova com um comando ainda rodando, a cota que ficaria sem uso, o cache, o contexto perto da compactação, outras sessões que esperam, falharam ou terminaram, as linhas do que está rodando, do que enche o contexto e da cota, uma sessão que vai acordar sozinha, e uma troca de modelo. Em um aplicativo, onde não há linhas para abrir e o `Esc` não chega até ela, essas cenas ficam de fora e ela leva meio minuto. `▶ demo 0:42` fica na faixa enquanto isso. Termina sozinha, com `Esc`, com `/cockpit demo` de novo, com `/cockpit off` ou quando você envia uma mensagem. Nada da demo é gravado nem mostrado às outras sessões, e os números da sua sessão continuam guardados e voltam como estavam.
 
 </details>
 

@@ -46,14 +46,14 @@ test('what the message took loses whole parts on a narrow band, and is never cut
   const all = { fresh: 272_000, again: 150_000, reread: 2_300_000 }
   const line = (columns: number, isOver = false, one = all) => messageLine(one, isOver, MESSAGES.en, columns)
   expect([line(80), line(50), line(30), line(20), line(80, true)]).toEqual([
-    'this message · 272k new · +150k cached again · 2.3M reread',
+    'this message · 272k new · +150k cached again',
     'this message · 272k new · +150k cached again',
     'this message · 272k new',
     '',
-    'last message · 272k new · +150k cached again · 2.3M reread',
+    'last message · 272k new · +150k cached again',
   ])
   // a little of the cache is lost at every turn
-  expect(line(80, false, { ...all, again: 9_000 })).toBe('this message · 272k new · 2.3M reread')
+  expect(line(80, false, { ...all, again: 9_000 })).toBe('this message · 272k new')
   expect(line(80, false, { fresh: 0, again: 0, reread: 0 })).toBe('')
   const wrong: string[] = []
   for (const locale of LOCALES)
@@ -94,26 +94,26 @@ test('the rows of what is at work tell what the message took, of the conversatio
   await start('a1')
   await ui.press({ key: 'work' })
   await request(usage(0, 4_000, 100_000, 1_000))
-  expect(await title()).toBe('1 agent · this message · 106k new · 100k reread')
+  expect(await title()).toBe('1 agent · this message · 106k new')
   // an agent with a long prompt read from the cache is not one that spent much
   await request(usage(0, 9_000, 150_000, 1_000), 'a1')
-  expect(await title()).toBe('1 agent · this message · 116k new · 250k reread')
+  expect(await title()).toBe('1 agent · this message · 116k new')
   expect(await row()).toMatch(/ 10k$/)
   // the engine's own loop is in the total, and has no row
   await request(usage(0, 2_000, 0, 0), 'fork')
-  expect(await title()).toBe('1 agent · this message · 118k new · 250k reread')
+  expect(await title()).toBe('1 agent · this message · 118k new')
   expect((await screenOf(ui)).some(line => line.includes('fork'))).toBe(false)
   // typed over the turn, it goes into it
   await ask('t1')
   await request(usage(0, 110_000, 0, 0))
-  expect(await title()).toBe('1 agent · this message · 124k new · +104k cached again · 250k reread')
+  expect(await title()).toBe('1 agent · this message · 124k new · +104k cached again')
   // a turn that nobody asked for goes on with the same count, right after as well
   await complete('answer')
   await $.turn.start({ turnId: 't1b', text: '<task-notification>' } as never)
-  expect(await title()).toBe('1 agent · this message · 124k new · +104k cached again · 250k reread')
+  expect(await title()).toBe('1 agent · this message · 124k new · +104k cached again')
   await complete('answer')
   await end('a1')
-  expect(await title()).toBe('✓ 1 agent · last message · 124k new · +104k cached again · 250k reread')
+  expect(await title()).toBe('✓ 1 agent · last message · 124k new · +104k cached again')
   await clock.advance(2 * MIN)
   await $.turn.start({ turnId: 't2', text: '' } as never)
   await start('a1')
@@ -126,12 +126,12 @@ test('the rows of what is at work tell what the message took, of the conversatio
   // only the title starts over: the agent has what it took since it began
   expect(await row()).toMatch(/ 10k$/)
   await request(usage(0, 1_000, 110_000, 0))
-  expect(await title()).toBe('1 agent · this message · 1k new · 110k reread')
+  expect(await title()).toBe('1 agent · this message · 1k new')
   // one short word is in the words of any other turn
   await $.prompt.submit({ text: 'a', wait: true, origin: { kind: 'composer' }, turnId: 't1' } as never)
   await complete('answer')
   await $.turn.start({ turnId: 't2b', text: 'An agent is done' } as never)
-  expect(await title()).toMatch(/1k new · 110k reread$/)
+  expect(await title()).toMatch(/1k new$/)
   // typed over the turn and left waiting, it opens the next one
   await $.prompt.submit({ text: 'and then this', wait: true, origin: { kind: 'composer' }, turnId: 't1' } as never)
   await complete('answer')
@@ -159,11 +159,11 @@ test('a conversation brought back has none of it as new, a summary starts it aga
   await $.session.compact({ trigger: 'manual', messages: kept } as never)
   await clock.advance(1)
   // the summary: 1k of instructions and 3k written
-  expect(await title()).toBe('this message · 24k new · +100k cached again · 120k reread')
+  expect(await title()).toBe('this message · 24k new · +100k cached again')
   next = usage(0, 11_000, 15_000, 0)
   await step()
   await clock.advance(1)
-  expect(await title()).toBe('this message · 35k new · +100k cached again · 135k reread')
+  expect(await title()).toBe('this message · 35k new · +100k cached again')
   await $.session.end({ reason: 'clear' } as never)
   await ui.press({ key: 'work' })
   await clock.advance(1)

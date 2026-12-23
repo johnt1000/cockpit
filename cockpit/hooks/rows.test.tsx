@@ -376,10 +376,10 @@ test('the work rows open with a click, follow what runs, and give way to the con
   expect(await text(/^Local dev/)).toBe('Local dev server')
   await $.session.append({ door: 'queue', origin: { kind: 'engine' }, uuid: 'q1', message: { type: 'user', role: 'user', content: [{ type: 'text', text: '<task-notification>\n<task-id>sh1</task-id>\n<status>completed</status>' }] } } as never)
   await clock.advance(1)
-  expect(await text(/✓ 1/)).toBe('  ✓ 1 shell · last message · 2k new · 20k reread')
+  expect(await text(/✓ 1/)).toBe('  ✓ 1 shell · last message · 2k new')
   // with nothing left to tell, the rows close by themselves
   await clock.advance(61_500)
-  expect(await text(/nothing/)).toBe('  nothing running · last message · 2k new · 20k reread')
+  expect(await text(/nothing/)).toBe('  nothing running · last message · 2k new')
   expect(await text(/×|✓/)).toBe(undefined)
   await clock.advance(6_000)
   expect(await text(/nothing/)).toBe(undefined)
