@@ -21,6 +21,7 @@ cockpit shows the part of your work with Claude Code that stays out of sight, so
 
 - What is still is grey, what is alive is lit, and what needs you has the only color.
 - Only what is alive moves.
+- A color with nothing to be done about it takes the only one there is from what is alive. And nothing that has to be seen is fainter than the labels.
 - Each sign and each effect means one thing, and the same thing everywhere.
 - No effect informs by itself: with the animations off, without color or through a screen reader, the same is said.
 - Quiet is for what is at rest. It is never a reason to dim what is alive.
@@ -29,7 +30,7 @@ cockpit shows the part of your work with Claude Code that stays out of sight, so
 
 - A figure is live, or says that it is an estimate (`~`). What is not known is not shown as if it were.
 - What is over leaves, and what is at work is there. A row that is late or wrong is worse than none.
-- Each set of rows answers one question, and starts with what needs you.
+- Each set of rows answers one question, starts with what needs you, and does not tell again what the band has right above.
 
 ## Before adding something
 

@@ -50,7 +50,7 @@ python3 real-engine/walk.py
 python3 real-engine/walk.py --claude /tmp/oldest/node_modules/.bin/claude
 ```
 
-It opens sessions in terminals of its own, with a made-up server on your machine in place of the API, and reads the screen: the band as the quota, the effort and the context move, the signs, the rows, the agents, the wake-ups, another session that waits, and `/cockpit`. It needs no account and no key, spends no quota, needs nothing beyond Python 3.9 and takes a few minutes. When something is not as the README says, it prints the screen and ends with 1.
+It opens sessions in terminals of its own, with a made-up server on your machine in place of the API, and reads the screen: the band as the quota, the effort and the context move, the signs, the rows, the agents and workflows, commands left running, the wake-ups, another session that waits or has finished, what a message took, and `/cockpit`. It needs no account and no key, spends no quota, needs nothing beyond Python 3.9 and takes a few minutes. When something is not as the README says, it prints the screen and ends with 1.
 
 Each part runs in a temporary folder, with a home and a configuration folder of its own and an environment built from nothing. On macOS a sandbox profile also holds the sessions to it: nothing is written outside, there is no network but the made-up server, `~/.claude`, `~/.claude.json` and the keychain files cannot be read, and `security` cannot be run. Other systems have no such fence, so run it there only where that is fine, such as a CI runner with no secrets.
 

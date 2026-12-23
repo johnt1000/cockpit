@@ -21,6 +21,7 @@ O cockpit torna visível o que fica escondido no seu trabalho com o Claude Code,
 
 - Parado fica em cinza, vivo fica aceso, e o que precisa de você ganha a única cor.
 - Só se move o que está vivo.
+- Uma cor sem nada a fazer a respeito tira a única que existe do que está vivo. E nada que precise ser visto é mais apagado do que os rótulos.
 - Cada símbolo e cada efeito tem um único significado, o mesmo em todo lugar.
 - Nenhum efeito informa sozinho: com as animações desligadas, sem cor ou por um leitor de tela, o mesmo é dito.
 - O silêncio é para o que está em repouso. Nunca é motivo para apagar o que está vivo.
@@ -29,7 +30,7 @@ O cockpit torna visível o que fica escondido no seu trabalho com o Claude Code,
 
 - Um número é ao vivo, ou diz que é estimativa (`~`). O que não se sabe não aparece como se fosse certo.
 - O que acabou sai, e o que está rodando está ali. Uma linha atrasada ou errada é pior do que nenhuma.
-- Cada painel responde a uma pergunta, e começa pelo que precisa de você.
+- Cada painel responde a uma pergunta, começa pelo que precisa de você e não repete o que a faixa mostra logo acima.
 
 ## Antes de acrescentar algo
 

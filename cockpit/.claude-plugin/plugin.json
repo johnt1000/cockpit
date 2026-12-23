@@ -1,7 +1,7 @@
 {
   "name": "cockpit",
   "version": "0.24.0",
-  "description": "A band above the prompt with the current model, effort, plan quota (5-hour and weekly) and context usage.",
+  "description": "A band above the prompt: what is at work, how long your plan quota lasts, how full the context is, and which of your sessions needs you.",
   "author": { "name": "johnt1000" },
   "homepage": "https://github.com/johnt1000/cockpit#readme",
   "repository": "https://github.com/johnt1000/cockpit",
