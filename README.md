@@ -140,7 +140,7 @@ There are up to ten rows, or seven for what fills the context, and fewer in a sh
 - The first row adds up what is at work now.
 - `✶` an agent at work: the icon breathes with the one on the band. Then its model, the tool it is using, how long it has been at work, and its tokens. `(+2)` means it asked for two more tools at once.
 - `· 6m`: how long it has been on that same step, shown from one minute. After five minutes without writing anything, its icon turns into a `⚠` and it moves up, since the agent may be stuck, or waiting for you. One that runs a command is given until a minute past its time limit, when that comes later, and one that waits for an agent of its own is not marked.
-- `▪` a background shell, a monitor or a workflow. Claude Code moves a command that runs past its time limit to the background, so one can be there without you asking.
+- `▪` a background shell, a monitor or a workflow. A workflow comes before its agents, with how many of those that began are over (`1/3`); a monitor only waits, and comes last, dimmed. `~7m`: nobody here saw it start, and that is how long it has been known. Claude Code moves a command that runs past its time limit to the background, so one can be there without you asking.
 - `✗` what failed since your last message.
 - `☾` when this session will wake by itself, and whether it does so again. What it will be asked is not shown.
 - `✓` what finished well in the last minute.
@@ -315,7 +315,7 @@ If you find a way to make it do otherwise, [report it in private](SECURITY.md).
 - Reads one more setting, the effort of each model (`modelSettings`), as the menu of `/effort` opens and closes: nothing else says what was chosen there.
 - Asks Claude Code whether a screen reader is on, whether the session is at work, waiting or at rest, where it is drawn, its id and the folder of its project, and hears when a setting changes and when an app opens it.
 - Counts the characters of the reply as it streams, to estimate tokens. It does not keep, change or send the text.
-- Follows the work in the background: the name and tokens of each agent, the tools it asks for and what they are about (a description, a file name, a search), and the background shells and monitors. It never shows a command or a prompt, except the program a shell runs, when it has no description.
+- Follows the work in the background: the name and tokens of each agent, the tools it asks for and what they are about (a description, a file name, a search), and the background shells, monitors and workflows. It never shows a command or a prompt, except the program a shell runs, when it has no description.
 - Reads when the session will wake by itself, from the list Claude Code gives as a turn ends. The prompt that comes with each wake-up is left alone.
 - Goes over the conversation while the context rows are open, for the size of its images alone. It keeps nothing of it.
 - Hears whether it was the quota that stopped a response, to tell the other sessions when this one can go on.
@@ -376,7 +376,7 @@ claude plugin validate --strict ./cockpit
 claude plugin test ./cockpit
 ```
 
-Translations live in `cockpit/hooks/i18n.ts`. Corrections and new languages are welcome. See [CONTRIBUTING](CONTRIBUTING.md).
+Translations live in `cockpit/hooks/i18n.ts`. Corrections and new languages are welcome. See [CONTRIBUTING](CONTRIBUTING.md), and [PHILOSOPHY](PHILOSOPHY.md) for what the project is for.
 
 ## License
 

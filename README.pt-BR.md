@@ -140,7 +140,7 @@ São até dez linhas, ou sete para o que enche o contexto, e menos em um termina
 - A primeira linha soma o que está rodando agora.
 - `✶` um agente trabalhando: o ícone respira junto com o da faixa. Depois, o modelo, a ferramenta que ele está usando, há quanto tempo trabalha e os seus tokens. `(+2)` quer dizer que ele pediu mais duas ferramentas de uma vez.
 - `· 6m`: há quanto tempo ele está nesse mesmo passo, a partir de um minuto. Depois de cinco minutos sem escrever nada, o ícone vira um `⚠` e ele sobe na lista, porque pode estar travado ou esperando por você. Um que roda um comando tem até um minuto depois do tempo limite que recebeu, quando isso vem mais tarde, e um que espera por um agente dele não é marcado.
-- `▪` um shell em segundo plano, um monitor ou um workflow. O Claude Code passa para segundo plano o comando que estoura o tempo limite, então pode haver um ali sem você ter pedido.
+- `▪` um shell em segundo plano, um monitor ou um workflow. Um workflow vem antes dos seus agentes, com quantos dos que começaram já terminaram (`1/3`); um monitor só espera, e vem por último, esmaecido. `~7m`: ninguém aqui o viu começar, e esse é o tempo desde que se sabe dele. O Claude Code passa para segundo plano o comando que estoura o tempo limite, então pode haver um ali sem você ter pedido.
 - `✗` o que falhou desde a sua última mensagem.
 - `☾` quando esta sessão vai acordar sozinha, e se isso se repete. O que será pedido a ela não aparece.
 - `✓` o que terminou bem no último minuto.
@@ -315,7 +315,7 @@ Se você achar um jeito de fazer o mod agir de outro modo, [avise em particular]
 - Lê mais uma configuração, o esforço de cada modelo (`modelSettings`), quando o menu do `/effort` abre e fecha: nada mais diz o que foi escolhido ali.
 - Pergunta ao Claude Code se há um leitor de tela ligado, se a sessão trabalha, espera ou está em repouso, onde ela é desenhada, o seu identificador e a pasta do projeto, e percebe quando uma configuração muda e quando um aplicativo a abre.
 - Conta os caracteres da resposta enquanto ela chega, para estimar os tokens. Não guarda, altera nem envia o texto.
-- Acompanha o trabalho em segundo plano: o nome e os tokens de cada agente, as ferramentas que ele pede e do que tratam (uma descrição, um nome de arquivo, uma busca), e os shells e monitores em segundo plano. Nunca mostra um comando nem um prompt, exceto o programa que um shell roda, quando ele não tem descrição.
+- Acompanha o trabalho em segundo plano: o nome e os tokens de cada agente, as ferramentas que ele pede e do que tratam (uma descrição, um nome de arquivo, uma busca), e os shells, monitores e workflows em segundo plano. Nunca mostra um comando nem um prompt, exceto o programa que um shell roda, quando ele não tem descrição.
 - Lê quando a sessão vai acordar sozinha, na lista que o Claude Code dá ao fim de cada turno. O prompt que acompanha cada despertar fica de fora.
 - Percorre a conversa enquanto as linhas do contexto estão abertas, só para saber o tamanho das imagens. Não guarda nada dela.
 - Percebe se foi a cota que parou uma resposta, para dizer às outras sessões quando esta pode continuar.
@@ -376,7 +376,7 @@ claude plugin validate --strict ./cockpit
 claude plugin test ./cockpit
 ```
 
-As traduções ficam em `cockpit/hooks/i18n.ts`. Correções e novos idiomas são bem-vindos. Veja o [CONTRIBUTING](CONTRIBUTING.md), em inglês.
+As traduções ficam em `cockpit/hooks/i18n.ts`. Correções e novos idiomas são bem-vindos. Veja o [CONTRIBUTING](CONTRIBUTING.md), em inglês, e a [FILOSOFIA](PHILOSOPHY.pt-BR.md), que diz para que o projeto existe.
 
 ## Licença
 

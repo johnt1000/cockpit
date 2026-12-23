@@ -2,6 +2,16 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.21.2 (2026-12-23)
+
+The agents of a workflow no longer vanish. Since 0.21.0 the band dropped them within half a minute, and at once when the rows were opened: it went by a list Claude Code gives a mod, which leaves them out.
+
+- `×5` stays for as long as they work: at rest, with the rows open and over `/reload-plugins`.
+- A workflow has its time and how many of its agents are over (`1/3`), and is not counted beside them as well.
+- The last agent of a workflow leaves its `✓`, even when the workflow is told to be over first.
+- What nobody saw start says for how long it has been known (`~7m`). A monitor, which only waits, comes last.
+- [PHILOSOPHY.md](PHILOSOPHY.md) says what cockpit is for, and what to ask before adding to it.
+
 ## 0.21.1 (2026-12-23)
 
 What is going on shows again, and the look stays as quiet as it was.
