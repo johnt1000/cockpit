@@ -8,7 +8,7 @@ import { MESSAGES } from '../i18n'
 import type { Locale } from '../i18n'
 import { aside, changeTick, chosen } from './state'
 
-// A minute and a half of made-up figures, kept apart from everything the session holds: nothing of it is saved or told to others.
+// Made-up figures, kept apart from everything the session holds: nothing of it is saved or told to others.
 let demoSince: number | null = null
 let demoTimer: { cancel(): void } | null = null
 

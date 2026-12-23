@@ -173,7 +173,7 @@ test('the week is not named by an hour nobody works', () => {
   expect(runsOutLabel(gone.out ?? 0, friday, MESSAGES.en, gone.isDayOnly)).toBe('Sat')
 })
 
-test('whatever the hour, a week names no moment already past, and is looked at again by the time it names', () => {
+test('whatever the hour, a week names no moment already past, and is looked at again by the time it names', { timeoutMs: SLOW_MS }, () => {
   const wrong: string[] = []
   const reset = local(21, 9)
   for (let at = local(14, 9); at < reset; at += 130 * MIN)

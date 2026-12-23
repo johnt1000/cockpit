@@ -436,12 +436,13 @@ test('a screen reader turned on with the session open stills the band at the nex
   isScreenReader = true
   await $.turn.start({ turnId: 't2', text: 'hi' } as never)
   painted()
-  expect(await seen(/^[·✢✶✻✽]$/, 120, 6)).toEqual(['✻'])
+  expect(await seen(/^[·✢✶✻✽]$/, 120, 6)).toEqual([undefined])
+  expect(await text(/^Opus/)).toBe('Opus 5.5, effort high.')
   expect(painted()).toEqual([])
   await complete('answer')
   // read again as a response would have it read
   await $.session.measure({ changed: ['promptCache'], context: { tokens: 90_000, window: 400_000, percent: 23 }, rateLimits: [] } as never)
-  expect(await seen(/◷/, 1_000, 125)).toEqual([undefined, '◷ cache 1:00 · 90k', '◷ cache 0:45 · 90k', '◷ cache 0:30 · 90k', '◷ cache 0:15 · 90k'])
+  expect(await seen(/^cache/, 1_000, 125)).toEqual([undefined, 'cache 1:00 · 90k.', 'cache 0:45 · 90k.', 'cache 0:30 · 90k.', 'cache 0:15 · 90k.'])
 })
 
 // ---------- the color of the model ----------

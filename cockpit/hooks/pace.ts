@@ -94,7 +94,7 @@ type Ahead = { slots: readonly number[]; next: number; end: number }
 type Week = { ahead: Ahead; soFar: number; toCome: (at: number) => number; endAt: (at: number, toCome: number) => { clock: number; hours: number; mean: number }; isLit: (at: number, toCome: number) => boolean }
 
 // The place of the first slot that is no longer before. They stand in the order they come, so the list is halved at each step: the band asks at
-// every redraw, eight times a second while the model responds, and going through the thousand slots of a full week was most of what one cost.
+// every drawing, several times over, and a full week has up to a thousand slots.
 function placeOf(slots: readonly number[], isBefore: (slot: number) => boolean): number {
   let [low, high] = [0, slots.length]
   while (low < high) {

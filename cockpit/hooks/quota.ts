@@ -29,7 +29,7 @@ export function quotaRows(windows: readonly UsageWindow[], rhythm: Rhythm | null
       label: windowName(w.kind, t),
       percent: `${isGuess || w.isAssumed ? '~' : ''}${Math.round(w.percentUsed)}%`,
       pace: pace === null ? '' : `${localNumber(pace.toFixed(1), t)}×`,
-      end: out !== null ? `⚠ ${t.runsOut} ${runsOutLabel(out, now, t, isDayOnly)}` : end === null || isSpent(w) ? '' : t.quota.ends.replace('{n}', String(Math.min(100, Math.round(end)))),
+      end: out !== null ? `⚠ ${t.runsOut} ${runsOutLabel(out, now, t, isDayOnly)}` : end === null || pace === null || isSpent(w) ? '' : t.quota.ends.replace('{n}', String(Math.min(100, Math.round(end)))),
       isWarned: out !== null,
       reset: isAhead ? t.quota.resets.replace('{time}', timeLabel(reset, now, t)) : '',
       left: isAhead ? ` · ${age(reset - now)}` : '',

@@ -4,7 +4,7 @@ import { bar, contextCount, plain } from './band'
 import { LOCALES, MESSAGES } from './i18n'
 import { grownSince, lensRows } from './lens'
 import { neighborsOf, placeOf } from './peers'
-import { at, BAND, bandAt, HOUR, limits, linesOf, MIN, NOW, open, peer, reading, ROOM, screenOf, SLOW_MS, storing, working } from './testing'
+import { at, BAND, bandAt, FULL, HOUR, limits, linesOf, MIN, NOW, open, peer, reading, ROOM, screenOf, SLOW_MS, storing, working } from './testing'
 import { turnSign } from './work'
 
 const line = (...all: Parameters<typeof bar>) => bar(...all).map(one => one.text).join('')
@@ -20,7 +20,8 @@ test('a turn says that it has gone quiet, then the tool it waits for, then how l
   expect(sign({}, 20_000)).toBe(undefined)
   expect(sign({}, 45_000)).toBe('… 45s')
   expect(turnSign(TURN, NOW + 45_000)?.isLong).toBe(false)
-  expect(turnSign(TURN, NOW + 70_000)?.isLong).toBe(true)
+  expect(turnSign(TURN, NOW + 70_000)?.isLong).toBe(false)
+  expect(turnSign(TURN, NOW + 3 * MIN)?.isLong).toBe(true)
   expect(sign({ heardAt: NOW + 2 * MIN }, 2 * MIN)).toBe('2m')
   const bash = { isStreaming: false, doing: { tool: 'Bash', target: '' }, toolAt: NOW + MIN }
   expect(sign(bash, 1.5 * MIN)).toBe('1m')
@@ -139,3 +140,56 @@ for (const [setting, tokens, says] of [['opusplan', 210_000, '>200k'], ['opuspla
     expect(await text(/^>200k$/)).toBe(undefined)
   })
 }
+
+test('of several tools at once none is named, and with an agent among them nothing is said', () => {
+  const both = (tools: string[]) => turnSign({ ...TURN, isStreaming: false, doing: { tool: tools[0] ?? '', target: '' }, toolAt: NOW + MIN, tools }, NOW + 4 * MIN)?.text
+  expect([both(['Bash']), both(['Read', 'Bash']), both(['Grep', 'Agent'])]).toEqual(['Bash 3m', '4m', undefined])
+})
+
+test('the time a permission took is no time of the tool', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
+  on('turn.step', async function* () {
+    return { turnId: 't1', index: 0, answer: '', toolUses: [{ name: 'Bash', input: {} }], stopReason: 'tool_use', usage: null } as never
+  })
+  const { clock, step } = await working($, on, { context: ROOM })
+  const ui = await $.ui.mount(bandAt(140))
+  const band = async () => (await screenOf(ui)).at(-1) ?? ''
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  await step()
+  await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' } as never)
+  await clock.advance(12 * MIN)
+  await $.session.state({ status: 'busy' } as never)
+  await clock.advance(MIN / 2)
+  expect(await band()).not.toMatch(/Bash/)
+  await clock.advance(1.6 * MIN)
+  expect(await band()).toMatch(/Bash [12]m/)
+  await ui.unmount()
+})
+
+test('a window that shrinks onto its limit tells the room left at once', { options: { animations: false } }, async ($, on) => {
+  const { text, session } = await open($, on, { context: { tokens: 165_000, window: 1_000_000, percent: 17 } })
+  const context = { tokens: 165_000, window: 200_000, percent: 83, breakdown: limits(200_000, 167_000) }
+  session.context = context
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  await $.turn.complete({ turnId: 't1', reason: 'answer', answer: '', durationMs: 1 } as never)
+  await reading($, [{ kind: 'five_hour', percentUsed: 10, resetsAt: at(4 * HOUR) }], context)
+  expect(await text(/↓/)).toMatch(/↓2/)
+  expect(await text(/→/)).toBe(undefined)
+})
+
+test('what the context gained is told after other rows took its place', { options: { animations: false } }, async ($, on) => {
+  storing(on)
+  const { clock, session } = await working($, on, { context: { ...ROOM, breakdown: FULL } })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const press = async (key: string) => {
+    await ui.press({ key })
+    await clock.advance(1)
+  }
+  await press('context')
+  await press('work')
+  const full = FULL as unknown as { totalTokens: number; messageBreakdown: { toolResultTokens: number } }
+  const inside = full.messageBreakdown
+  session.context = { ...ROOM, breakdown: { ...full, totalTokens: full.totalTokens + 40_000, messageBreakdown: { ...inside, toolResultTokens: inside.toolResultTokens + 40_000 } } }
+  await press('context')
+  expect((await screenOf(ui)).some(line => /↑\d/.test(line))).toBe(true)
+  await ui.unmount()
+})

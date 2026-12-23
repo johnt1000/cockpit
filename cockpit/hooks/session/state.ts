@@ -113,11 +113,12 @@ export function changeTick($: EngineInterface, change: (previous: number) => num
 }
 
 // What the person chose. A screen reader stills the band with the session open, so this is looked up at each use and handed to no timer.
-export const chosen: { hasAlerts: boolean; isAnimated: boolean; isPlain: boolean } = { hasAlerts: true, isAnimated: true, isPlain: false }
+export const chosen: { hasAlerts: boolean; isAnimated: boolean; isPlain: boolean; isSpoken: boolean } = { hasAlerts: true, isAnimated: true, isPlain: false, isSpoken: false }
 // what is written, in the signs the person chose
 export const signed = (text: string): string => (chosen.isPlain ? plain(text) : text)
 
-// How many steps the clock has taken since the band was last drawn where it can be seen: on a terminal, and not collapsed.
+// Where the icon is painted over, how many steps the clock has taken, and whether the last painting was refused, as for a band that is not on
+// the screen.
 export const sight: { ticks: number; site: string | null; isRefused: boolean } = { ticks: 0, site: null, isRefused: false }
 
 export type Timer = { cancel: () => void }
@@ -137,7 +138,7 @@ export async function save($: EngineInterface, change: (previous: Reading) => Re
 
 // The turn of the main conversation: whether one is open (its requests keep the cache warm), and what it is doing.
 // `startedAt`: when it began. `heardAt`: when the model was last heard, while a request is `isStreaming`. `toolAt`: since when it waits for a tool.
-export const mainTurn: { isOpen: boolean; doing: Doing | null; startedAt: number; heardAt: number; isStreaming: boolean; toolAt: number | null } = { isOpen: false, doing: null, startedAt: 0, heardAt: 0, isStreaming: false, toolAt: null }
+export const mainTurn: { isOpen: boolean; doing: Doing | null; startedAt: number; heardAt: number; isStreaming: boolean; toolAt: number | null; tools: string[] } = { isOpen: false, doing: null, startedAt: 0, heardAt: 0, isStreaming: false, toolAt: null, tools: [] }
 
 // The tokens a conversation brought back sends again, as told before the band had a reading to keep them in.
 export const back: { tokens: number | null } = { tokens: null }

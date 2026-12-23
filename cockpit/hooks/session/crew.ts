@@ -1,7 +1,7 @@
-import type { EngineInterface } from 'claude-code'
+import type { AgentInfo, EngineInterface } from 'claude-code'
 
 import type { Job, Reading, Rhythm, Work } from '../../types'
-import { agentsOf, clean, crewRise, ended, rejoined, rested, started } from '../work'
+import { agentsOf, clean, crewRise, ended, GRACE_MS, rejoined, rested, started } from '../work'
 import type { Outcome, Pulse } from '../work'
 import { attend } from './clock'
 import { announce } from './others'
@@ -54,8 +54,46 @@ export async function jobEnded($: EngineInterface, id: string, outcome: Outcome)
   announce($)
 }
 
-// The session rests: no agent is left. What the quota went up by stays one more minute, as any rise does.
+// The agents Claude Code says are at work, or null where it does not say. An agent with a name goes on once the turn that started it is over, with
+// the session at rest, and the list of background tasks has it under another id: this is the one word on all of them.
+async function agentsAlive($: EngineInterface): Promise<AgentInfo[] | null> {
+  try {
+    return (await $.agent.list()).filter(one => one.status === 'running' || one.status === 'waiting' || one.status === 'pending')
+  } catch {
+    return null
+  }
+}
+export async function aliveIds($: EngineInterface): Promise<Set<string> | null> {
+  const alive = await agentsAlive($)
+  return alive && new Set(alive.map(one => one.id))
+}
+
+// Puts what is counted in line with that list: those that are over leave, and those nobody here saw start come in. Says whether any is at work,
+// or null where nothing is known.
+export async function syncAgents($: EngineInterface): Promise<boolean | null> {
+  const alive = await agentsAlive($)
+  if (!alive) return null
+  const ids = new Set(alive.map(one => one.id))
+  const now = await $.clock.now()
+  const gone = agentsOf(await readWork($)).filter(job => !ids.has(job.id) && now - (job.startedAt ?? 0) >= GRACE_MS)
+  for (const { id } of gone) {
+    begun.delete(id)
+    pulse.delete(id)
+  }
+  if (gone.length) await changeWork($, one => ({ ...one, jobs: one.jobs.filter(job => !gone.some(old => old.id === job.id)) }))
+  const counted = new Set(agentsOf(await readWork($)).map(job => job.id))
+  for (const one of alive) {
+    if (counted.has(one.id)) continue
+    if (!spawned.has(one.id)) spawned.set(one.id, { label: clean(one.name ?? one.label), model: one.model, parentId: one.parentId })
+    if (!begun.has(one.id)) begun.set(one.id, one.startTime)
+    await agentStarted($, one.id)
+  }
+  return alive.length > 0
+}
+
+// The session rests: no agent is left, but for those that go on by themselves. What the quota went up by stays one more minute, as any rise does.
 export async function restWork($: EngineInterface): Promise<void> {
+  if (await syncAgents($)) return
   const past = await readWork($)
   begun.clear()
   pulse.clear()
@@ -92,6 +130,7 @@ export async function restoreCarried($: EngineInterface): Promise<void> {
 
 // After a reload the agents of before may still be at work; in a session at rest there are none.
 export async function resumeWork($: EngineInterface): Promise<void> {
+  if (await syncAgents($)) return attend($)
   const agents = agentsOf(await readWork($))
   if (agents.length === 0) return
   let isBusy = false

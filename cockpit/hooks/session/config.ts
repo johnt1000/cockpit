@@ -73,3 +73,14 @@ export async function refreshContextLimit($: EngineInterface): Promise<void> {
     // the last limits stand
   }
 }
+
+// The level of effort the settings hold for that model, or null: the one thing that is read of them.
+export async function effortSet($: EngineInterface, model: string): Promise<string | null> {
+  try {
+    const all = (await $.settings.read({ key: 'modelSettings' })) as Record<string, { effortLevel?: unknown } | undefined> | undefined
+    const level = all?.[model.replace(/\[.*\]$/, '')]?.effortLevel
+    return typeof level === 'string' ? level : null
+  } catch {
+    return null
+  }
+}

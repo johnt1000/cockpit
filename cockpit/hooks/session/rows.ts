@@ -5,6 +5,7 @@ import { isCut, limitsOf } from '../band'
 import { grownSince, imageExcess, lensOf, lensTotal } from '../lens'
 import { comingWakes } from '../wake'
 import { doneOf } from '../work'
+import { syncAgents } from './crew'
 import { forgetRise, measureSpend, SPEND_MS } from './ledger'
 import { PEERS_EVERY, readPeers } from './others'
 import { aside, changeDetail, changeTick, gauge, liveTarget, readDetail, readReading, readWork } from './state'
@@ -83,12 +84,17 @@ export async function toggleDetail($: EngineInterface, kind: Detail['kind']): Pr
   }
   opening = kind
   const turn = detailTurn
+  // whoever opens the rows of what is at work finds all of it there
+  if (kind === 'work') await syncAgents($)
   const next = await measureDetail($, kind)
   if (turn !== detailTurn) return
   opening = null
   if (!next) return
   detailTimer?.cancel()
   detailTimer = null
+  // the rows of the context give way to others: what grows from here on is told as they come back
+  const past = await readDetail($)
+  if (past?.kind === 'context') looked = past.lens
   await changeDetail($, () => next)
   // the times of the agents move by themselves, with the animations off too; other sessions write when they please
   if (kind === 'work') {

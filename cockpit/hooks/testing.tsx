@@ -226,7 +226,7 @@ export function storing(on: any, held: Record<string, unknown> = {}, isBusy: (na
   const versions: Record<string, number> = {}
   const versionOf = (name: string) => (held[name] === undefined ? 0 : (versions[name] ??= 1))
   type Call = { key: string; value?: unknown; isVersioned?: boolean; ifVersion?: number }
-  on('store.get', (_: unknown, e: Call) => ({ value: held[e.key], ...(e.isVersioned ? { version: versionOf(e.key) } : {}) }))
+  on('store.get', (_: unknown, e: Call) => ({ value: e.key === 'explained' && held.explained === undefined ? ['rest', 'spent', 'pace', 'unused', 'cold', 'tight', 'waiting', 'wake'] : held[e.key], ...(e.isVersioned ? { version: versionOf(e.key) } : {}) }))
   on('store.set', (_: unknown, e: Call) => {
     const { ifVersion } = e
     if (ifVersion !== undefined && (isBusy(e.key) || ifVersion !== versionOf(e.key))) return { value: { isSet: false, version: versionOf(e.key) } }

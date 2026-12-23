@@ -1,9 +1,9 @@
 import type { Activity, Detail, Effect, Reading, UsageWindow, Waiter, Work } from '../types'
 import { modelName } from './band'
 import type { Messages } from './i18n'
-import type { Pulse } from './work'
+import type { Pulse, Turn } from './work'
 
-// A minute and a half of made-up figures on the band, to show what it says and when. Nothing here is read from the session,
+// Three quarters of a minute of made-up figures on the band, to show what it says and when. Nothing here is read from the session,
 // and nothing is written anywhere: the band draws a scene in place of what it holds, and goes back to it.
 export type Scene = {
   data: Reading
@@ -19,34 +19,29 @@ export type Scene = {
   // the rows open under it, and what the agents in them are at
   open: Detail | null
   pulse: Map<string, Pulse>
+  // what the response says of itself, and whether another session works in this folder
+  turn: Turn | null
+  hasNeighbor: boolean
 }
 
 const HOUR = 3_600_000
 
 // The scenes in the order they play, and how many seconds each one stands.
 const LENGTHS = {
-  opening: 4,
-  rest: 4,
-  response: 6,
-  rise: 4,
-  pace: 4,
-  seventy: 3,
-  ninety: 3,
-  spent: 4,
-  fresh: 4,
-  unused: 4,
-  cache: 4,
-  cold: 3,
-  tight: 4,
-  compacting: 3,
-  compacted: 3,
-  agents: 5,
-  waiting: 4,
-  rows: 7,
-  lens: 5,
-  spend: 5,
-  wake: 4,
-  model: 3,
+  rest: 3,
+  response: 3,
+  pace: 3,
+  spent: 3,
+  fresh: 2.5,
+  unused: 3,
+  cache: 2.5,
+  cold: 2.5,
+  tight: 3,
+  waiting: 3.5,
+  rows: 5,
+  lens: 4,
+  spend: 4,
+  wake: 3,
 } as const
 export type SceneName = keyof typeof LENGTHS
 export const SCENES = Object.keys(LENGTHS) as readonly SceneName[]
@@ -79,7 +74,7 @@ export function sceneTime(name: SceneName, hasRows = true): number {
 }
 
 // the 5-hour window climbs through its levels, then resets
-const FIVE: Partial<Record<SceneName, number>> = { opening: 34, rest: 34, response: 34, rise: 48, pace: 62, seventy: 72, ninety: 91, spent: 100 }
+const FIVE: Partial<Record<SceneName, number>> = { rest: 34, response: 34, pace: 72, spent: 100 }
 const AFTER_RESET = 3
 const WINDOW = 400_000
 const COMPACT_AT = 340_000
@@ -100,52 +95,43 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
 
   const percent = FIVE[name] ?? AFTER_RESET
   const before = FIVE[list[n - 1]?.name ?? name] ?? percent
-  const isClimbing = is('rise', 'pace', 'seventy', 'ninety', 'spent')
+  const isClimbing = is('pace', 'spent')
   const five: UsageWindow = from('fresh')
     ? { kind: 'five_hour', percentUsed: percent, resetsAt: iso(at('fresh') + 5 * HOUR) }
     : { kind: 'five_hour', percentUsed: percent, resetsAt: iso(origin + 2.5 * HOUR), ...(isClimbing ? { rise: percent - before, roseAt: began } : {}) }
   // the week is half used; in one scene it is about to reset with much left
   const week: UsageWindow = { kind: 'seven_day', percentUsed: 45, resetsAt: iso(origin + (is('unused') ? 30 : 72) * HOUR) }
 
-  const tokens = from('compacted') ? 56_000 : from('tight') ? 332_000 : from('rise') ? 89_000 : 72_000
-  // before its first response a session has no figure of its own
-  const isNew = is('opening')
+  const tokens = from('waiting') ? 56_000 : from('tight') ? 332_000 : from('pace') ? 89_000 : 72_000
   const data: Reading = {
-    windows: isNew ? [] : [five, week],
-    lastKnown: isNew ? { at: began, windows: [five, week] } : null,
-    model: is('model') ? AFTER : BEFORE,
+    windows: [five, week],
+    lastKnown: null,
+    model: BEFORE,
     effort: 'high',
     locale,
-    context: isNew ? null : { tokens, window: WINDOW, percent: Math.round((tokens / WINDOW) * 100), ...(from('compacted') ? { isEstimate: true } : {}) },
+    context: { tokens, window: WINDOW, percent: Math.round((tokens / WINDOW) * 100), ...(from('waiting') ? { isEstimate: true } : {}) },
     contextLimit: null,
     compactAt: COMPACT_AT,
     endedAt: is('tight') ? tokens : null,
     growth: is('tight') ? 30_000 : null,
     cacheExpiresAt: is('cache', 'cold') ? at('cold') : null,
     recacheTokens: is('cache') ? tokens : null,
-    // another model was chosen in the last scene: it has none of the conversation in its cache
-    coldTokens: is('cold', 'model') ? tokens : null,
+    coldTokens: is('cold') ? tokens : null,
     wakes: is('wake') ? [{ at: origin + 1.5 * HOUR, isRecurring: true }] : [],
   }
 
   const state: Activity = is('response')
     ? { phase: 'working', since: began }
-    : is('rise')
-      ? { phase: 'done', since: began }
-      : is('compacting')
-        ? { phase: 'compacting', since: began }
-        : { phase: 'idle', since: origin }
+    : { phase: 'idle', since: origin }
 
   const effects: Effect[] = []
   if (isClimbing) effects.push({ kind: 'level', id: 'five_hour', startedAt: began, from: before, to: percent })
-  if (is('seventy', 'ninety')) effects.push({ kind: 'glint', id: 'five_hour', startedAt: began })
+  if (is('pace')) effects.push({ kind: 'glint', id: 'five_hour', startedAt: began })
   if (is('fresh')) effects.push({ kind: 'fresh', id: 'five_hour', startedAt: began }, { kind: 'level', id: 'five_hour', startedAt: began, from: before, to: AFTER_RESET })
   if (is('tight')) effects.push({ kind: 'level', id: 'context', startedAt: began, from: 22, to: 83 }, { kind: 'glint', id: 'context', startedAt: began })
-  if (is('compacted')) effects.push({ kind: 'level', id: 'context', startedAt: began, from: 83, to: 14 })
-  if (is('model')) effects.push({ kind: 'model', id: 'model', startedAt: began, from: modelName(BEFORE, t), to: modelName(AFTER, t) })
 
-  const isAtWork = is('agents', 'rows')
-  const since = at('agents')
+  const isAtWork = is('rows')
+  const since = at('rows')
   const jobs: Work = isAtWork
     ? {
         jobs: [
@@ -221,5 +207,7 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
     caption: `${n + 1}/${list.length} · ${t.demo[name]}`,
     open,
     pulse,
+    turn: is('response') ? { isOpen: true, doing: null, startedAt: began - 2 * 60_000, heardAt: began + 60_000, isStreaming: true, toolAt: null } : null,
+    hasNeighbor: is('waiting'),
   }
 }

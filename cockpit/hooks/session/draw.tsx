@@ -187,9 +187,9 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const stuck = stuckFor(jobs, scene ? scene.pulse : pulse, now)
   const failures = jobs.failed.filter(one => one.kind === 'agent').length
   const waiters = scene ? scene.waiters : await readWaiters($)
-  const hasNeighbor = !scene && (await readNeighbors($)) > 0
+  const hasNeighbor = scene ? scene.hasNeighbor : (await readNeighbors($)) > 0
   // a response that takes its time. With the animations off nothing hears it come in, so it is not said to have gone quiet
-  const turn = scene ? null : turnSign({ ...mainTurn, isStreaming: mainTurn.isStreaming && chosen.isAnimated }, now)
+  const turn = isCompacting ? null : turnSign(scene ? (scene.turn ?? { ...mainTurn, isOpen: false }) : { ...mainTurn, isStreaming: mainTurn.isStreaming && chosen.isAnimated }, now)
   const change = running.find(one => one.kind === 'model')
   const nameParts =
     change?.kind === 'model'
@@ -287,7 +287,8 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     const base = item('context', t.context, context.percent, { isLive: true })
     const took = now - state.since
     const isResized = data.windowWas != null && now - data.windowWas.at < RISE_VISIBLE_MS && data.windowWas.size !== context.window
-    const said = isResized ? `${shortTokens(data.windowWas?.size ?? 0, t)} → ${shortTokens(context.window, t)}` : count.text
+    // little room left is news that does not wait
+    const said = isResized && !count.text.includes('↓') ? `${shortTokens(data.windowWas?.size ?? 0, t)} → ${shortTokens(context.window, t)}` : count.text
     const { compactAt } = limitsOf(data)
     // what is not in the prompt cache is lit: the next message sends it for the first time, or all of it again once that has expired
     const kept = isCold ? 0 : data.cached == null ? context.percent : Math.min(context.percent, (data.cached / context.window) * 100)
@@ -412,6 +413,46 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const head = headOf(shape)
   const name = spaced((waiters.length ? [...head.slice(0, -1), ...shone('waiting', head.slice(-1))] : head).map(piece => piece.map(run => written(run, { isOpen: open?.kind === 'work', hasHover: isClickable }))))
 
+  const opener = (key: string, kind: Detail['kind'], inside: ReturnType<typeof written>) =>
+    isClickable ? (
+      <Box key={`${key}-hover`}>
+        <Button key={key} plain hover={CALM} onPress={() => toggleDetail($, kind)}>
+          {inside}
+        </Button>
+      </Box>
+    ) : (
+      <Box key={key}>{inside}</Box>
+    )
+
+  // ---------- for a screen reader ----------
+  // The same band in words, with no line and no sign to be read out.
+  const spokenLines = (): string[] => {
+    const say = (text: string, words: Record<string, string>): string => Object.entries(words).reduce((said, [name, word]) => said.replace(`{${name}}`, word), text)
+    const head = [
+      modelName(data.model, t),
+      data.effort ? say(t.spoken.effort, { level: (t.effort[data.effort as keyof Messages['effort']] ?? data.effort).toLocaleLowerCase() }) : '',
+      isCompacting ? t.compacting : '',
+      hasFailed ? t.work.failed : '',
+      atWork ? say(t.counts.agent[atWork === 1 ? 0 : 1], { n: String(atWork) }) : '',
+      stuck === null ? '' : say(t.spoken.silent, { time: age(stuck) }),
+      failures ? `${say(t.counts.agent[failures === 1 ? 0 : 1], { n: String(failures) })}: ${t.work.failed}` : '',
+      hasNeighbor ? t.spoken.neighbor : '',
+      ...waiters.map(one => `${clean(one.name)}: ${t.work.waiting}`),
+    ]
+    const each = items.map(one =>
+      [
+        `${one.label} ${one.percent.trim()}`,
+        one.out ? `${t.runsOut} ${one.out}` : '',
+        one.unused ? t.unused.replace('{n}', String(one.unused)) : '',
+        one.reset ? say(t.quota.resets, { time: one.reset }) : '',
+        one.count ? (one.count.includes('↓') ? say(t.spoken.left, { n: one.count.replace(/^[^↓]*↓/, '') }) : one.count) : '',
+      ],
+    )
+    const cacheSaid = isCounting ? cacheText(shape).replace(/^◷ /, '') : isCold && cold ? say(t.spoken.cold, { n: shortTokens(cold, t) }) : ''
+    const wakeSaid = nextWake && isResting ? `${t.work.wake}: ${wakeLabel(nextWake.at, now, t)}` : ''
+    return [head, ...each, [cacheSaid], [wakeSaid]].map(parts => parts.filter(Boolean).join(', ')).filter(Boolean)
+  }
+
   // ---------- the rows ----------
   // the band keeps its row, so the rest never scrolls; on a short terminal the rows take the margin too
   const maxRows = (e.props.maxRows ?? 24) - (caption ? 1 : 0)
@@ -433,10 +474,20 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const { rows } = view
 
   const gaps = rowGaps(view, maxRows - 2 - rows.length)
+  const isSpoken = chosen.isSpoken && !scene
+  // a run of a bar is drawn, and says nothing read out
+  const isLine = (text: string): boolean => isSpoken && /^[━╾─┿┽┼┤┥░▒▓█·┆]+$/u.test(text)
 
   return (
     <Box flexDirection="column" marginTop={rows.length + 2 > maxRows ? 0 : 1}>
       {/* where not even the least fits, whole items go to a second row: left to shrink, they would break in the middle of their words */}
+      {isSpoken ? (
+        <Box columnGap={1} flexWrap="wrap">
+          {spokenLines().map((said, i) => (
+            <Text key={`said-${i}`}>{`${drawn(said)}.`}</Text>
+          ))}
+        </Box>
+      ) : (
       <Box columnGap={gapOf(shape)} flexWrap="wrap">
         {mark ? <Text color="suggestion">{drawn(mark)}</Text> : null}
         <Box gap="xs">
@@ -475,17 +526,19 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
             </Box>
           )
         })}
-        {cache ? <Text color={hot !== 'cache' ? undefined : isCounting ? 'warning' : 'suggestion'} dimColor={hot !== 'cache'}>{drawn(cache)}</Text> : null}
-        {wake ? <Text color={late ? 'text' : undefined} dimColor={!late}>{drawn(wake)}</Text> : null}
+        {/* what the cache holds is the context, and a wake-up has its row among what is at work */}
+        {cache ? opener('cache', 'context', <Text color={hot !== 'cache' ? undefined : isCounting ? 'warning' : 'suggestion'} dimColor={hot !== 'cache'}>{drawn(cache)}</Text>) : null}
+        {wake ? opener('wake', 'work', <Text color={late ? 'text' : undefined} dimColor={!late}>{drawn(wake)}</Text>) : null}
       </Box>
+      )}
       {caption ? (
         <Box key="caption">
-          <Text color="suggestion">{fit([{ text: `  ${caption}` }], columns).map(one => one.text).join('')}</Text>
+          <Text color="suggestion">{drawn(fit([{ text: `  ${caption}` }], columns).map(one => one.text).join(''))}</Text>
         </Box>
       ) : null}
       {rows.map((row, i) => (
         <Box key={`row-${i}`} marginTop={gaps[i] ?? 0}>
-          {row.map((one, k) =>
+          {row.filter(one => !isLine(one.text)).map((one, k) =>
             one.isDim ? (
               <Text key={`part-${k}`} dimColor>
                 {drawn(one.text)}

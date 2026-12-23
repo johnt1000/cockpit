@@ -284,7 +284,8 @@ export async function armCache($: EngineInterface): Promise<void> {
   cacheTimer = $.clock.every(COUNT_MS.moving, () => {
     aside((async () => {
       if ((await $.clock.now()) >= until) return armCache($)
-      await changeTick($, n => (n + 1) % 1_000_000)
+      // a turn takes it off the band
+      if (!mainTurn.isOpen) await changeTick($, n => (n + 1) % 1_000_000)
     })())
   })
 }

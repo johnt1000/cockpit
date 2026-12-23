@@ -4,6 +4,8 @@ import type { SharedQuota } from '../../types'
 import { hasLater, isOutdated, isSameAccount, isSameQuota, isTrusted, laterOf, readShared, stillKnown, toShared, toWindows } from '../band'
 import { playLevels } from './changes'
 import { wake } from './clock'
+import { syncAgents } from './crew'
+import { explain } from './explain'
 import { followRhythm, tidySpent } from './ledger'
 import { syncAlerts, tellLate } from './notices'
 import { arrive, isPresent, keepWatch, takeUp, tellOthers, WATCH_MS, watchPeers } from './others'
@@ -130,6 +132,9 @@ export function startFollowing($: EngineInterface): void {
   arrive()
   shareTimer?.cancel()
   shareTimer = $.clock.every(SHARE_MS, () => {
+    aside(explain($))
+    // whatever was missed of the agents: one that was stopped, or that is at work with nothing here to tell of it
+    aside(syncAgents($))
     aside(followOthers($))
     aside(tellOthers($))
   })

@@ -25,7 +25,7 @@ type Risen = { id: string; percent: number; window?: UsageWindow }
 // One at a time. Outside the full-screen mode a notice takes the place of the one on show, and of two given together only the last is read.
 const queue: string[] = []
 let isOnShow = false
-function tell($: EngineInterface, text: string): void {
+export function tell($: EngineInterface, text: string): void {
   if (isOnShow) {
     queue.push(text)
     return
@@ -45,7 +45,7 @@ async function tellNext($: EngineInterface): Promise<void> {
   if (next !== undefined) tell($, next)
 }
 
-async function mayTell($: EngineInterface): Promise<boolean> {
+export async function mayTell($: EngineInterface): Promise<boolean> {
   return chosen.hasAlerts && !(await readIsOff($))
 }
 

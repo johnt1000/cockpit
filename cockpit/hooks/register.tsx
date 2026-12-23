@@ -1,16 +1,16 @@
 import type { Register } from 'claude-code'
 
 import type { ContextUsage, UsageWindow } from '../types'
-import { answeredAt, COLD_MIN_TOKENS, compactedContext, estimateTokens, isOutdated, lastRead, loadedContext, toContextUsage, toWindows } from './band'
+import { answeredAt, COLD_MIN_TOKENS, compactedContext, estimateTokens, isOutdated, lastRead, limitsOf, loadedContext, toContextUsage, toWindows, withLimit } from './band'
 import { MESSAGES } from './i18n'
 import type { Locale } from './i18n'
 import { leftAfter, wakesOf } from './wake'
 import { agentsOf, clean, doingOf, forgiven, limitOf, NONE, noticeEnd, settled, shellLabel } from './work'
 import { changeModel, playLevels } from './session/changes'
 import { play, attend, enter, sleep } from './session/clock'
-import { detectLocale, isStilled, modelNow, refreshContextLimit } from './session/config'
+import { detectLocale, effortSet, isReadAloud, isStilled, modelNow, refreshContextLimit } from './session/config'
 import { dropContext, measureFixed, measureRequest, saveGrowth, settleLive } from './session/context'
-import { agentRunsOn, agentStarted, begun, carryOver, jobEnded, pulse, restoreCarried, restWork, resumeWork, spawned, SPAWNED_MAX, taskStarted } from './session/crew'
+import { agentRunsOn, agentStarted, aliveIds, begun, carryOver, jobEnded, pulse, restoreCarried, restWork, resumeWork, spawned, SPAWNED_MAX, taskStarted } from './session/crew'
 import { drawBand } from './session/draw'
 import { followRhythm, recordSpent, saveSpent, tidySpent } from './session/ledger'
 import { alertContext, syncAlerts } from './session/notices'
@@ -47,6 +47,8 @@ const HEARD_TOKENS = 200
 
 export const register: Register = (on, options) => {
   const canMove = options.animations !== false
+  // whether something waits for the person's answer
+  let isAsking = false
   // whether the conversation about to end goes on in a copy of itself
   let isBranching = false
   // the quota as Claude Code reported it last. It does so again with the same figures, when something else has moved
@@ -61,6 +63,7 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     const r = await next(e)
+    chosen.isSpoken = await isReadAloud($)
     chosen.isAnimated = canMove && !(await isStilled($))
     // a reload can cut an animation short
     await changeEffects($, () => [])
@@ -200,12 +203,17 @@ export const register: Register = (on, options) => {
     return { text: next ? t.command.off : t.command.on, isTextDisplayOnly: true }
   })
 
-  // Each request tells its effort. Until the next one, a level asked for by its name is the one to show; what came out of the menu, or of any
-  // other word, nobody says, and the band leaves it out. With this variable set the command changes nothing.
+  // Each request tells its effort. Until the next one, a level asked for by its name is the one to show, or the one the menu has put in the
+  // settings. What any other word made of it nobody says, and the band leaves it out. With this variable set the command changes nothing.
   on('command.run', { command: 'effort' }, async ($, e, next) => {
+    const model = (await modelNow($)) ?? ''
+    const before = await effortSet($, model)
     const r = await next(e)
     const asked = e.args.trim().toLowerCase()
-    const effort = Object.hasOwn(MESSAGES.en.effort, asked) ? asked : null
+    // the menu tells nobody what was chosen in it, and keeps it in the settings: one that has changed there is the answer. One for this session
+    // alone is not kept, and comes with the next request
+    const after = asked ? null : await effortSet($, model)
+    const effort = Object.hasOwn(MESSAGES.en.effort, asked) ? asked : after !== before ? after : null
     if (!(await $.env.get('CLAUDE_CODE_EFFORT_LEVEL'))) await save($, previous => ({ ...previous, effort }))
     return r
   })
@@ -244,6 +252,12 @@ export const register: Register = (on, options) => {
 
   // At rest, the session has no turn and no background agent left.
   on('session.state', async ($, e, next) => {
+    // answered: what the person took to do it is no time of the tool
+    if (isAsking && e.status !== 'waiting' && mainTurn.toolAt !== null) {
+      mainTurn.toolAt = await $.clock.now()
+      await changeTick($, n => (n + 1) % 1_000_000)
+    }
+    isAsking = e.status === 'waiting'
     if (e.status === 'idle') await restWork($)
     await setPresence($, toStatus(e))
     return next(e)
@@ -283,7 +297,8 @@ export const register: Register = (on, options) => {
       const tasks = e.background_tasks
       if (!e.agent_id && Array.isArray(tasks)) {
         const now = await $.clock.now()
-        await changeWork($, one => settled(one, tasks, now))
+        const alive = await aliveIds($)
+        await changeWork($, one => settled(one, tasks, now, alive))
       }
       const crons = e.session_crons
       if (!e.agent_id && Array.isArray(crons)) {
@@ -327,6 +342,7 @@ export const register: Register = (on, options) => {
         const tokens = Math.max((await readLive($)) ?? 0, (await readReading($))?.context?.tokens ?? 0)
         if (tokens > 0) gauge.anchor = tokens
       }
+      chosen.isSpoken = await isReadAloud($)
       chosen.isAnimated = canMove && !(await isStilled($))
       if (chosen.isAnimated) await enter($, 'working')
       else {
@@ -419,6 +435,7 @@ export const register: Register = (on, options) => {
     })
     mainTurn.doing = doingOf(r?.toolUses ?? [])
     mainTurn.toolAt = mainTurn.doing ? await $.clock.now() : null
+    mainTurn.tools = (r?.toolUses ?? []).map(use => use.name)
     announce($)
     return r
   })
@@ -431,6 +448,9 @@ export const register: Register = (on, options) => {
     const now = await $.clock.now()
     const before = await readReading($)
     const context = toContextUsage(e.context)
+    // another window as the band measures it, by the one in force and not by the model's alone
+    const sizeOf = (one: ContextUsage): number => withLimit(one, limitsOf({ ...before, context: one }).contextLimit).window
+    const resized = context && before?.context && sizeOf(context) !== sizeOf(before.context) ? sizeOf(before.context) : null
     // with no response since, they are those of an older one, which says nothing new. One that nobody saw come moves a figure: a window that
     // has only left the list says nothing of the others.
     const isMoved = e.rateLimits.some(w => !reported.some(one => one.kind === w.kind && one.percentUsed === w.percentUsed && one.resetsAt === w.resetsAt))
@@ -450,9 +470,9 @@ export const register: Register = (on, options) => {
       hasNoQuota: isRead ? false : hasNone || previous.hasNoQuota,
       context: context ?? (gauge.compactions > 0 || previous.context?.isEstimate ? previous.context : null),
       // another model can come with a window of another size
-      windowWas: context && previous.context && context.window !== previous.context.window ? { size: previous.context.window, at: now } : previous.windowWas,
+      windowWas: resized ? { size: resized, at: now } : previous.windowWas,
     }))
-    if (chosen.isAnimated && context && before?.context && context.window !== before.context.window) await play($, { kind: 'glint', id: 'context', startedAt: now })
+    if (chosen.isAnimated && resized) await play($, { kind: 'glint', id: 'context', startedAt: now })
     // a figure is back: stop the fall to the estimate
     if (context) await changeEffects($, list => list.filter(one => one.kind !== 'level' || one.id !== 'context' || one.to > one.from))
     const after = await readReading($)

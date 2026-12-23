@@ -29,7 +29,7 @@ import type { Timer } from './state'
 // One clock for every animation. It runs only while something moves. Effects carry when they started, and the drawing works out the frame.
 
 let ticker: Timer | null = null
-// with the animations off, the band is drawn once a minute while agents work
+// with the animations off, the band is drawn once a minute while agents work or a turn is open
 let slowTicker: Timer | null = null
 const SLOW_MS = 60_000
 let wakes = 0
@@ -127,7 +127,7 @@ async function advance($: EngineInterface): Promise<void> {
     const hasAgents = agentsOf(jobs).length > 0
     if (isBusy || (hasAgents && chosen.isAnimated) || step !== null || running.length > 0 || seen !== wakes) return
     sleep()
-    if (hasAgents) attend($)
+    if (hasAgents || mainTurn.isOpen) attend($)
   } finally {
     isAdvancing = false
   }

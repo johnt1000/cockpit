@@ -134,3 +134,8 @@ test('the click on the quota shows where it stands before what was used of it', 
   expect(quota > 0 && tokens > quota).toBe(true)
   await ui.unmount()
 })
+
+test('a window that has just opened has no end to foretell', () => {
+  const rows = linesOf(quotaRows([windowOf('five_hour', 3, 4.9), windowOf('seven_day', 5, 162)], null, MESSAGES.en, NOW, 100, null))
+  expect(rows.some(row => /ends at/.test(row))).toBe(false)
+})

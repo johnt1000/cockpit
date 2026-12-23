@@ -8,7 +8,7 @@ import { isHeld } from './peers'
 // Pure logic of what goes on beside the conversation: agents, workflows, background shells and monitors.
 
 export const NONE: Work = { jobs: [], failed: [], from: null, since: 0 }
-const GRACE_MS = 2_000
+export const GRACE_MS = 2_000
 const QUIET_MS = 300_000
 // the band speaks of it later than the rows do
 const QUIET_ON_BAND_MS = 600_000
@@ -68,13 +68,14 @@ export const forgiven = (w: Work): Work => (w.failed.length ? { ...w, failed: []
 
 // The list of background tasks, drawn up as a turn ends, has the last word: what it leaves out is over.
 // It names a workflow but not its agents, and may miss what began as it was drawn up.
-export function settled(w: Work, tasks: readonly { id: string; type: string; description: string; command?: string; name?: string }[], now: number): Work {
+export function settled(w: Work, tasks: readonly { id: string; type: string; description: string; command?: string; name?: string }[], now: number, alive: ReadonlySet<string> | null = null): Work {
   const listed = new Set(tasks.map(task => task.id))
   const hasRun = tasks.some(task => task.type === 'workflow')
   const stays = (job: Job | undefined, depth = 0): boolean =>
     job !== undefined &&
     depth < 9 &&
     (listed.has(job.id) ||
+      (job.kind === 'agent' && alive?.has(job.id) === true) ||
       (job.startedAt !== null && now - job.startedAt < GRACE_MS) ||
       (job.runId !== undefined && hasRun) ||
       (job.parentId !== undefined && stays(w.jobs.find(j => j.id === job.parentId), depth + 1)))
@@ -201,6 +202,7 @@ export function doingOf(toolUses: readonly { name: string; input?: unknown }[]):
 
 // ---------- the rows ----------
 
+// on a wide terminal a third of it, up to twice as much
 const LABEL_MAX = 28
 const TOOL_MAX = 12
 // kept wide, so that the figures stay in place as the words change
@@ -288,7 +290,7 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
   const besideTool = (one: Row) => (one.tool ? tool + (one.words || one.suffix ? 2 : 0) : 0)
   const words = Math.min(DOING.max, Math.max(0, ...all.map(one => besideTool(one) + cellWidth(one.words + one.suffix))))
   const doing = Math.max(DOING.usual, words)
-  const label = Math.min(LABEL_MAX, Math.floor(columns * 0.4), widest(one => one.label))
+  const label = Math.min(Math.max(LABEL_MAX, Math.min(LABEL_MAX * 2, Math.floor(columns / 3))), Math.floor(columns * 0.4), widest(one => one.label))
   const full = {
     model: widest(one => one.model) && 2 + widest(one => one.model),
     time: all.some(one => one.time) ? 2 + FIGURE : 0,
@@ -379,16 +381,21 @@ export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: read
 // ---------- the turn of the conversation ----------
 
 // What the band says of a response that takes its time: that nothing has come for a while, the tool it waits for, or how long it has been at it.
-export type Turn = { isOpen: boolean; doing: Doing | null; startedAt: number; heardAt: number; isStreaming: boolean; toolAt: number | null }
+export type Turn = { isOpen: boolean; doing: Doing | null; startedAt: number; heardAt: number; isStreaming: boolean; toolAt: number | null; tools?: readonly string[] }
 const TURN_LONG_MS = 60_000
 const SILENCE_MS = 30_000
+// a model can think for a good while with nothing told of it: only well past that is it worth a color
+const SILENCE_LONG_MS = 3 * 60_000
 // these wait for the person, or are counted on their own
 const NOT_WAITED = /^(Agent|Task|Workflow|AskUserQuestion|ExitPlanMode|EnterPlanMode)$/
 export function turnSign(turn: Turn, now: number): { text: string; isQuiet: boolean; isLong: boolean } | null {
   if (!turn.isOpen) return null
   const quiet = now - turn.heardAt
-  if (turn.isStreaming && quiet >= SILENCE_MS) return { text: `… ${age(quiet)}`, isQuiet: true, isLong: quiet >= TURN_LONG_MS }
-  const tool = turn.doing?.tool ?? ''
+  if (turn.isStreaming && quiet >= SILENCE_MS) return { text: `… ${age(quiet)}`, isQuiet: true, isLong: quiet >= SILENCE_LONG_MS }
+  // of several at once nothing tells which is still running
+  const { tools = [] } = turn
+  const tool = tools.length > 1 ? '' : (turn.doing?.tool ?? '')
+  if (turn.toolAt !== null && tools.some(name => NOT_WAITED.test(name))) return null
   if (turn.toolAt !== null && tool && !NOT_WAITED.test(tool) && now - turn.toolAt >= TURN_LONG_MS) return { text: `${tool} ${age(now - turn.toolAt)}`, isQuiet: false, isLong: false }
   if (turn.toolAt !== null && NOT_WAITED.test(tool)) return null
   return now - turn.startedAt >= TURN_LONG_MS ? { text: age(now - turn.startedAt), isQuiet: false, isLong: false } : null

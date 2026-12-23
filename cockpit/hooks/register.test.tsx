@@ -1877,28 +1877,20 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
 
   expect(await run('demo')).toBe(MESSAGES.en.command.demo)
   const shows: Record<SceneName, RegExp[]> = {
-    opening: [/^▶ demo 1:\d\d$/, /^~34%$/, /^~45%$/],
     rest: [/^34%$/, /^45%$/],
-    response: [/^~\d\d\.\dk\/400k$/],
-    rise: [/^48%$/, /^↑14$/],
-    pace: [/^62%$/, /^⚠ (out |\d+ min$)/, /^↺ /],
-    seventy: [/^72%$/],
-    ninety: [/^91%$/],
+    response: [/^~\d\d\.\dk\/400k$/, /^2m$/],
+    pace: [/^72%$/, /^⚠ (out |\d+ min$)/, /^↺ /],
     spent: [/^━+╾?$/, /^↺ /],
     fresh: [/^✦$/, /^\s3%$/],
     unused: [/^◌ ~45% will go unused$/],
     cache: [/^◷ cache 0:0\d · 89k$/],
     cold: [/^❄ cache 89k$/],
     tight: [/^⚠ ↓8k$/, /^83%$/],
-    compacting: [new RegExp(`^${MESSAGES.en.compacting}$`)],
-    compacted: [/^~56\.0k\/400k$/],
-    agents: [/^×3$/, /^ ⚠ 12m$/, /^✗1$/],
-    waiting: [/^◆ storefront$/],
-    rows: [/3 agents · 1 shell/, /^⚠$/, /^▪$/, /^◆$/, /^▸$/, /Review the change/, /Dev server/, /storefront/, /^tools/],
+    waiting: [/^◆ storefront$/, /^⇄$/],
+    rows: [/^×3$/, /^ ⚠ 12m$/, /^✗1$/, /3 agents · 1 shell/, /^⚠$/, /^▪$/, /^◆$/, /^▸$/, /Review the change/, /Dev server/, /storefront/, /^tools/],
     lens: [/System tools ~14k/, /^┆$/],
     spend: [/Opus 5\.5/, /6\.1M/],
     wake: [/^☾ ~/, /wakes by itself · repeats/],
-    model: [/^Sonnet 5\.5$/, /^❄ cache 56k$/],
   }
   let at = 0
   const missing: string[] = []
@@ -1919,7 +1911,7 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
 
   // asked for again, a message of the person or a turn ends it at once
   await run('demo')
-  expect(await text(/^~34%$/)).toBe('~34%')
+  expect(await text(/^34%$/)).toBe('34%')
   expect(await run('demo')).toBe(MESSAGES.en.command.demoOver)
   expect(await text(/^50%$/)).toBe('50%')
   await run('demo')
@@ -1928,9 +1920,9 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
   // and it plays over a band that is off
   await run('off')
   await run('demo')
-  expect(await text(/^~34%$/)).toBe('~34%')
+  expect(await text(/^34%$/)).toBe('34%')
   await run('demo')
-  expect(await text(/^~34%$/)).toBe(undefined)
+  expect(await text(/^34%$/)).toBe(undefined)
 })
 
 test('a command leaves the demo playing, and a message of the person ends it', async ($, on) => {

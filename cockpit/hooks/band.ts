@@ -594,9 +594,9 @@ export function morphStep(effect: { startedAt: number }, now: number): number {
   return Math.min(MORPH_STEPS - 1, Math.max(0, Math.floor((now - effect.startedAt) / 100)))
 }
 
-// What a narrow band gives up, one after the other: the next wake-up, token counts and wording, the word of the effort, whose sign stays,
-// the reset time of the week, then the others, the name of a session that waits, bars, what each window rose by, and at last the reset beside a ⚠: that of the week first, then
-// that of a window that comes back sooner. What warns stays, in fewer words.
+// What a narrow band gives up, one after the other: the wider space, the next wake-up, token counts and wording, half a dozen cells of the bars,
+// the resets, the name of the session that waits, the bars, what a window rose by, and the reset beside a warning, that of the week first.
+// What warns stays, in fewer words.
 const GIVEN_UP = ['air', 'wake', 'words', 'longBars', 'weekResets', 'resets', 'names', 'bars', 'rises', 'weekOutReset', 'outReset'] as const
 export type Fit = Record<(typeof GIVEN_UP)[number], boolean>
 const without = (n: number): Fit => Object.fromEntries(GIVEN_UP.map((name, i) => [name, i >= n])) as Fit
