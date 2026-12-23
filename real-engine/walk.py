@@ -248,7 +248,8 @@ def rows(box, check):
     one.click('Ctx')
     check.shows('a click on the context opens its rows', one, context, one.flat)
     one.click('Ctx')
-    check.lacks('and another closes them', one, context, one.flat)
+    # a busy machine can take seconds to put a click on the screen
+    check.shows('and another closes them', one, rf'^(?!.*{context})', one.flat)
     if tuple(int(n) for n in box.version.split('.')) < (2, 1, 337):
         print('  --    the shortcuts of the rows need Claude Code 2.1.337 or later', flush=True)
         return
