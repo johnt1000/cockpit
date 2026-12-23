@@ -212,7 +212,7 @@ test('back from days away, the band warns by the plain average', { options: { an
   on('session.id', () => ({ value: 'mine' }))
   const { text } = await open($, on, { context: ROOM })
   await reading($, [five(10), week(65, 118.9)])
-  expect(await text(/⚠/)).toMatch(/^⚠ out /)
+  expect(await text(/⚠/)).toMatch(/^⚠ (out |\d+ min$)/)
 })
 
 test('the hours of work counted for less than a week say nothing yet', { options: { animations: false } }, async ($, on) => {
@@ -221,7 +221,7 @@ test('the hours of work counted for less than a week say nothing yet', { options
   on('session.id', () => ({ value: 'mine' }))
   const { text } = await open($, on, { context: ROOM })
   await reading($, [five(10), week(88, 34.9)])
-  expect(await text(/⚠/)).toMatch(/^⚠ out /)
+  expect(await text(/⚠/)).toMatch(/^⚠ (out |\d+ min$)/)
 })
 
 // ---------- the week, as in the last day ----------
@@ -298,7 +298,7 @@ test('what the week stood at goes from one session to the next, each account wit
   const { text } = await open($, on, { context: ROOM })
   await reading($, [five(10), week(62, 60)])
   // 42 points in a day, with 38 left
-  expect(await text(/⚠/)).toMatch(/^⚠ out /)
+  expect(await text(/⚠/)).toMatch(/^⚠ (out |\d+ min$)/)
   // what is over, cannot be read or is dated ahead leaves, and that of the other account stays
   expect((held.trail as { percent: number }[]).map(it => it.percent)).toEqual([80, 20, 24, 45, 62])
 })
@@ -402,7 +402,7 @@ test('the band warns of a burst by its own readings and by those of the others',
     else held.quota = { at: now + 1, windows: [five(percent, 2), week(40)] }
     await clock.advance(5 * MIN)
   }
-  expect(await text(/⚠/)).toMatch(/^⚠ out /)
+  expect(await text(/⚠/)).toMatch(/^⚠ (out |\d+ min$)/)
   expect(toasts.length).toBe(1)
   expect(toasts[0]).toMatch(/^5h runs out .* at this pace, before it resets /)
   // what is shared with the others is the figure alone
@@ -604,7 +604,7 @@ test('a machine that slept with its timers stopped has the figures of the moment
   const { text, clock, session } = await open($, beneath, { context: ROOM, promptCache })
   await reading($, [five(92, 2), week(40)])
   await clock.advance(MIN)
-  expect([await text(/^92%$/), await text(/⚠/), await text(/❄/)]).toEqual(['92%', expect.stringMatching(/^⚠ out/), undefined])
+  expect([await text(/^92%$/), await text(/⚠/), await text(/❄/)]).toEqual(['92%', expect.stringMatching(/^⚠ (out |\d+ min$)/), undefined])
   // eight hours with the lid closed
   wall.ahead = 8 * HOUR
   session.promptCache = { ...promptCache, isWarm: false }
@@ -917,7 +917,7 @@ test('the spend limit of a gateway has a name in every language, and is warned o
     await reading($, [limit(percent)])
   }
   expect(await text(/^Limit$/)).toBe('Limit')
-  expect(await text(/⚠/)).toMatch(/^⚠ out /)
+  expect(await text(/⚠/)).toMatch(/^⚠ (out |\d+ min$)/)
   expect(toasts[0]).toMatch(/^Limit runs out /)
   // past the end, which this one can be: until when is all there is to say
   await reading($, [limit(112)])

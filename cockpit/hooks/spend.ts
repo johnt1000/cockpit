@@ -96,6 +96,16 @@ export function sumSpent(all: readonly Spent[], starts: readonly number[], nameO
     .sort((a, b) => last(b) - last(a) || a.name.localeCompare(b.name))
 }
 
+// The part one session has in what all of them used since `start`, by weight, from 0 to 100; null with nothing used. Where an older version of the
+// mod wrote some of it, with no weight, it goes by the tokens.
+export function shareOf(mine: readonly Spent[], all: readonly Spent[], start: number): number | null {
+  const isIn = (one: Spent): boolean => one.at >= slotOf(start)
+  const isWeighed = all.every(one => !isIn(one) || one.load !== undefined)
+  const sum = (list: readonly Spent[]): number => list.filter(isIn).reduce((n, one) => n + (isWeighed ? (one.load ?? 0) * familyWeight(one.model) : one.fresh), 0)
+  const total = sum(all)
+  return total > 0 ? Math.min(100, (sum(mine) / total) * 100) : null
+}
+
 // the same cells as the bars on the band
 const BAR = CELLS
 

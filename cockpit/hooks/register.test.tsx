@@ -875,7 +875,7 @@ test('an idle band never names a moment already past as the one a window runs ou
     await clock.advance(60_000)
     const now = NOW + minute * 60_000
     const label = await text(/⚠/)
-    const ahead = Array.from({ length: 103 - minute }, (_, i) => `⚠ out ${timeLabel(now + i * 60_000, now, MESSAGES.en)}`)
+    const ahead = Array.from({ length: 103 - minute }, (_, i) => (i > 60 ? `⚠ out ${timeLabel(now + i * 60_000, now, MESSAGES.en)}` : `⚠ ${Math.max(1, i)} min`))
     if (label !== undefined) expect(ahead).toContain(label)
     if (label !== shown) redraws += 1
     shown = label
@@ -1607,8 +1607,10 @@ test('the quota opens what each model used, over every session of the machine', 
   expect(held['spend:mine']).toBe(undefined)
   await click('five_hour')
   expect((held['spend:mine'] as Spent[]).map(one => one.fresh)).toEqual([600_000])
-  expect(await text(/machine/)).toMatch(/^ {2}tokens by model since /)
-  expect(await text(/ 5h/)).toMatch(/^ {4}5h +$/)
+  // where each window stands comes first, and the part of this session in the 5 hours: by the tokens, since one of them has no weight
+  expect(await text(/this session/)).toBe('  this session: ~67% of what this machine used in the 5 hours')
+  expect(await text(/tokens by model/)).toMatch(/^ {2}tokens by model since /)
+  expect(await text(/^ {4}5h/)).toMatch(/^ {4}5h +$/)
   expect(await text(/^600k$/)).toBe('600k')
   // the week reaches further back
   expect(await text(/^9\.6M$/)).toBe('9.6M')
@@ -1878,10 +1880,10 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
     rest: [/^34%$/, /^45%$/],
     response: [/^~\d\d\.\dk\/400k$/],
     rise: [/^48%$/, /^↑14$/],
-    pace: [/^62%$/, /^⚠ out/, /^↺ /],
+    pace: [/^62%$/, /^⚠ (out |\d+ min$)/, /^↺ /],
     seventy: [/^72%$/],
     ninety: [/^91%$/],
-    spent: [/^100%$/, /^━{6}$/, /^↺ /],
+    spent: [/^━+╾?$/, /^↺ /],
     fresh: [/^✦$/, /^\s3%$/],
     unused: [/^◌ ~45% will go unused$/],
     cache: [/^◷ cache 0:0\d · 89k$/],
@@ -2135,7 +2137,7 @@ test('with plain symbols nothing on the band asks for more than a keyboard has',
   await open($, on, { context: ROOM, rateLimits: [{ kind: 'five_hour', percentUsed: 85, resetsAt: at(2 * HOUR) }, { kind: 'seven_day', percentUsed: 40, resetsAt: at(84 * HOUR) }] })
   const ui = await $.ui.mount(bandAt(120))
   const line = (await screenOf(ui)).at(-1) ?? ''
-  expect(line).toMatch(/^\* Opus 5\.5 3 +5h [=|-]{6} 85% ! out /)
+  expect(line).toMatch(/^\* Opus 5\.5 3 +5h [=|-]{6} 85% ! (out |\d+ min )/)
   expect(/^[ -~\u00a0]+$/.test(line)).toBe(true)
   await ui.unmount()
 })

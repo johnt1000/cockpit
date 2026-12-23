@@ -21,6 +21,8 @@ export type Messages = {
   runsOut: string
   // what the week is on course to leave unused at its reset
   unused: string
+  // a 5-hour window nobody has used yet has no end: it begins with a message
+  unstarted: string
   // in place of the token count while the conversation is compacted
   compacting: string
   // the prompt cache countdown
@@ -40,6 +42,8 @@ export type Messages = {
   counts: { agent: [string, string]; shell: [string, string]; monitor: [string, string]; workflow: [string, string] }
   // the rows of what each model used
   spend: { since: string; empty: string }
+  // the rows of the quota, above them
+  quota: { ends: string; resets: string; mine: string }
   // /cockpit, and what it answers
   command: { description: string; on: string; off: string; usage: string; keys: string; demo: string; demoOver: string }
   // one line for each scene of the demo
@@ -61,6 +65,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     spendLimit: 'Limit',
     runsOut: 'out',
     unused: '~{n}% will go unused',
+    unstarted: 'starts with your next message',
     compacting: 'compacting',
     cache: 'cache',
     quotaPending: 'Quota: shows up after the first response',
@@ -72,6 +77,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     work: { empty: 'nothing running', failed: 'failed', thinking: 'thinking', shell: 'shell', monitor: 'monitor', workflow: 'workflow', done: 'finished', waiting: 'waiting for you', others: 'other sessions', wake: 'wakes by itself', repeats: 'repeats' },
     counts: { agent: ['{n} agent', '{n} agents'], shell: ['{n} shell', '{n} shells'], monitor: ['{n} monitor', '{n} monitors'], workflow: ['{n} workflow', '{n} workflows'] },
     spend: { since: 'tokens by model since {time}, on this machine', empty: 'nothing recorded yet' },
+    quota: { ends: 'ends at ~{n}%', resets: 'resets {time}', mine: 'this session: ~{n}% of what this machine used in the 5 hours' },
     command: { description: 'Turn the cockpit band on or off, or play its demo', on: 'Band on.', off: 'Band off. To bring it back: /cockpit on', usage: 'Usage: /cockpit [on|off|demo]', keys: 'Rows under the band: ctrl+x, then j (what is at work), l (what fills the context) or u (what each model used). Claude Code 2.1.337 or later.', demo: 'Made-up figures for a minute and a half, to show what the band says. Esc ends it.', demoOver: 'Demo over: the band shows this session again.' },
     demo: {
       opening: 'A new session: ~ marks the last quota read, until it responds',
@@ -111,6 +117,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     spendLimit: 'Limite',
     runsOut: 'acaba',
     unused: 'vão sobrar ~{n}%',
+    unstarted: 'começa na próxima mensagem',
     compacting: 'compactando',
     cache: 'cache',
     quotaPending: 'Cota: aparece depois da primeira resposta',
@@ -122,6 +129,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     work: { empty: 'nada rodando', failed: 'falhou', thinking: 'pensando', shell: 'shell', monitor: 'monitor', workflow: 'workflow', done: 'terminou', waiting: 'esperando você', others: 'outras sessões', wake: 'acorda sozinha', repeats: 'se repete' },
     counts: { agent: ['{n} agente', '{n} agentes'], shell: ['{n} shell', '{n} shells'], monitor: ['{n} monitor', '{n} monitores'], workflow: ['{n} workflow', '{n} workflows'] },
     spend: { since: 'tokens por modelo desde {time}, nesta máquina', empty: 'nada registrado ainda' },
+    quota: { ends: 'termina em ~{n}%', resets: 'renova {time}', mine: 'esta sessão: ~{n}% do que esta máquina usou nas 5 horas' },
     command: { description: 'Liga ou desliga a faixa do cockpit, ou mostra a demo', on: 'Faixa ligada.', off: 'Faixa desligada. Para voltar: /cockpit on', usage: 'Uso: /cockpit [on|off|demo]', keys: 'Linhas embaixo da faixa: ctrl+x, depois j (o que está rodando), l (o que enche o contexto) ou u (o que cada modelo usou). Claude Code 2.1.337 ou mais novo.', demo: 'Números de exemplo por um minuto e meio, para mostrar o que a faixa diz. Esc encerra.', demoOver: 'Demo encerrada: a faixa voltou a mostrar esta sessão.' },
     demo: {
       opening: 'Sessão nova: ~ marca a última cota lida, até a primeira resposta',
@@ -161,6 +169,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     spendLimit: 'Límite',
     runsOut: 'se agota',
     unused: 'sobrarán ~{n}%',
+    unstarted: 'empieza con tu próximo mensaje',
     compacting: 'compactando',
     cache: 'caché',
     quotaPending: 'Cuota: aparece tras la primera respuesta',
@@ -172,6 +181,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     work: { empty: 'nada en curso', failed: 'falló', thinking: 'pensando', shell: 'shell', monitor: 'monitor', workflow: 'workflow', done: 'terminó', waiting: 'te espera', others: 'otras sesiones', wake: 'despierta sola', repeats: 'se repite' },
     counts: { agent: ['{n} agente', '{n} agentes'], shell: ['{n} shell', '{n} shells'], monitor: ['{n} monitor', '{n} monitores'], workflow: ['{n} workflow', '{n} workflows'] },
     spend: { since: 'tokens por modelo desde {time}, en esta máquina', empty: 'nada registrado aún' },
+    quota: { ends: 'termina en ~{n}%', resets: 'se renueva {time}', mine: 'esta sesión: ~{n}% de lo que esta máquina usó en las 5 horas' },
     command: { description: 'Activa o desactiva la banda de cockpit, o muestra la demo', on: 'Banda activada.', off: 'Banda desactivada. Para volver a mostrarla: /cockpit on', usage: 'Uso: /cockpit [on|off|demo]', keys: 'Filas bajo la banda: ctrl+x, y luego j (lo que está en curso), l (lo que llena el contexto) o u (lo que usó cada modelo). Claude Code 2.1.337 o posterior.', demo: 'Cifras de ejemplo durante un minuto y medio, para mostrar lo que dice la banda. Esc la termina.', demoOver: 'Demo terminada: la banda vuelve a mostrar esta sesión.' },
     demo: {
       opening: 'Sesión nueva: ~ marca la última cuota leída, hasta la respuesta',
@@ -211,6 +221,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     spendLimit: 'Plafond',
     runsOut: 'épuisé',
     unused: 'restera ~{n}%',
+    unstarted: 'démarre au prochain message',
     compacting: 'compactage',
     cache: 'cache',
     quotaPending: 'Quota : s’affiche après la première réponse',
@@ -222,6 +233,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     work: { empty: 'rien en cours', failed: 'échec', thinking: 'réfléchit', shell: 'shell', monitor: 'moniteur', workflow: 'workflow', done: 'terminé', waiting: 'vous attend', others: 'autres sessions', wake: 'se réveille seule', repeats: 'se répète' },
     counts: { agent: ['{n} agent', '{n} agents'], shell: ['{n} shell', '{n} shells'], monitor: ['{n} moniteur', '{n} moniteurs'], workflow: ['{n} workflow', '{n} workflows'] },
     spend: { since: 'tokens par modèle depuis {time}, sur cet ordinateur', empty: 'rien d’enregistré' },
+    quota: { ends: 'finit à ~{n}%', resets: 'réinitialisé {time}', mine: 'cette session : ~{n}% de ce que cet ordinateur a utilisé sur 5 heures' },
     command: { description: 'Active ou désactive le bandeau cockpit, ou lance sa démo', on: 'Bandeau activé.', off: 'Bandeau désactivé. Pour le rétablir : /cockpit on', usage: 'Utilisation : /cockpit [on|off|demo]', keys: 'Lignes sous le bandeau : ctrl+x, puis j (ce qui est en cours), l (ce qui remplit le contexte) ou u (ce que chaque modèle a utilisé). Claude Code 2.1.337 ou plus récent.', demo: 'Des chiffres d’exemple pendant une minute et demie, pour montrer ce que dit le bandeau. Échap l’arrête.', demoOver: 'Démo terminée : le bandeau affiche de nouveau cette session.' },
     demo: {
       opening: 'Nouvelle session : ~ est le dernier quota lu, jusqu’à la réponse',
@@ -261,6 +273,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     spendLimit: 'Limit',
     runsOut: 'leer',
     unused: 'bleiben ~{n}%',
+    unstarted: 'beginnt mit der nächsten Nachricht',
     compacting: 'wird komprimiert',
     cache: 'Cache',
     quotaPending: 'Kontingent: erscheint nach der ersten Antwort',
@@ -272,6 +285,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     work: { empty: 'nichts läuft', failed: 'fehlgeschlagen', thinking: 'denkt nach', shell: 'Shell', monitor: 'Monitor', workflow: 'Workflow', done: 'fertig', waiting: 'wartet auf dich', others: 'andere Sitzungen', wake: 'wacht von selbst auf', repeats: 'wiederholt sich' },
     counts: { agent: ['{n} Agent', '{n} Agenten'], shell: ['{n} Shell', '{n} Shells'], monitor: ['{n} Monitor', '{n} Monitore'], workflow: ['{n} Workflow', '{n} Workflows'] },
     spend: { since: 'Tokens je Modell seit {time}, auf diesem Gerät', empty: 'noch nichts erfasst' },
+    quota: { ends: 'endet bei ~{n}%', resets: 'zurückgesetzt {time}', mine: 'diese Sitzung: ~{n}% der Nutzung dieses Geräts in den 5 Stunden' },
     command: { description: 'Schaltet die cockpit-Leiste ein oder aus oder startet die Demo', on: 'Leiste eingeschaltet.', off: 'Leiste ausgeschaltet. Wieder einschalten: /cockpit on', usage: 'Verwendung: /cockpit [on|off|demo]', keys: 'Zeilen unter der Leiste: ctrl+x, dann j (was gerade läuft), l (was den Kontext füllt) oder u (was jedes Modell verbraucht hat). Ab Claude Code 2.1.337.', demo: 'Anderthalb Minuten lang Beispielwerte, die zeigen, was die Leiste anzeigt. Esc beendet die Demo.', demoOver: 'Demo beendet: Die Leiste zeigt wieder diese Sitzung.' },
     demo: {
       opening: 'Neue Sitzung: ~ zeigt bis zur Antwort den letzten Kontingentstand',
@@ -311,6 +325,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     spendLimit: '支出枠',
     runsOut: '枯渇',
     unused: '余る見込み ~{n}%',
+    unstarted: '次のメッセージで開始',
     compacting: '圧縮中',
     cache: 'キャッシュ',
     quotaPending: '使用量：最初の応答後に表示されます',
@@ -322,6 +337,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     work: { empty: '実行中なし', failed: '失敗', thinking: '思考中', shell: 'シェル', monitor: 'モニター', workflow: 'ワークフロー', done: '完了', waiting: '入力待ち', others: '他のセッション', wake: '自動で再開', repeats: '繰り返し' },
     counts: { agent: ['エージェント {n}', 'エージェント {n}'], shell: ['シェル {n}', 'シェル {n}'], monitor: ['モニター {n}', 'モニター {n}'], workflow: ['ワークフロー {n}', 'ワークフロー {n}'] },
     spend: { since: 'モデル別トークン、{time} から、このマシンのみ', empty: 'まだ記録なし' },
+    quota: { ends: '最終見込み ~{n}%', resets: 'リセット {time}', mine: 'このセッション：このマシンの5時間の使用量の約 {n}%' },
     command: { description: 'cockpit バーの表示を切り替え、またはデモを再生します', on: 'バーを表示しました。', off: 'バーを非表示にしました。戻すには /cockpit on', usage: '使い方: /cockpit [on|off|demo]', keys: 'バーの下の行：ctrl+x のあと j（実行中のもの）、l（コンテキストの内訳）、u（モデル別の使用量）。Claude Code 2.1.337 以降。', demo: 'バーの表示内容を、サンプルの数値で1分半お見せします。Esc で終了します。', demoOver: 'デモを終了しました。バーはこのセッションの表示に戻りました。' },
     demo: {
       opening: '新しいセッション：最初の応答まで ~ は最後に読んだ使用枠です',
@@ -361,6 +377,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     spendLimit: '限额',
     runsOut: '耗尽',
     unused: '预计剩余 ~{n}%',
+    unstarted: '从下一条消息开始计时',
     compacting: '压缩中',
     cache: '缓存',
     quotaPending: '额度：首次回复后显示',
@@ -372,6 +389,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     work: { empty: '没有运行中的任务', failed: '失败', thinking: '思考中', shell: 'shell', monitor: '监视器', workflow: '工作流', done: '已完成', waiting: '等待你', others: '其他会话', wake: '自动唤醒', repeats: '重复' },
     counts: { agent: ['{n} 个代理', '{n} 个代理'], shell: ['{n} 个 shell', '{n} 个 shell'], monitor: ['{n} 个监视器', '{n} 个监视器'], workflow: ['{n} 个工作流', '{n} 个工作流'] },
     spend: { since: '各模型 token，{time} 起，仅本机', empty: '暂无记录' },
+    quota: { ends: '预计用到 ~{n}%', resets: '{time} 重置', mine: '本会话：约占本机 5 小时用量的 {n}%' },
     command: { description: '开启或关闭 cockpit 条带，或播放演示', on: '条带已开启。', off: '条带已关闭。恢复显示：/cockpit on', usage: '用法：/cockpit [on|off|demo]', keys: '条带下方的行：按 ctrl+x，再按 j（运行中的任务）、l（上下文的内容）或 u（各模型用量）。需要 Claude Code 2.1.337 或更高版本。', demo: '用示例数字演示一分半钟，展示条带显示的内容。按 Esc 结束。', demoOver: '演示结束：条带已恢复显示本会话。' },
     demo: {
       opening: '新会话：首次回复前，~ 表示上次读到的额度',
@@ -411,6 +429,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     spendLimit: '지출 한도',
     runsOut: '소진',
     unused: '미사용 예상 ~{n}%',
+    unstarted: '다음 메시지부터 시작',
     compacting: '압축 중',
     cache: '캐시',
     quotaPending: '사용량: 첫 응답 후 표시됩니다',
@@ -422,6 +441,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     work: { empty: '실행 중인 작업 없음', failed: '실패', thinking: '생각 중', shell: '셸', monitor: '모니터', workflow: '워크플로', done: '완료', waiting: '입력 대기', others: '다른 세션', wake: '스스로 깨어남', repeats: '반복' },
     counts: { agent: ['에이전트 {n}', '에이전트 {n}'], shell: ['셸 {n}', '셸 {n}'], monitor: ['모니터 {n}', '모니터 {n}'], workflow: ['워크플로 {n}', '워크플로 {n}'] },
     spend: { since: '모델별 토큰, {time}부터, 이 기기만', empty: '아직 기록 없음' },
+    quota: { ends: '예상 종료 ~{n}%', resets: '{time} 초기화', mine: '이 세션: 이 기기가 5시간 동안 쓴 양의 약 {n}%' },
     command: { description: 'cockpit 밴드를 켜거나 끄거나 데모를 보여 줍니다', on: '밴드를 켰습니다.', off: '밴드를 껐습니다. 다시 켜기: /cockpit on', usage: '사용법: /cockpit [on|off|demo]', keys: '밴드 아래의 행: ctrl+x 다음에 j(실행 중인 작업), l(컨텍스트 구성) 또는 u(모델별 사용량). Claude Code 2.1.337 이상.', demo: '밴드가 무엇을 알려 주는지 예시 수치로 1분 30초간 보여 줍니다. Esc로 끝냅니다.', demoOver: '데모가 끝났습니다. 밴드가 다시 이 세션을 보여 줍니다.' },
     demo: {
       opening: '새 세션: 첫 응답 전까지 ~는 마지막으로 읽은 한도입니다',

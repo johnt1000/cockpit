@@ -4,7 +4,7 @@ import type { ModelSpend, Reading, Seen, Spend, UsageWindow } from '../../types'
 import { isAhead, modelName, RISE_VISIBLE_MS } from '../band'
 import { resetTime, SLOT_MS, WEEK_MS, withStep } from '../pace'
 import { isSilent, PEER_PREFIX, readPeer } from '../peers'
-import { isSpendWindow, readSpent, SPEND_PREFIX, sumSpent, toSpent, windowStart, withSpent } from '../spend'
+import { isSpendWindow, readSpent, shareOf, SPEND_PREFIX, sumSpent, toSpent, windowStart, withSpent } from '../spend'
 import type { Spent } from '../spend'
 import { isPresent } from './others'
 import { aside, changeRhythm, messagesFor, readReading, readRhythm } from './state'
@@ -143,6 +143,15 @@ export async function followRhythm($: EngineInterface, before: Reading | null, a
   }
 }
 
+// What this session wrote down. The rows open without it as well.
+async function readMine($: EngineInterface): Promise<Spent[] | null> {
+  try {
+    return readSpent(await $.store.get(`${SPEND_PREFIX}${await $.session.id()}`))
+  } catch {
+    return null
+  }
+}
+
 export async function measureSpend($: EngineInterface): Promise<Spend | null> {
   const data = await readReading($)
   const windows = data?.windows.filter(w => isSpendWindow(w.kind)) ?? []
@@ -154,7 +163,11 @@ export async function measureSpend($: EngineInterface): Promise<Spend | null> {
     const all = await readAll($, now)
     const since = await $.store.get('spendSince')
     const t = messagesFor(data)
+    const five = windows.findIndex(w => w.kind === 'five_hour')
+    const own = five < 0 ? null : await readMine($)
+    const mine = own && shareOf(own, all, starts[five] ?? now)
     return {
+      mine,
       windows: windows.map(w => w.kind),
       from: Math.max(Math.min(...starts), typeof since === 'number' ? since : 0),
       models: withRise(sumSpent(all, starts, id => modelName(id, t)), now),

@@ -85,4 +85,10 @@ export const leftAfter = (wakes: readonly Wake[], now: number, isStopped: boolea
 // When one leaves the band if no turn came of it: nothing tells a mod that a wake-up was cancelled.
 export const goneAt = (one: Wake): number => one.at + (one.isRecurring ? LATE_MS : MINUTE_MS)
 
+// How long past its time one that repeats is, from a minute on; it may start up to half an hour late.
+export const lateBy = (one: Wake, now: number): number => (one.isRecurring && now - one.at >= MINUTE_MS ? now - one.at : 0)
+
+// When what the band says of one changes by the clock alone: each minute it is late, and as it leaves.
+export const nextStep = (one: Wake, now: number): number => (one.isRecurring ? Math.min(goneAt(one), one.at + Math.max(1, Math.floor((now - one.at) / MINUTE_MS) + 1) * MINUTE_MS) : goneAt(one))
+
 export const comingWakes = (wakes: readonly Wake[] | undefined, now: number): Wake[] => (wakes ?? []).filter(one => goneAt(one) > now)

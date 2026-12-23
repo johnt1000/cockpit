@@ -57,7 +57,7 @@ for (const language of LOCALES) {
     // with what the windows rose by, and a minute later without
     for (const isLit of [true, false]) {
       const line = await seen()
-      expect(line).toMatch(/⚠ \d\d:\d\d ↺ \d\d:\d\d/)
+      expect(line).toMatch(/⚠ (\d\d:\d\d|\d+ ?(min|分钟?|분)) ↺ \d\d:\d\d/)
       expect(line.includes('↑28')).toBe(isLit)
       expect(cellWidth(line) <= 75).toBe(true)
       if (!isLit) break
@@ -95,8 +95,7 @@ test('the space between the items goes first, then the bars get shorter, then go
 
   await reading($, [five(62, 4), week(47)], context)
   await clock.advance(61_000)
-  // with room it says "⚠ out 22:43"
-  const out = `⚠ ${/\d\d:\d\d/.exec((await lineAt(120)).split('⚠')[1] ?? '')?.[0]}`
+  const out = `⚠ ${/\d+ min/.exec((await lineAt(120)).split('⚠')[1] ?? '')?.[0]}`
   expect(await lineAt(75)).toBe(`✻ Opus 5.5 ◕  5h ┿━╾─ 62% ${out} ↺ ${reset}  7d ━┿── 47% ${end}  Ctx ━─── 22%`)
   expect(await lineAt(62)).toBe(`✻ Opus 5.5 ◕  5h 62% ${out} ↺ ${reset}  7d 47%  Ctx 22%`)
   expect(await lineAt(40)).toBe(`✻ Opus 5.5 ◕  5h 62% ${out}  7d 47%  Ctx 22%`)

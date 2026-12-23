@@ -61,7 +61,7 @@ test('a window on course to run out is told once half of it is used, once, and n
   expect(await text(/⚠/)).toBe(undefined)
   await reading($, [five(30, 4), week(40)])
   // the band says so from the first moment, and the notice waits
-  expect(await text(/⚠/)).toMatch(/^⚠ out /)
+  expect(await text(/⚠/)).toMatch(/^⚠ (out |\d+ min$)/)
   expect(toasts).toEqual([])
   expect(held.told).toEqual([])
   await reading($, [five(50, 4), week(40)])
@@ -120,7 +120,7 @@ test('a warning that cooled down while it waited to be told is left for when it 
   await reading($, [five(10, 2.5), week(40)])
   // half of the window gone, and just enough used to run out before its reset; a minute later it no longer is
   await reading($, [five(52.8, 2.5), week(40)])
-  expect(await text(/⚠/)).toMatch(/^⚠ out /)
+  expect(await text(/⚠/)).toMatch(/^⚠ (out |\d+ min$)/)
   await clock.advance(2 * MIN)
   expect(await text(/⚠/)).toBe(undefined)
   expect(toasts).toEqual([])
@@ -222,7 +222,7 @@ test('the week on course to run out is not told: Claude Code itself does', async
   storing(on, { told: [] })
   const { toasts, text } = await open($, on, { context: ROOM })
   await reading($, [five(10), week(60, 118)])
-  expect(await text(/⚠/)).toMatch(/^⚠ out/)
+  expect(await text(/⚠/)).toMatch(/^⚠ (out |\d+ min$)/)
   expect(toasts).toEqual([])
   // at 70% ahead of time it is news, as it always was
   await reading($, [five(10), week(71, 118)])

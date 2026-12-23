@@ -198,6 +198,7 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
             spend: {
               windows: ['five_hour', 'seven_day'],
               from: origin - 96 * HOUR,
+              mine: 38,
               models: [
                 { name: modelName(BEFORE, t), fresh: [420_000, 6_100_000], share: [83, 85], rise: 12_000, roseAt: began },
                 { name: modelName(AFTER, t), fresh: [130_000, 2_400_000], share: [15, 13] },

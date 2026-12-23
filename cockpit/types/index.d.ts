@@ -52,6 +52,8 @@ export type Reading = {
   alerted?: Record<string, number>
   // when the prompt cache expires, in $.clock.now()'s milliseconds
   cacheExpiresAt?: number | null
+  // how long before that the countdown starts
+  cacheCountMs?: number
   // what a request would cache again once it expires, and the same figure after it did
   recacheTokens?: number | null
   coldTokens?: number | null
@@ -122,7 +124,8 @@ export type Lens = {
 // `share`: its part of what this machine used of each window, by weight, from 0 to 100; with none, its part of the tokens
 export type ModelSpend = { name: string; fresh: number[]; share?: number[]; rise?: number; roseAt?: number }
 // `from`: when the longest window began, or when the mod began to write, if later
-export type Spend = { windows: string[]; from: number; models: ModelSpend[] }
+// `mine`: the part of this session in what this machine used of the 5-hour window, by weight, from 0 to 100; null with nothing used
+export type Spend = { windows: string[]; from: number; models: ModelSpend[]; mine?: number | null }
 
 // a tool and what it is used on
 // `isPrivate`: the target is words of the model (a description, a search), shown here and never told to other sessions

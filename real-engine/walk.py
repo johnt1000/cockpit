@@ -109,7 +109,7 @@ def figures(box, check):
     check.shows('a response that fails has a sign', one, r'^✗ ')
     one.box.wait(3)
     one.type(f'say hi ;; {limits(100, 47)} ;; over 5h')
-    check.shows('the quota used up: all of it, and when it resets', one, rf'5h \S+ 100%( ↑\d+)? ↺ {CLOCK}')
+    check.shows('the quota used up: the time until it is back, and when that is', one, rf'5h [━╾─]+( ↑\d+)? ↺ {CLOCK}')
 
 
 @part

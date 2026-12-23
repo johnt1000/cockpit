@@ -1,10 +1,10 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Reading, UsageWindow, Wake } from '../../types'
-import { CACHE_COUNTDOWN_MS, CELLS, COLD_MIN_TOKENS, coldCache, emptied, isExpired, knownFor, modelName, READING_OLD_MS, RISE_VISIBLE_MS, TTL_MS } from '../band'
+import type { Reading, Rhythm, UsageWindow, Wake } from '../../types'
+import { CACHE_COUNTDOWN_MS, LARGE_TOKENS, LONG_COUNTDOWN_MS, CELLS, COLD_MIN_TOKENS, coldCache, emptied, isExpired, knownFor, modelName, READING_OLD_MS, RISE_VISIBLE_MS, SPENT_COUNTDOWN_MS, TTL_MS } from '../band'
 import type { Messages } from '../i18n'
-import { resetTime, staleAt, windowDuration } from '../pace'
-import { comingWakes, goneAt } from '../wake'
+import { forecast, isSpent, resetTime, staleAt, windowDuration } from '../pace'
+import { comingWakes, nextStep } from '../wake'
 import { changeModel, playLevels } from './changes'
 import { modelNow, refreshContextLimit } from './config'
 import { answered, aside, changeTick, chosen, mainTurn, messagesFor, readReading, readRhythm, save, switches } from './state'
@@ -33,13 +33,20 @@ export function stopWaits(): void {
 }
 
 // What the reset of a window is written as changes each minute in its last hour, and the stroke of the pace moves a cell at a time.
-function nextChange(w: UsageWindow, now: number): number[] {
+// With the quota used up its bar fills by halves of a cell towards the reset, and the last minutes are counted down.
+function nextChange(w: UsageWindow, now: number, rhythm: Rhythm | null): number[] {
   const [reset, duration] = [resetTime(w), windowDuration(w.kind)]
   if (!(reset > now)) return []
   const minutes = reset - now > HOUR_MS ? reset - HOUR_MS : reset - Math.ceil((reset - now) / 60_000 - 1) * 60_000
   if (duration === null) return [minutes]
-  const cell = duration / CELLS
-  return [minutes, reset - Math.ceil((reset - now) / cell - 1) * cell].filter(at => at > now && at < reset)
+  const { out } = forecast(w, now, rhythm)
+  const outIn = out !== null && out > now && out - now <= HOUR_MS ? [out - Math.ceil((out - now) / 60_000 - 1) * 60_000] : []
+  // one second later than each: the timer adds it
+  const isLast = isSpent(w) && reset - now <= SPENT_COUNTDOWN_MS
+  if (isLast) return [now + (chosen.isAnimated ? 0 : COUNT_MS.still - 1_000)]
+  const last = isSpent(w) ? [reset - SPENT_COUNTDOWN_MS] : []
+  const cell = duration / (isSpent(w) ? CELLS * 2 : CELLS)
+  return [...outIn, ...last, minutes, reset - Math.ceil((reset - now) / cell - 1) * cell].filter(at => at > now && at < reset)
 }
 
 // One redraw when something the band says of the quota stops being true by the clock alone: a pace warning, so that an idle band never
@@ -50,7 +57,7 @@ export async function armPace($: EngineInterface): Promise<void> {
   const rhythm = await readRhythm($)
   const known = data?.lastKnown
   const moments = [
-    ...(data?.windows ?? []).flatMap(w => [...nextChange(w, now), ...[staleAt(w, now, rhythm)].filter(at => at !== null)]),
+    ...(data?.windows ?? []).flatMap(w => [...nextChange(w, now, rhythm), ...[staleAt(w, now, rhythm)].filter(at => at !== null)]),
     ...[data?.readAt === undefined ? 0 : data.readAt + READING_OLD_MS, ...(known?.windows ?? []).flatMap(w => [known ? known.at + knownFor(w.kind) : 0, w.resetsAt ? Date.parse(w.resetsAt) : 0])].filter(at => at > now),
   ]
   paceTimer?.cancel()
@@ -97,11 +104,11 @@ export async function noteWakes($: EngineInterface, change: (previous: Wake[]) =
 // One that passes with no turn leaves the band: at rest nothing else draws it again.
 export async function armWakes($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
-  const left = comingWakes((await readReading($))?.wakes, now).map(one => goneAt(one))
+  const left = comingWakes((await readReading($))?.wakes, now).map(one => nextStep(one, now))
   wakeTimer?.cancel()
   wakeTimer = null
   if (left.length === 0) return
-  wakeTimer = $.clock.after(Math.min(...left) - now + 1_000, () => {
+  wakeTimer = $.clock.after(Math.max(0, Math.min(...left) - now) + 1_000, () => {
     aside((async () => {
       await changeTick($, n => (n + 1) % 1_000_000)
       await armWakes($)
@@ -212,6 +219,7 @@ export async function armCache($: EngineInterface): Promise<void> {
   let recacheTokens: number | null = null
   let coldTokens: number | null = null
   let kept: number | null = null
+  let countMs = CACHE_COUNTDOWN_MS
   try {
     const cache = (await $.session.usage()).promptCache
     const past = await readReading($)
@@ -221,6 +229,8 @@ export async function armCache($: EngineInterface): Promise<void> {
     kept = isSwitched && past !== null && cache !== undefined ? keptUntil(past, await $.clock.now(), TTL_MS[cache.ttl]) : null
     expiresAt = cache?.isWarm && !isOther ? (cache.expiresAt ?? null) : null
     recacheTokens = cache?.recacheTokens ?? null
+    // a cache that lasts minutes would count down after every response
+    if (cache?.ttl === '1h' && (recacheTokens ?? 0) >= LARGE_TOKENS) countMs = LONG_COUNTDOWN_MS
     // after a rewind Claude Code still tells the size of the longer conversation: while the context is an estimate, no more than it holds
     const most = past?.context?.isEstimate ? past.context.tokens : null
     const sized = cache?.recacheTokens !== undefined && most !== null ? { ...cache, recacheTokens: Math.min(cache.recacheTokens, most) } : cache
@@ -230,7 +240,7 @@ export async function armCache($: EngineInterface): Promise<void> {
   }
   const now = await $.clock.now()
   const until = expiresAt !== null && expiresAt > now ? expiresAt : null
-  await save($, previous => ({ ...previous, cacheExpiresAt: until, recacheTokens, coldTokens }))
+  await save($, previous => ({ ...previous, cacheExpiresAt: until, cacheCountMs: countMs, recacheTokens, coldTokens }))
   cacheTimer?.cancel()
   cacheTimer = null
   // held back for a model that answered a moment ago: looked at again once its cache is over too
@@ -243,9 +253,19 @@ export async function armCache($: EngineInterface): Promise<void> {
   // a small one leaves without a word, and so does one with no size: the conversation was rewritten since the last response, as by a compaction
   if (until === null || (recacheTokens ?? 0) < COLD_MIN_TOKENS) return
   const left = until - now
-  if (left > CACHE_COUNTDOWN_MS) {
-    cacheTimer = $.clock.after(left - CACHE_COUNTDOWN_MS, () => {
+  if (left > countMs) {
+    cacheTimer = $.clock.after(left - countMs, () => {
       aside(armCache($))
+    })
+    return
+  }
+  // by the minute until the last one
+  if (left > CACHE_COUNTDOWN_MS) {
+    cacheTimer = $.clock.after((left - CACHE_COUNTDOWN_MS) % 60_000 || 60_000, () => {
+      aside((async () => {
+        await changeTick($, n => (n + 1) % 1_000_000)
+        await armCache($)
+      })())
     })
     return
   }

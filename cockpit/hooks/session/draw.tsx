@@ -7,11 +7,13 @@ import {
   CACHE_COUNTDOWN_MS,
   CELLS,
   cellWidth,
+  clockLeft,
   COLD_MIN_TOKENS,
   contextCount,
   effortIcon,
   FAILED_ICON,
   freedLast,
+  HEAVY_RISE,
   glintAt,
   GLINT_MS,
   cellOf,
@@ -24,6 +26,7 @@ import {
   levels,
   liveContext,
   localNumber,
+  minutesLeft,
   modelColor,
   modelName,
   morphFrame,
@@ -47,7 +50,8 @@ import { fit, grownLens, HEADED, lensRows, rowGaps } from '../lens'
 import type { Span, View } from '../lens'
 import { dueShare, forecast, isOnCourse, unusedShare } from '../pace'
 import { isSpendWindow, spendRows } from '../spend'
-import { comingWakes } from '../wake'
+import { quotaRows } from '../quota'
+import { comingWakes, lateBy } from '../wake'
 import { AGENT_ICON, age, agentsOf, clean, crewRise, shownActivity, stuckFor, workRows } from '../work'
 import { pulse } from './crew'
 import { toggleDetail } from './rows'
@@ -88,14 +92,21 @@ type Item = {
   // read by another session, before this one had anything of its own
   isFaint?: boolean
   rise?: string
+  isHeavy?: boolean
   // when it runs out at the current pace
   out?: string
   outAt?: number
+  // it runs out within the hour, and `out` says in how long
+  isSoon?: boolean
+  // nothing was used in it yet, and it has no end until something is
+  isUnstarted?: boolean
   // the share that is about to go unused
   unused?: number
   reset?: string
   // the quota is used up until that reset
   isSpent?: boolean
+  // and its bar is the time gone by until then
+  isTimed?: boolean
   count?: string
   isTight?: boolean
   // told on any band: with nothing that moves, the word is all there is
@@ -223,15 +234,25 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     const isGuess = isOld || w.isAssumed === true
     // while agents work, all they added; otherwise the last step, for a minute
     const rise = crewRise(jobs, w) || (w.roseAt !== undefined && now - w.roseAt < RISE_VISIBLE_MS ? (w.rise ?? 0) : 0)
-    const out = ahead.out !== null ? runsOutLabel(ahead.out, now, t, ahead.isDayOnly) : ''
+    const isSoon = ahead.out !== null && ahead.out > now && ahead.out - now <= 3_600_000
+    const out = ahead.out === null ? '' : isSoon ? minutesLeft(ahead.out, now, t) : runsOutLabel(ahead.out, now, t, ahead.isDayOnly)
+    const base = item(id, windowName(id, t), percent, { isCalm: isOnCourse(ahead), isGuess, due: dueShare(w, now, rhythm) })
+    // null where its length is not known
+    const gone = w === lastFull ? dueShare(w, now) : null
     items.push({
-      ...item(id, windowName(id, t), percent, { isCalm: isOnCourse(ahead), isGuess, due: dueShare(w, now, rhythm) }),
+      ...base,
+      // used up, what there is to follow is the time until it is back
+      bar: gone === null ? base.bar : { percent: gone, from: gone, due: null },
+      isTimed: gone !== null,
       rise: rise > 0 ? `↑${localNumber(rise, t)}` : '',
+      isHeavy: w.kind === 'five_hour' && rise >= HEAVY_RISE,
       out,
+      isSoon,
+      isUnstarted: w.kind === 'five_hour' && !w.resetsAt && Math.round(percent) === 0,
       outAt: ahead.out ?? undefined,
       unused: isGuess ? 0 : (unusedShare(w, now, rhythm) ?? 0),
       // two moments of the same day are told by the hour
-      reset: resetOf(w, w === lastFull || out === resetOf(w)),
+      reset: resetOf(w, w === lastFull || (!isSoon && out !== '' && out === resetOf(w))),
       isSpent: w === lastFull,
     })
   }
@@ -251,7 +272,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const cacheLeft = data.cacheExpiresAt ? data.cacheExpiresAt - now : 0
   // with the animations off the activity stays idle, and the turn tells by itself
   const isResting = !isWorking && !isCompacting && (scene !== null || !mainTurn.isOpen)
-  const isCounting = isResting && cacheLeft > 0 && cacheLeft <= CACHE_COUNTDOWN_MS && (data.recacheTokens ?? 0) >= COLD_MIN_TOKENS
+  const isCounting = isResting && cacheLeft > 0 && cacheLeft <= (data.cacheCountMs ?? CACHE_COUNTDOWN_MS) && (data.recacheTokens ?? 0) >= COLD_MIN_TOKENS
   // of a session left open, or of a conversation brought back
   const cold = data.coldTokens ?? data.resumedTokens
   const isCold = isResting && cacheLeft <= 0 && Boolean(cold)
@@ -270,7 +291,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     stuck === null ? undefined : 'stuck',
     failures ? 'failed' : undefined,
     items.find(one => one.alert && !one.isFaint)?.id,
-    isCounting ? 'cache' : undefined,
+    isCounting && cacheLeft <= CACHE_COUNTDOWN_MS ? 'cache' : undefined,
     items.find(one => one.unused)?.id,
     isCold ? 'cache' : undefined,
   ].find(one => one !== undefined)
@@ -292,11 +313,13 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     const pieces: Run[][] = [
       [{ key: 'label', text: one.label, ...quiet }],
       d.bars ? bar(one.bar.percent, { ...one.bar, cells: d.longBars ? CELLS : SHORT_CELLS }).map(({ text, tone: part }, i): Run => ({ key: `${part}-${i}`, text, ...inBar(part) })) : [],
-      [{ key: 'percent', text: one.isEstimate && !d.words && !one.isTight ? `~${one.percent.trim()}` : one.percent, color: isHot ? color : 'text', isBold: isHot || one.alert !== null || one.isRising }],
+      // a full figure beside a bar that fills with time would say two things
+      one.isTimed && d.bars ? [] : [{ key: 'percent', text: one.isEstimate && !d.words && !one.isTight ? `~${one.percent.trim()}` : one.percent, color: isHot ? color : 'text', isBold: isHot || one.alert !== null || one.isRising }],
     ]
-    if (one.rise && d.rises) pieces.push([{ key: 'rise', text: one.rise, ...(one.out && isHot ? { color } : { isDim: true }) }])
-    if (one.out) pieces.push([{ key: 'warning', text: `⚠ ${d.words ? `${t.runsOut} ` : ''}${one.out}`, color: isHot ? color : 'text', isBold: isHot }])
+    if (one.rise && d.rises) pieces.push([{ key: 'rise', text: one.rise, ...(one.out && isHot ? { color } : one.isHeavy ? { color: 'text', isBold: true } : { isDim: true }) }])
+    if (one.out) pieces.push([{ key: 'warning', text: `⚠ ${d.words && !one.isSoon ? `${t.runsOut} ` : ''}${one.out}`, color: isHot ? color : 'text', isBold: isHot }])
     if (one.unused) pieces.push([{ key: 'unused', text: `◌ ${d.words ? t.unused.replace('{n}', String(one.unused)) : `~${one.unused}%`}`, color: isHot ? color : 'text' }])
+    if (one.isUnstarted && d.words) pieces.push([{ key: 'unstarted', text: t.unstarted, isDim: true }])
     if (one.isFresh) pieces.push([{ key: 'fresh', text: '✦', color: 'text' }])
     else if (one.reset && one.isSpent) pieces.push([{ key: 'reset', text: `↺ ${one.reset}`, color: isHot ? color : 'text' }])
     // beside a ⚠ it says for how long there would be no quota, and needs its sign to be told from it
@@ -311,7 +334,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const cacheText = (d: Fit): string => {
     const word = d.words ? `${t.cache} ` : ''
     if (isCounting) {
-      const left = `${Math.floor(cacheLeft / 60_000)}:${String(Math.floor((cacheLeft % 60_000) / 1_000)).padStart(2, '0')}`
+      const left = cacheLeft > CACHE_COUNTDOWN_MS ? minutesLeft(now + cacheLeft, now, t) : clockLeft(now + cacheLeft, now)
       const weight = d.words ? ` · ${shortTokens(data.recacheTokens ?? 0, t)}` : ''
       return `◷ ${word}${left}${weight}`
     }
@@ -321,8 +344,10 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   // ---------- the next wake-up ----------
   const wakes = comingWakes(data.wakes, now)
   const [nextWake] = wakes
-  // one that repeats can start late
-  const wakeText = (d: Fit): string => (nextWake && isResting && d.wake ? `☾ ${nextWake.isRecurring ? '~' : ''}${wakeLabel(nextWake.at, now, t)}` : '')
+  // one that repeats can start late, and says by how much; one that comes once the cache has expired has all of the conversation to send again
+  const late = nextWake ? lateBy(nextWake, now) : 0
+  const isWakeCold = nextWake !== undefined && !isCold && Boolean(data.cacheExpiresAt) && nextWake.at > (data.cacheExpiresAt ?? 0) && (data.recacheTokens ?? 0) >= COLD_MIN_TOKENS
+  const wakeText = (d: Fit): string => (nextWake && isResting && d.wake ? `☾ ${nextWake.isRecurring ? '~' : ''}${wakeLabel(nextWake.at, now, t)}${late ? ` +${age(late)}` : ''}${isWakeCold ? ' ❄' : ''}` : '')
 
   // ---------- what fits ----------
   const markOf = (d: Fit): string => (scene ? `▶ ${d.words ? 'demo ' : ''}${scene.left}` : '')
@@ -368,13 +393,18 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   // ---------- the rows ----------
   // the band keeps its row, so the rest never scrolls; on a short terminal the rows take the margin too
   const maxRows = (e.props.maxRows ?? 24) - (caption ? 1 : 0)
-  const room = Math.min(open?.kind === 'work' ? WORK_ROWS : DETAIL_ROWS, maxRows - 1)
+  const room = Math.min(open?.kind === 'context' ? DETAIL_ROWS : WORK_ROWS, maxRows - 1)
   const columns = e.props.bodyColumns ?? 80
   // rows are drawn again once a second: a frame for each, in place of whichever the clock happens to be on
   const beat = chosen.isAnimated ? breath(Math.floor(now / 1_000) * TICK_MS) : AGENT_ICON
   const under = (): View => {
     if (open?.kind === 'work') return workRows(jobs, scene ? scene.pulse : pulse, open.peers, t, now, columns, room, beat, wakes)
-    if (open?.kind === 'spend') return { rows: spendRows(open.spend, t, now, columns, room, modelName(data.model, t), workingModels(!isResting, jobs, data, t), beat), breaks: HEADED }
+    if (open?.kind === 'spend') {
+      // where each window stands, and under it what was used of them
+      const quota = quotaRows(data.windows, rhythm, t, now, columns, open.spend.mine ?? null, isOld).slice(0, room)
+      const used = spendRows(open.spend, t, now, columns, Math.min(DETAIL_ROWS, room - quota.length), modelName(data.model, t), workingModels(!isResting, jobs, data, t), beat)
+      return { rows: [...quota, ...used], breaks: [0, quota.length, quota.length + 1] }
+    }
     return { rows: open?.kind === 'context' && context ? lensRows(grownLens(open.lens, context.tokens, gauge.said), t, columns, room) : [], breaks: HEADED }
   }
   const view = under()
@@ -424,7 +454,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
           )
         })}
         {cache ? <Text color={hot !== 'cache' ? undefined : isCounting ? 'warning' : 'suggestion'} dimColor={hot !== 'cache'}>{drawn(cache)}</Text> : null}
-        {wake ? <Text dimColor>{drawn(wake)}</Text> : null}
+        {wake ? <Text color={late ? 'text' : undefined} dimColor={!late}>{drawn(wake)}</Text> : null}
       </Box>
       {caption ? (
         <Box key="caption">

@@ -9,6 +9,13 @@ export const CELLS = 6
 export const TICK_MS = 120
 export const RISE_VISIBLE_MS = 60_000
 export const CACHE_COUNTDOWN_MS = 60_000
+// of a cache that lasts an hour, with this many tokens in it, the end is told sooner: there is more to lose, and time to use it
+export const LONG_COUNTDOWN_MS = 5 * 60_000
+export const LARGE_TOKENS = 100_000
+// with the quota used up, the last minutes before it is back
+export const SPENT_COUNTDOWN_MS = 5 * 60_000
+// a response that takes this many points of the 5-hour window is worth a look
+export const HEAVY_RISE = 5
 const HOUR_MS = 3_600_000
 const MORPH_STEPS = 10
 const PARTICLES = ['·', '✦', '⋆', '✧', ' ']
@@ -76,11 +83,19 @@ export function timeLabel(at: number, now: number, t: Messages): string {
   return sameDay || Math.abs(at - now) < 12 * HOUR_MS ? `${hh}:${mm}` : `${t.days[d.getDay()]} ${hh}:${mm}`
 }
 
+// What is left until a moment close by, in minutes and in minutes and seconds.
+export const minutesLeft = (at: number, now: number, t: Messages): string => t.minutes.replace('{n}', String(Math.max(1, Math.ceil((at - now) / 60_000))))
+export const clockLeft = (at: number, now: number): string => {
+  const left = Math.max(0, at - now)
+  return `${Math.floor(left / 60_000)}:${String(Math.floor((left % 60_000) / 1_000)).padStart(2, '0')}`
+}
+
 // When a window resets, in as few cells as it takes: the minutes left in its last hour, the time within twelve hours, and the day alone beyond.
 // `isWhole`: with nothing left to use until then, the hour counts as well.
 export function resetLabel(at: number, now: number, t: Messages, isWhole = false): string {
   if (Number.isNaN(at)) return ''
-  if (at > now && at - now <= HOUR_MS) return t.minutes.replace('{n}', String(Math.ceil((at - now) / 60_000)))
+  if (isWhole && at > now && at - now <= SPENT_COUNTDOWN_MS) return clockLeft(at, now)
+  if (at > now && at - now <= HOUR_MS) return minutesLeft(at, now, t)
   const label = timeLabel(at, now, t)
   return isWhole || at - now < 12 * HOUR_MS ? label : (label.split(' ').at(-2) ?? label)
 }
