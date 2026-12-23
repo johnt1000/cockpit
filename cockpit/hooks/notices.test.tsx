@@ -341,6 +341,20 @@ test('a session drawn by an app tells a level for all, and once the app has left
   expect(toasts).toEqual([notice(72), notice(91), notice(92)])
 })
 
+test('what sessions long gone have spent is gathered in an app too, once it has come', async ($, on) => {
+  const slot = NOW - (NOW % 600_000)
+  const old = [{ at: slot - 8 * HOUR, model: 'claude-opus-5-5', fresh: 1_000 }]
+  const held = storing(on, { 'spend:gone': old })
+  on('session.id', () => ({ value: 'mine' }))
+  const now: string[] = []
+  inApp(on, now)
+  const { clock } = await open($, on, { context: ROOM }, false)
+  expect(held['spend:gone']).toEqual(old)
+  await attach($, now)
+  await clock.advance(1)
+  expect([held['spend:gone'], held['spend:past']]).toEqual([undefined, old])
+})
+
 test('a store that another session holds is asked again, and one that never answers does not silence the notice', async ($, on) => {
   let isBusy = true
   const held = storing(on, { told: [] }, name => name === 'told' && isBusy)

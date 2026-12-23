@@ -250,6 +250,13 @@ test('a day that would use the week up if it came again is warned of, however qu
   expect(unusedShare(late, NOW, rhythm)).toBe(null)
 })
 
+test('near its reset, the week is warned of by the last day only where that is well before it', () => {
+  // nine hours to go: a third of them is the margin, and not the six hours of a week with days ahead
+  expect(paceEta(windowOf('seven_day', 90, 9), NOW)).toBe(null)
+  expect(daily(90, 9, [24, 42]).out).toBe(NOW + 5 * HOUR)
+  expect(daily(86, 9, [24, 38]).out).toBe(null)
+})
+
 test('a heavy Friday is not expected to come again on a day off', () => {
   // 70% on the Friday, 32 points of it in the last day, in a week that resets on Monday the 21st at 9
   const w = weekUntil(local(21, 9), 70)

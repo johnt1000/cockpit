@@ -406,3 +406,20 @@ test('the mod loaded again in a session an app is already drawing goes on follow
   await clock.advance(5_100)
   expect(await text(/◆/)).toMatch(/^◆ storefront( \S+)?$/)
 })
+
+test('a session that goes on under another id takes its line along, and leaves none behind', { timeoutMs: SLOW_MS }, async ($, on) => {
+  const held = storing(on)
+  let id = 'first'
+  on('session.id', () => ({ value: id }))
+  on('session.root', () => ({ value: '/home/me/cockpit' }))
+  on('session.info', () => ({ value: { transcriptPath: '', state: { status: 'idle' } } }) as never)
+  const { clock } = await working($, on, { context: ROOM })
+  const lines = () => Object.keys(held).filter(name => name.startsWith('live:'))
+  await $.session.state({ status: 'busy' } as never)
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  await clock.advance(2_100)
+  expect(lines()).toEqual(['live:first'])
+  id = 'second'
+  await clock.advance(MIN)
+  expect(lines()).toEqual(['live:second'])
+})
