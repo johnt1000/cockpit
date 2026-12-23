@@ -2,6 +2,14 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.24.0 (2026-12-23)
+
+`ctrl+x u` has one thing to tell, and tells it alone: the tokens of each model, in the 5 hours and in the week.
+
+- The rows of the quota left it: how much is used, the pace and the reset are on the band, right above, which also warns of a quota that runs out.
+- So did the part of each session, and the one that spent most. The names of the project folders that 0.22 and 0.23 kept beside the tokens for it are taken away.
+- `↑12k` is back beside a model: what it gained in the latest burst of work, for a minute.
+
 ## 0.23.0 (2026-12-23)
 
 What was only half told, told whole, and a band that is calmer when much goes on.
