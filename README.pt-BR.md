@@ -66,7 +66,7 @@ Em terminal estreito os itens ficam mais próximos, e os mesmos sinais vêm com 
 | Item | Significado |
 | --- | --- |
 | `✻` | Modelo em uso. O ícone respira enquanto o modelo responde, floresce ao terminar e vira um `✗` vermelho por um instante se a resposta falhar. O nome se desfaz em partículas quando você troca de modelo, na cor da família do novo durante esse instante. |
-| `◔ ◑ ◕ ● ◉` | Nível de esforço, do baixo ao máximo: o do último pedido, ou o que você deu ao `/effort` depois dele. Enquanto ninguém diz qual é, ele não aparece: antes do primeiro pedido de uma sessão e, depois que você troca de modelo ou escolhe no menu do `/effort`, até o próximo pedido. O nível mudado por um atalho, como `Shift+Up`, aparece com o próximo pedido. |
+| `◔ ◑ ◕ ● ◉` | Nível de esforço, do baixo ao máximo: o do último pedido, ou o que você deu ao `/effort` depois dele. Enquanto ninguém diz qual é, ele não aparece: antes do primeiro pedido de uma sessão e, depois que você troca de modelo, até o próximo pedido. O que você escolhe no menu do `/effort` aparece na hora; o que escolhe ali só para esta sessão vem com o próximo pedido. O nível mudado por um atalho, como `Shift+Up`, aparece com o próximo pedido. |
 | `━━╾─┼─` | Quanto já foi usado, em meias células; a última metade só enche em 100%. O traço (`┼`, ou `┿` e `┽` sobre a parte grossa) é onde a cota estaria agora em um ritmo constante: pelo relógio na janela de 5 horas, e pelas suas horas na semana, depois que o mod contou uma semana delas, para um fim de semana à frente não parecer sobra. O contexto não tem esse traço. |
 | `5h` | Uso da janela de cota de 5 horas. Uma que ninguém usou ainda não tem fim, e diz, onde há espaço, que começa na próxima mensagem. |
 | `7d` | Uso da janela de cota semanal. |
@@ -75,7 +75,7 @@ Em terminal estreito os itens ficam mais próximos, e os mesmos sinais vêm com 
 | `↑1` | A janela subiu 1 ponto percentual na última leitura. Fica em negrito quando uma resposta gastou cinco pontos ou mais das 5 horas. Aparece por um minuto; enquanto houver agentes trabalhando, soma desde que eles começaram. A cota é da conta inteira, então outras sessões abertas também contam. |
 | `×2` | Agentes trabalhando agora, de um workflow ou da ferramenta Agent. O ícone se move enquanto houver algum. Em `×2 ⚠ 12m`, um deles não escreve nada há dez minutos, sem nenhum agente dele trabalhando nem um comando ainda dentro do tempo limite; está no mesmo passo há doze. |
 | `✗1` | Agentes que falharam desde a sua última mensagem. Some quando você envia a próxima. |
-| `… 45s`, `Bash 3m`, `2m` | Um dos três, enquanto uma resposta demora. `… 45s`: há um pedido aberto e nada chega dele há esse tempo, a partir de 30 segundos, e com cor a partir de um minuto. Depende das animações, que são o que percebe o texto chegando. `Bash 3m`: a ferramenta que a resposta espera, a partir de um minuto; não vale para agentes, que têm a sua contagem, nem para o que espera por você. `2m`: há quanto tempo a resposta está em curso, a partir de um minuto. |
+| `… 45s`, `Bash 3m`, `2m` | Um dos três, enquanto uma resposta demora. `… 45s`: há um pedido aberto e nada chega dele há esse tempo, a partir de 30 segundos, e com cor a partir de três minutos: um modelo pode pensar por um bom tempo sem que nada seja informado. Depende das animações, que são o que percebe o texto chegando. `Bash 3m`: a ferramenta que a resposta espera, a partir de um minuto, sem contar o tempo de uma permissão; com várias ao mesmo tempo, aparece só o tempo da resposta; não vale para agentes, que têm a sua contagem, nem para o que espera por você. `2m`: há quanto tempo a resposta está em curso, a partir de um minuto. |
 | `>200k` | A configuração é `opusplan`, o modo de planejamento está ligado e a conversa passou de 200k tokens: os pedidos vão para o Sonnet, embora o Claude Code ainda diga Opus. Aparece onde o Claude Code avisa um mod da entrada no modo de planejamento. |
 | `⇄` | Outra sessão desta máquina está trabalhando nesta mesma pasta. Duas pastas de mesmo nome não são confundidas. |
 | `◆ storefront` | Outra sessão desta máquina, pelo nome da pasta do projeto, parada até você responder a uma pergunta ou a um pedido de permissão, ou por uma resposta que falhou na última meia hora. Depois do nome, ou do número, há quanto tempo espera a que espera há mais tempo, a partir de um minuto. `◆2` quando há mais: as linhas de [o que está rodando](#o-que-está-rodando) dizem quais. Leva alguns segundos para aparecer, ou até meio minuto quando nenhuma outra sessão trabalhou no último minuto. Com a cota esgotada, uma falha aparece só nas linhas. Uma sessão que a cota parou continua sozinha quando ela volta; a que ainda estiver parada cinco minutos depois conta aqui, por meia hora. |
@@ -105,8 +105,8 @@ Estes itens se abrem em linhas embaixo da faixa. Clique em um deles ou use o ata
 
 | Clique | Atalho | Mostra |
 | --- | --- | --- |
-| O modelo, com `×2`, `✗1` e `◆` | `ctrl+x`, depois `j` | O que está rodando |
-| `Ctx` | `ctrl+x`, depois `l` | O que enche o contexto |
+| O modelo, com `×2`, `✗1` e `◆`, ou `☾` | `ctrl+x`, depois `j` | O que está rodando |
+| `Ctx`, `◷` ou `❄` | `ctrl+x`, depois `l` | O que enche o contexto |
 | `5h` ou `7d` | `ctrl+x`, depois `u` | Como está a cota, e o que cada modelo usou |
 
 São até dez linhas, ou sete para o que enche o contexto, e menos em um terminal baixo. Os atalhos requerem o Claude Code 2.1.337 ou mais recente e não fazem nada se você já os usa para outra coisa. O clique funciona onde o Claude Code controla o mouse, que é o modo de tela cheia: `/tui` diz em que modo você está, e `/tui fullscreen` muda para ele.
@@ -256,7 +256,7 @@ Com `symbols` em `plain`, cada sinal é desenhado com um caractere de qualquer t
 
 `/cockpit off` esconde a faixa, os avisos e os atalhos. `/cockpit on` traz tudo de volta, e `/cockpit` sozinho não muda nada: diz se a faixa está ligada, o que mais dá para digitar e, em um terminal com a faixa ligada, os atalhos das linhas. A escolha fica guardada para as próximas sessões, e as abertas acompanham em até 30 segundos. O mod continua contando os tokens e avisando as outras sessões sobre esta; para parar isso também, desative o plugin em `/plugin`.
 
-`/cockpit demo` mostra na faixa um minuto e meio de números de exemplo, com uma linha embaixo dizendo o que cada cena mostra: uma sessão recém-aberta, uma resposta chegando, a cota subindo pelos níveis de alerta até acabar, o aviso de ritmo, uma janela que renova, a cota que sobraria, o cache, o contexto perto da compactação, agentes trabalhando, outra sessão que espera, as linhas do que está rodando, do que enche o contexto e do que cada modelo usou, uma sessão que vai acordar sozinha, e uma troca de modelo. Em um aplicativo, onde as linhas não se abrem e o `Esc` não chega até ele, a demo deixa essas cenas de fora e leva pouco mais de um minuto. `▶ demo 0:42` fica na faixa enquanto isso. Termina sozinha, com `Esc`, com `/cockpit demo` de novo, com `/cockpit off` ou quando você envia uma mensagem. Nada da demo é gravado nem mostrado às outras sessões, e os números da sua sessão continuam guardados e voltam como estavam.
+`/cockpit demo` mostra na faixa 45 segundos de números de exemplo, com uma linha embaixo dizendo o que cada cena mostra: a faixa em repouso, uma resposta chegando, o aviso de ritmo, a cota esgotada, uma janela que renova, a cota que ficaria sem uso, o cache, o contexto perto da compactação, outra sessão que espera, as linhas do que está rodando, do que enche o contexto e da cota, e uma sessão que vai acordar sozinha. Em um aplicativo, onde não há linhas para abrir e o `Esc` não chega até ela, essas cenas ficam de fora e ela leva meio minuto. `▶ demo 0:42` fica na faixa enquanto isso. Termina sozinha, com `Esc`, com `/cockpit demo` de novo, com `/cockpit off` ou quando você envia uma mensagem. Nada da demo é gravado nem mostrado às outras sessões, e os números da sua sessão continuam guardados e voltam como estavam.
 
 </details>
 
@@ -269,6 +269,8 @@ O Claude Code mostra um aviso curto, e uma luz atravessa o item uma vez, quando:
 - uma janela de cota passa de 70% antes da hora, ou passa de 90%, quando o aviso da de 5 horas diz também a que horas ela acabaria;
 - o contexto passa de 70%, ou do seu nível de erro.
 
+Na primeira vez que um sinal aparece nesta máquina, um aviso diz uma vez o que ele quer dizer, um de cada vez e enquanto nada está sendo respondido.
+
 Cada um é dado uma vez. Com várias sessões abertas, um aviso de cota é dado uma vez só para todas: por aquela em que você está, quando o terminal diz qual é, ou pela que recebeu o número. Uma sessão recém-aberta também avisa, se nenhuma outra avisou. Para desligar, rode `/plugin configure cockpit@cockpit` e defina `alerts` como false.
 
 </details>
@@ -277,6 +279,8 @@ Cada um é dado uma vez. Com várias sessões abertas, um aviso de cota é dado 
 <summary>Animações</summary>
 
 Enquanto o modelo responde, só o ícone se move. Ele respira nas cores do seu terminal e é repintado no próprio lugar, sem redesenhar o resto da faixa; os números se atualizam a cada seis segundos. As porcentagens e as barras sobem aos poucos quando uma leitura nova as aumenta, e a barra de contexto desce para o novo nível depois de uma compactação. Uma luz atravessa um item uma vez, em pouco mais de um segundo, quando ele vira um aviso, quando a sua janela acaba de renovar e quando outra sessão começa a esperar por você. Nada se move enquanto o Claude Code está parado, exceto no último minuto do cache do prompt, nos minutos da última hora antes de renovar, nos tempos das linhas que você deixou abertas e em um número de cota que muda: o que outra sessão leu, ou o de uma janela que renova. Para desligar todas as animações, rode `/plugin configure cockpit@cockpit` e defina `animations` como false. Os números continuam mudando: o contexto uma vez a cada pedido ao modelo, e a contagem do cache a cada 15 segundos. Com um leitor de tela ligado, com o Reduce motion ligado no `/config` do Claude Code ou em um aplicativo, as animações já ficam desligadas.
+
+Para um leitor de tela, a faixa é escrita em palavras, sem linhas nem símbolos: `Opus 5.5, esforço alto. 5h 62%, acaba 22:43, renova 00:35. Ctx 25%, 100,0k/400k.`
 
 </details>
 
@@ -305,6 +309,8 @@ Se você achar um jeito de fazer o mod agir de outro modo, [avise em particular]
 <summary>Tudo o que ele lê e guarda</summary>
 
 - Pergunta ao Claude Code em que modelo a sessão está, e pede a lista de configurações, das quais usa três: o idioma, o Reduce motion e, onde o Claude Code não informa qual modelo vem a seguir, o modelo que você definiu. Percebe quando você escolhe um modelo e o nível que você dá ao `/effort`. Lê os números de cota, contexto e cache do prompt da sessão e as variáveis de ambiente `LC_ALL`, `LC_MESSAGES`, `LANG`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` e `CLAUDE_CODE_EFFORT_LEVEL`.
+- Pede ao Claude Code os agentes da sessão, a cada meio minuto e quando você abre as linhas do que está rodando: quais estão trabalhando, seus nomes, seus modelos e quando começaram.
+- Lê mais uma configuração, o esforço de cada modelo (`modelSettings`), quando o menu do `/effort` abre e fecha: nada mais diz o que foi escolhido ali.
 - Pergunta ao Claude Code se há um leitor de tela ligado, se a sessão trabalha, espera ou está em repouso, onde ela é desenhada, o seu identificador e a pasta do projeto, e percebe quando uma configuração muda e quando um aplicativo a abre.
 - Conta os caracteres da resposta enquanto ela chega, para estimar os tokens. Não guarda, altera nem envia o texto.
 - Acompanha o trabalho em segundo plano: o nome e os tokens de cada agente, as ferramentas que ele pede e do que tratam (uma descrição, um nome de arquivo, uma busca), e os shells e monitores em segundo plano. Nunca mostra um comando nem um prompt, exceto o programa que um shell roda, quando ele não tem descrição.
@@ -314,10 +320,11 @@ Se você achar um jeito de fazer o mod agir de outro modo, [avise em particular]
 - Percebe quando você envia uma mensagem e quando uma entra na fila, para apagar o `✗` e saber que uma tarefa em segundo plano terminou. Não guarda nada do texto.
 - Pergunta se a janela do terminal está em foco, para dar um aviso de cota na sessão em que você está.
 - Usa três atalhos no prompt, `ctrl+x j`, `ctrl+x l` e `ctrl+x u`, e o `Esc` só enquanto a demo roda. Fora disso, ele percebe o `Esc` e o deixa passar: em repouso, o Claude Code pode cancelar o próximo turno de um `/loop` com essa tecla, então o `☾` desse turno sai da faixa. Não vê as outras teclas nem o seu rascunho.
-- Guarda oito coisas nesse arquivo, o espaço que o Claude Code dá a cada plugin. Tudo isso continua com a faixa desligada.
+- Guarda nove coisas nesse arquivo, o espaço que o Claude Code dá a cada plugin. Tudo isso continua com a faixa desligada.
   - Se a faixa está desligada.
   - A última leitura da cota, para as sessões abertas compartilharem: porcentagens, horários de renovação e quando foi lida.
   - Quais níveis da cota já foram avisados, até a janela renovar.
+  - Quais sinais já foram explicados.
   - Em quanto a semana estava ao longo do último dia, para o `⚠` semanal: porcentagens, quando cada uma foi lida e quando essa semana renova.
   - Se a conta não tem cota de plano.
   - Os tokens que cada sessão usou e quanto eles pesam, sob o identificador dela, por modelo e a cada dez minutos, durante uma semana; o que passa disso sai quando uma sessão começa ou grava. Eles também dizem as horas em que você trabalha. As sessões paradas há horas são somadas em um só registro, e as que não têm ninguém ao teclado, como as do `claude -p`, gravam direto nele, para esse espaço continuar pequeno.
