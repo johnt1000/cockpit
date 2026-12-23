@@ -112,7 +112,7 @@ These items open into rows under the band. Click one, or press its shortcut at t
 | --- | --- | --- |
 | The model and what stands beside it (`×2`, `▪1`, `✗1`, `⇄`, and `◆`, `✗` or `✓` of another session), or `☾` | `ctrl+x`, then `j` | What is at work |
 | `Ctx`, `◷` or `❄` | `ctrl+x`, then `l` | What fills the context |
-| `5h` or `7d` | `ctrl+x`, then `u` | Where the quota stands, and what each model used |
+| `5h` or `7d` | `ctrl+x`, then `u` | What each model used |
 
 There are up to ten rows, or seven for what fills the context, and fewer in a short terminal. The shortcuts need Claude Code 2.1.337 or later, and do nothing if you have bound them to something else. Clicking works where Claude Code handles the mouse, which is its full-screen mode: `/tui` says which mode you are in, and `/tui fullscreen` switches to it.
 
@@ -189,37 +189,30 @@ The total is measured. The parts are Claude Code's own estimates, scaled so that
 
 </details>
 
-### Where the quota stands, and what each model used
+### What each model used
 
 ```
 ✻ Opus 5.5 ◑    5h ━━─┼── 37% 04:30    7d ━━╾┼── 42% Thu    Ctx ━───── 13% 50.6k/400k
 
-  5h  ━━━━╾──┼────  37%  0.6×  ends at ~62%  resets 04:30 · 2h00
-  7d  ━━━━━─┼─────  42%  0.8×  ends at ~81%  resets Thu 21:00 · 3d
-  on this machine, in the 5 hours: this session ~64% · api ~22% · most now: api
-
   tokens by model since Sun 11:09, on this machine
 
                  5h              7d
-  ✶ Opus 5.5     ━━━━━─  310k    ━━╾───  4.2M
+  ✶ Opus 5.5     ━━━━━─  310k    ━━╾───  4.2M    ↑12k
     Fable 5.2    ──────     0    ━━╾───    2M
     Haiku 5.5    ━─────  134k    ━─────  900k
 ```
 
-The first rows are the quota: how much is used, how many times faster than an even pace (`1.4×` is too fast, `0.8×` leaves some over), where it is heading, and when it resets. A line under them says how much of what this machine used in the 5 hours was this session's, and which other one used most. Under that, tokens read for the first time or written, by all the sessions of this machine; the order and the bars go by weight, as `/usage` counts it. Neither is a share of the quota.
+The tokens read for the first time or written, by all the sessions of this machine, in each window of the quota. The order and the bars go by weight, as `/usage` counts it, and `↑12k` is what a model has just gained. How much of the quota is used, its pace and its reset are on the band, right above. None of this is a share of the quota.
 
 <details>
 <summary>How to read these rows</summary>
 
 The quota comes as one figure for the whole account, with no word on which model spent it. So every session writes down the tokens of its own requests, those of agents and compactions included, and the rows add up all the sessions of this machine, open or closed.
 
-- `1.4×`: the quota is being used 1.4 times faster than would last until the reset, by the clock in the 5 hours and by your hours in the week, once a week of them is counted. It waits until a twentieth of the window has gone by. The end is where that pace leads, and a `⚠` takes its place where that is before the reset.
-- `this session ~64% · api ~22%`: the parts of what this machine used in the 5-hour window, by weight, as the bars below, and not of the quota: what other machines and the Claude apps spend is not known here. Beside this session stands the other one that used most, by the folder of its project (`another session` where that has the name of yours). `most now` is the one that spent most in the last ten to twenty minutes: the one to pause, if the quota is short. A session is one across a `/clear`.
-- `quota read 14m ago`: the figures are those of the last reading, and it is told how old that is once it is ten minutes old.
 - The figures are what each model read for the first time or wrote. The bar is its share of what this machine used in the window, by weight, as Claude Code counts it to tell in `/usage` what your usage went to: against a token read again from the prompt cache, one read for the first time weighs 10, one written to the cache 12.5 and one the model writes 50, and the family multiplies that: Haiku by 1, Opus by 5, Fable by 10, Sonnet and any other by 3. The rows are in that order, so a model can come first with fewer tokens, and one that is alone there has no bar. A window that holds what an older version of cockpit wrote goes by the tokens: for up to a week after an update, or while a session still runs the older one.
-- The model of this session stands in bold and the others are dimmed, and a model at work right now, in the conversation or in an agent, breathes beside its name as the icon on the band does. The rows follow each request as it ends, of the conversation or of an agent. A change of model makes the new one write the whole conversation into its cache, which shows as a jump in its tokens.
+- The model of this session stands in bold and the others are dimmed, and a model at work right now, in the conversation or in an agent, breathes beside its name as the icon on the band does. The rows follow each request as it ends, of the conversation or of an agent. `↑12k` is what a model gained in the latest burst of work, and goes a minute after its last request. A change of model makes the new one write the whole conversation into its cache, which shows as a large `↑`.
 - None of this is a share of the quota: Anthropic does not say how a plan counts these tokens.
-- Not counted: other machines, the Claude apps, sessions without this mod, the small requests Claude Code makes for itself, such as the one for a title, and whatever came before it was installed or updated to 0.7.0. The sessions of another account on this machine are. The title of these rows says since when it counts.
+- Not counted: other machines, the Claude apps, sessions without this mod, the small requests Claude Code makes for itself, such as the one for a title, and whatever came before it was installed or updated to 0.7.0. The sessions of another account on this machine are. The first row says since when it counts.
 
 </details>
 
@@ -333,7 +326,7 @@ If you find a way to make it do otherwise, [report it in private](SECURITY.md).
 - Hears when you send a message and when one is queued, to clear `✗`, to start the count of the tokens over and to know that a background task is over. The words of a message typed while a response is under way are held in memory until the next one begins, to tell whether that one is theirs; they are not kept or sent anywhere.
 - Asks whether its terminal window has the focus: to give a notice about the quota in the session you are at, and to know whether you saw a response end, which decides whether the session tells the others that it has finished.
 - Takes three shortcuts at the prompt, `ctrl+x j`, `ctrl+x l` and `ctrl+x u`, and `Esc` only while the demo plays. At any other time it hears `Esc` and lets it through: at rest, Claude Code may cancel the next turn of a `/loop` with it, so the `☾` of that turn leaves the band. It does not see your other keys or your draft.
-- Keeps ten things in that file, the storage Claude Code gives each plugin. All of it goes on with the band off.
+- Keeps nine things in that file, the storage Claude Code gives each plugin. All of it goes on with the band off.
   - Whether the band is off.
   - The last quota reading, so that open sessions can share it: percentages, reset times and when it was read.
   - Which levels of the quota were already told, until their window resets.
@@ -341,7 +334,6 @@ If you find a way to make it do otherwise, [report it in private](SECURITY.md).
   - What the week stood at over the last day, for the weekly `⚠`: percentages, when each was read and when that week resets.
   - Whether the account has no plan quota.
   - The tokens each session used and what they weigh, under its id, by model and ten minutes, for a week; what is older goes as sessions start or write. They also tell the hours you work. Sessions that have been silent for hours are added up into one entry, and those with nobody at the keyboard, as `claude -p` runs them, write in that one, so this storage stays small.
-  - Beside them, under the same id, the name of the project's folder and, after a `/clear`, the id the session had before, so that the rows of the quota can name who used the 5 hours. It goes when the tokens of that session do.
   - When it began to count them.
   - Only while a session works or waits for you, stands stopped by a response that failed, or has finished with you elsewhere, a line for the other sessions, under its id: its project folder's name, a number made of the folder's path, its model, whether it works, waits or has finished and since when, whether a wait is for a permission or an answer, whether its conversation is in a turn, how many agents it has, when it failed, when the quota that stopped it is back, when the line was written, and the tool in use with, when there is one, the name of the file or of the site it is on. Descriptions and searches stay on your own screen. The line of a session that was killed stays until another one is opened.
 
@@ -378,7 +370,7 @@ With a Team or an Enterprise login, or on a machine an organization manages, Cla
 | A click opens nothing | Clicks work in Claude Code's full-screen mode: run `/tui fullscreen`, or use the shortcuts. With a screen reader, and in the `tmux -CC` of iTerm2, there are only the shortcuts. |
 | A shortcut does nothing | The shortcuts need 2.1.337 or later, and give way to anything else you have bound to the same keys. Before the first response of a new session `ctrl+x l` and `ctrl+x u` have nothing to open, nor has `ctrl+x u` on an account without a plan quota. |
 | You updated and nothing changed | Run `/reload-plugins` in each open window: every session loads the mod by itself. |
-| The tokens by model look low | They are counted on this machine only, by sessions with this mod, since the time the title over them says. |
+| The tokens by model look low | They are counted on this machine only, by sessions with this mod, since the time the first row says. |
 | The times are hours off | Claude Code runs on another machine or in a container, and goes by the clock there. Add `"env": { "TZ": "Europe/Dublin" }`, with your own time zone, to its `settings.json`. The commands Claude runs get it as well. |
 | Too much movement | Set `animations` to false in `/plugin configure cockpit@cockpit`. |
 | You are not sure what a symbol means | Run `/cockpit demo`: each scene says what it shows. |

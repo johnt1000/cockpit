@@ -112,7 +112,7 @@ Estes itens se abrem em linhas embaixo da faixa. Clique em um deles ou use o ata
 | --- | --- | --- |
 | O modelo e o que está ao lado dele (`×2`, `▪1`, `✗1`, `⇄`, e o `◆`, `✗` ou `✓` de outra sessão), ou `☾` | `ctrl+x`, depois `j` | O que está rodando |
 | `Ctx`, `◷` ou `❄` | `ctrl+x`, depois `l` | O que enche o contexto |
-| `5h` ou `7d` | `ctrl+x`, depois `u` | Como está a cota, e o que cada modelo usou |
+| `5h` ou `7d` | `ctrl+x`, depois `u` | O que cada modelo usou |
 
 São até dez linhas, ou sete para o que enche o contexto, e menos em um terminal baixo. Os atalhos requerem o Claude Code 2.1.337 ou mais recente e não fazem nada se você já os usa para outra coisa. O clique funciona onde o Claude Code controla o mouse, que é o modo de tela cheia: `/tui` diz em que modo você está, e `/tui fullscreen` muda para ele.
 
@@ -189,37 +189,30 @@ O total é medido. As partes são estimativas do próprio Claude Code, ajustadas
 
 </details>
 
-### Como está a cota, e o que cada modelo usou
+### O que cada modelo usou
 
 ```
 ✻ Opus 5.5 ◑    5h ━━─┼── 37% 04:30    7d ━━╾┼── 42% Qui    Ctx ━───── 13% 50,6k/400k
 
-  5h  ━━━━╾──┼────  37%  0,6×  termina em ~62%  renova 04:30 · 2h00
-  7d  ━━━━━─┼─────  42%  0,8×  termina em ~81%  renova Qui 21:00 · 3d
-  nesta máquina, nas 5 horas: esta sessão ~64% · api ~22% · mais agora: api
-
   tokens por modelo desde Dom 11:09, nesta máquina
 
                  5h              7d
-  ✶ Opus 5.5     ━━━━━─  310k    ━━╾───  4,2M
+  ✶ Opus 5.5     ━━━━━─  310k    ━━╾───  4,2M    ↑12k
     Fable 5.2    ──────     0    ━━╾───    2M
     Haiku 5.5    ━─────  134k    ━─────  900k
 ```
 
-As primeiras linhas são a cota: quanto já foi usado, quantas vezes mais depressa que um ritmo constante (`1,4×` é rápido demais, `0,8×` deixa sobra), aonde isso leva e quando ela renova. Uma linha abaixo delas diz quanto do que esta máquina usou nas 5 horas foi desta sessão, e qual outra usou mais. Depois vêm os tokens lidos pela primeira vez ou escritos, por todas as sessões desta máquina; a ordem e as barras vão pelo peso, como o `/usage` o conta. Nem um nem outro é uma fatia da cota.
+Os tokens lidos pela primeira vez ou escritos, por todas as sessões desta máquina, em cada janela da cota. A ordem e as barras vão pelo peso, como o `/usage` o conta, e `↑12k` é o que um modelo acabou de ganhar. Quanto da cota já foi usado, o ritmo e a renovação estão na faixa, logo acima. Nada disso é uma fatia da cota.
 
 <details>
 <summary>Como ler estas linhas</summary>
 
 A cota chega como um número só para a conta inteira, sem dizer qual modelo gastou. Por isso, cada sessão anota os tokens dos próprios pedidos, incluindo os dos agentes e os das compactações, e as linhas somam todas as sessões desta máquina, abertas ou já fechadas.
 
-- `1,4×`: a cota está sendo usada 1,4 vez mais depressa do que duraria até renovar, pelo relógio nas 5 horas e pelas suas horas na semana, depois de contada uma semana delas. Só aparece depois que um vigésimo da janela passou. O fim é aonde esse ritmo leva, e um `⚠` toma o lugar dele quando isso vem antes de renovar.
-- `esta sessão ~64% · api ~22%`: as partes do que esta máquina usou na janela de 5 horas, pelo peso, como as barras abaixo, e não da cota: o que outras máquinas e os aplicativos do Claude gastam não se sabe aqui. Ao lado desta sessão fica a outra que mais usou, pelo nome da pasta do projeto (`outra sessão` quando a pasta tem o mesmo nome da sua). `mais agora` é a que mais gastou nos últimos dez a vinte minutos: a que vale pausar, se a cota estiver curta. Uma sessão continua sendo uma só depois de um `/clear`.
-- `cota lida há 14m`: os números são os da última leitura, e a idade dela é dita a partir de dez minutos.
 - Os números são o que cada modelo leu pela primeira vez ou escreveu. A barra é a parte dele no que esta máquina usou naquela janela, pelo peso, como o Claude Code conta para dizer no `/usage` em que o seu uso foi gasto: em relação a um token relido do cache do prompt, um lido pela primeira vez pesa 10, um gravado no cache 12,5 e um que o modelo escreve 50, e a família multiplica isso: Haiku por 1, Opus por 5, Fable por 10, Sonnet e qualquer outra por 3. As linhas seguem essa ordem, então um modelo pode vir primeiro com menos tokens, e um que está sozinho ali não tem barra. Uma janela que guarda o que uma versão mais antiga do cockpit gravou vai pelos tokens: por até uma semana depois de atualizar, ou enquanto uma sessão ainda roda a anterior.
-- O modelo desta sessão aparece em negrito e os outros, esmaecidos, e um modelo trabalhando agora, na conversa ou num agente, respira ao lado do nome, como o ícone da faixa. As linhas acompanham cada pedido assim que ele termina, da conversa ou de um agente. Trocar de modelo faz o novo gravar a conversa inteira no cache dele, o que aparece como um salto nos tokens dele.
+- O modelo desta sessão aparece em negrito e os outros, esmaecidos, e um modelo trabalhando agora, na conversa ou num agente, respira ao lado do nome, como o ícone da faixa. As linhas acompanham cada pedido assim que ele termina, da conversa ou de um agente. `↑12k` é o que um modelo ganhou na última leva de trabalho, e some um minuto depois do último pedido dele. Trocar de modelo faz o novo gravar a conversa inteira no cache dele, o que aparece como um `↑` grande.
 - Nada disso é uma fatia da cota: a Anthropic não diz como um plano conta esses tokens.
-- Ficam de fora outras máquinas, os aplicativos do Claude, sessões sem este mod, os pedidos pequenos que o Claude Code faz para si, como o de um título, e tudo o que veio antes de ele ser instalado ou atualizado para a 0.7.0. As sessões de outra conta nesta máquina entram. O título destas linhas diz desde quando ele conta.
+- Ficam de fora outras máquinas, os aplicativos do Claude, sessões sem este mod, os pedidos pequenos que o Claude Code faz para si, como o de um título, e tudo o que veio antes de ele ser instalado ou atualizado para a 0.7.0. As sessões de outra conta nesta máquina entram. A primeira linha diz desde quando ele conta.
 
 </details>
 
@@ -333,7 +326,7 @@ Se você achar um jeito de fazer o mod agir de outro modo, [avise em particular]
 - Percebe quando você envia uma mensagem e quando uma entra na fila, para apagar o `✗`, recomeçar a contagem dos tokens e saber que uma tarefa em segundo plano terminou. As palavras de uma mensagem digitada durante uma resposta ficam na memória até a próxima começar, para saber se ela é delas; não são guardadas nem enviadas a lugar nenhum.
 - Pergunta se a janela do terminal está em foco: para dar um aviso de cota na sessão em que você está, e para saber se você viu uma resposta terminar, o que decide se a sessão conta às outras que terminou.
 - Usa três atalhos no prompt, `ctrl+x j`, `ctrl+x l` e `ctrl+x u`, e o `Esc` só enquanto a demo roda. Fora disso, ele percebe o `Esc` e o deixa passar: em repouso, o Claude Code pode cancelar o próximo turno de um `/loop` com essa tecla, então o `☾` desse turno sai da faixa. Não vê as outras teclas nem o seu rascunho.
-- Guarda dez coisas nesse arquivo, o espaço que o Claude Code dá a cada plugin. Tudo isso continua com a faixa desligada.
+- Guarda nove coisas nesse arquivo, o espaço que o Claude Code dá a cada plugin. Tudo isso continua com a faixa desligada.
   - Se a faixa está desligada.
   - A última leitura da cota, para as sessões abertas compartilharem: porcentagens, horários de renovação e quando foi lida.
   - Quais níveis da cota já foram avisados, até a janela renovar.
@@ -341,7 +334,6 @@ Se você achar um jeito de fazer o mod agir de outro modo, [avise em particular]
   - Em quanto a semana estava ao longo do último dia, para o `⚠` semanal: porcentagens, quando cada uma foi lida e quando essa semana renova.
   - Se a conta não tem cota de plano.
   - Os tokens que cada sessão usou e quanto eles pesam, sob o identificador dela, por modelo e a cada dez minutos, durante uma semana; o que passa disso sai quando uma sessão começa ou grava. Eles também dizem as horas em que você trabalha. As sessões paradas há horas são somadas em um só registro, e as que não têm ninguém ao teclado, como as do `claude -p`, gravam direto nele, para esse espaço continuar pequeno.
-  - Ao lado deles, sob o mesmo identificador, o nome da pasta do projeto e, depois de um `/clear`, o identificador que a sessão tinha antes, para as linhas da cota dizerem quem usou as 5 horas. Sai quando os tokens daquela sessão saem.
   - Quando começou a contá-los.
   - Só enquanto uma sessão trabalha ou espera por você, está parada por uma resposta que falhou ou terminou com você em outro lugar, uma linha para as outras sessões, sob o identificador dela: o nome da pasta do projeto, um número feito do caminho dela, o modelo, se ela trabalha, espera ou terminou e desde quando, se uma espera é por uma permissão ou por uma resposta, se a conversa está em um turno, quantos agentes tem, quando falhou, quando volta a cota que a parou, quando a linha foi escrita, e a ferramenta em uso com, quando houver, o nome do arquivo ou do site em que ela está. Descrições e buscas ficam só na sua tela. A linha de uma sessão encerrada à força fica até outra ser aberta.
 
@@ -378,7 +370,7 @@ Com um login Team ou Enterprise, ou em uma máquina gerenciada por uma organiza�
 | O clique não abre nada | O clique funciona no modo de tela cheia do Claude Code: rode `/tui fullscreen`, ou use os atalhos. Com um leitor de tela, e no `tmux -CC` do iTerm2, só há os atalhos. |
 | O atalho não faz nada | Os atalhos precisam da 2.1.337 ou mais recente, e dão a vez ao que você tiver configurado nas mesmas teclas. Antes da primeira resposta de uma sessão nova, `ctrl+x l` e `ctrl+x u` não têm o que abrir, nem `ctrl+x u` em uma conta sem cota de plano. |
 | Atualizou e nada mudou | Rode `/reload-plugins` em cada janela aberta: cada sessão carrega o mod por conta própria. |
-| Os tokens por modelo parecem baixos | Eles são contados só nesta máquina, por sessões com este mod, desde o momento que o título delas informa. |
+| Os tokens por modelo parecem baixos | Eles são contados só nesta máquina, por sessões com este mod, desde o momento que a primeira linha informa. |
 | As horas estão erradas | O Claude Code roda em outra máquina ou em um contêiner, e segue o relógio de lá. Acrescente `"env": { "TZ": "America/Sao_Paulo" }`, com o seu próprio fuso, ao `settings.json` dele. Os comandos que o Claude roda também recebem esse fuso. |
 | Movimento demais | Defina `animations` como false em `/plugin configure cockpit@cockpit`. |
 | Não sabe o que um símbolo significa | Rode `/cockpit demo`: cada cena diz o que mostra. |
