@@ -10,7 +10,7 @@ const PAD = 20
 const COLS = 104
 
 // `alive`: the soft color of the theme, which the icon has while something is at work
-const HUE = { text: '#e6e6e6', dim: '#8a8a8a', faint: '#4d4d52', alive: '#b1b9f9', warn: '#ffc107', bad: '#ff6b80' }
+const HUE = { text: '#e6e6e6', dim: '#8a8a8a', alive: '#b1b9f9', warn: '#ffc107', bad: '#ff6b80' }
 const SHADES = { '█': 0.9, '▓': 0.62, '▒': 0.42, '░': 0.24 }
 const BREATH = { '·': [0, 9], '✢': [1, 8], '✶': [2, 7], '✻': [3, 6], '✽': [4, 5] }
 
@@ -66,7 +66,7 @@ function bandPieces(line) {
       }
       if (word === '↺') isPast = true
       if (isHot && !isPast) return { ...piece, color: HUE.warn, isBold: i > 1 }
-      return { ...piece, color: word.endsWith('%') ? HUE.text : HUE.dim }
+      return { ...piece, color: word.endsWith('%') || BAR.test(word) ? HUE.text : HUE.dim }
     })
   })
 }
@@ -109,7 +109,7 @@ function lensPieces(line) {
 function spendPieces(line, lines) {
   const family = familyOf(line)
   // the rows of the quota, the titles and the names of the windows
-  if (!family) return fieldsOf(line).map((one, i) => ({ ...one, color: /^\d+%$/.test(one.text) || (i === 4 && !one.text.startsWith('⚠')) ? HUE.text : one.text.startsWith('⚠') ? HUE.warn : HUE.dim, isBold: /^\d+%$/.test(one.text) }))
+  if (!family) return fieldsOf(line).map((one, i) => ({ ...one, color: /^\d+%$/.test(one.text) || BAR.test(one.text) || (i === 4 && !one.text.startsWith('⚠')) ? HUE.text : one.text.startsWith('⚠') ? HUE.warn : HUE.dim, isBold: /^\d+%$/.test(one.text) }))
   const isMine = family === familyOf(lines[0])
   const tone = isMine ? HUE.text : HUE.dim
   let isUsed = false
@@ -135,8 +135,8 @@ function drawPiece({ text, col, color, isBold, isBreathing }, y) {
       // `┤` and `┥`: the line ends at the stroke, where the conversation is compacted
       const isEnd = '┤┥'.includes(cell)
       const thick = '━┿'.includes(cell) ? W : '╾┽┥'.includes(cell) ? W / 2 : 0
-      const line = `<rect x="${left}" y="${y - 5}" width="${isEnd ? W / 2 : W}" height="1" fill="${thick ? color : HUE.faint}"/>${thick ? `<rect x="${left}" y="${y - 6}" width="${thick}" height="3" fill="${color}"/>` : ''}`
-      return '┿┽┼┤┥'.includes(cell) ? `${line}<rect x="${left + W / 2 - 0.5}" y="${y - 11}" width="1" height="13" fill="${thick ? color : HUE.dim}"/>` : line
+      const line = `<rect x="${left}" y="${y - 5}" width="${isEnd ? W / 2 : W}" height="1" fill="${thick ? color : HUE.dim}"/>${thick ? `<rect x="${left}" y="${y - 6}" width="${thick}" height="3" fill="${color}"/>` : ''}`
+      return '┿┽┼┤┥'.includes(cell) ? `${line}<rect x="${left + W / 2 - 0.5}" y="${y - 11}" width="1" height="13" fill="${thick ? color : HUE.text}"/>` : line
     }).join('')
   if (/^[█▓▒░]/.test(text))
     return [...text].map((cell, i) => {
