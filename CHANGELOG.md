@@ -2,6 +2,15 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.21.1 (2026-12-23)
+
+What is going on shows again, and the look stays as quiet as it was.
+
+- `▪1 7m` on the band: a command runs in the background, and for how long, with the rows closed and the session at rest.
+- The rows of what is at work give a name all the room there is, with its time beside it.
+- A quota that is used up says `100%` again, with its bar full: half a bar in red read as half of it used.
+- The rows of the quota have a bar for each window.
+
 ## 0.21.0 (2026-12-23)
 
 Easier to get to know, and to hear.
