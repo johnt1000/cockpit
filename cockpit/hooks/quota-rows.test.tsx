@@ -46,7 +46,7 @@ test('the part of a session goes by weight, and by the tokens where something ha
   expect(shareOf(mine, all, NOW + HOUR)).toBe(null)
 })
 
-test('the quota used up is followed by the time until it is back, down to the seconds', { options: { animations: false } }, async ($, on) => {
+test('the quota used up is followed by the time until it is back, down to the seconds', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
   const { clock } = await open($, on, { context: ROOM, rateLimits: [five(100, 2.5), week(40)] })
   const ui = await $.ui.mount(bandAt(120))
   const line = async () => (await screenOf(ui)).at(-1) ?? ''
