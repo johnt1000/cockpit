@@ -232,6 +232,32 @@ def background(box, check):
     check.shows('it leaves the band when it is over', one, r'^(?!.*▪1).*5h', seconds=45)
 
 
+FLOW = """export const meta = { name: 'review-loop', description: 'Review things', phases: [{ title: 'Look' }] }
+phase('Look')
+await parallel(['Alpha look', 'Beta look', 'Gamma look'].map(label => () => agent('look slowly', { label })))
+return await agent('look slowly', { label: 'Delta look' })
+"""
+
+
+@part
+def workflow(box, check):
+    """Its agents are on no list Claude Code gives a mod, so what is looked at is that they stay: past the half minute at which the band is put
+    in line with that list, with the rows opened, and over a reload."""
+    one = box.session(args=['--permission-mode', 'default', '--allowedTools', 'Workflow'])
+    one.type(f"say hi ;; {limits(30)} ;; {call('Workflow', script=FLOW)}")
+    check.shows('the agents of a workflow are counted, and the workflow is not counted beside them', one, r'^(?!.*▪).*×3')
+    one.click('×3')
+    check.shows('it has a row, with how many of its agents are over and for how long it has run', one, r'Review-loop +workflow 0/3 +\d+s', one.flat)
+    check.shows('and so has each of them', one, r'Alpha look.*Beta look.*Gamma look', one.flat)
+    one.type('/reload-plugins')
+    box.wait(3)
+    check.shows('they are still there after a reload', one, r'×3')
+    check.shows('the next one is counted past the half minute, and those before it as over', one, r'workflow 3/4 +\d+s', one.flat, seconds=30)
+    box.wait(12)
+    check.shows('and it stays', one, r'×1')
+    check.shows('all of it leaves as the workflow ends', one, r'^(?!.*[×▪]\d).*5h', seconds=30)
+
+
 @part
 def wake(box, check):
     one = box.session(args=['--permission-mode', 'default', '--allowedTools', 'CronCreate'])

@@ -38,6 +38,8 @@ def asked(messages):
         if messages[i].get('role') != 'user':
             continue
         found = [one.strip() for one in texts(messages[i].get('content')) if COMMAND.match(one.strip())]
+        # Claude Code writes around what the script of a workflow asks of an agent
+        found = found or ['look slowly' for one in texts(messages[i].get('content')) if re.search(r'^\s*look slowly\s*$', one, re.M)]
         if found:
             later = [one.get('content') for one in messages[i + 1:] if one.get('role') == 'assistant']
             return found[-1], sum(1 for content in later if isinstance(content, list) and any(it.get('type') == 'tool_use' for it in content))
