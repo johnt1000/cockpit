@@ -2,6 +2,13 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.24.1 (2026-12-25)
+
+- A workflow you paused says so in its row (`workflow · paused`), and is no longer counted on the band as at work. Claude Code tells a mod of no pause: it is known by the agents, which are stopped, with none begun after them.
+- With the animations off, and through a screen reader, a response that has gone quiet is told as well, from a minute and a half on.
+- A screen reader hears that a wake-up will find the prompt cache expired.
+- The sign of a session that finishes round after round is lit once in ten minutes, and not at each round.
+
 ## 0.24.0 (2026-12-23)
 
 `ctrl+x u` has one thing to tell, and tells it alone: the tokens of each model, in the 5 hours and in the week.
