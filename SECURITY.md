@@ -20,7 +20,7 @@ cockpit runs inside Claude Code, and says what it does there in [What it reads, 
 
 - the mod makes a network request, runs a command or touches a file of yours;
 - it approves, blocks or changes a tool call;
-- your words (a prompt, a command, a description, a search) reach another session;
+- your words (a prompt, a command, a search), or what an agent is doing, reach another session;
 - a password or a token that was part of a command or an address is shown on the screen, or told to another session;
 - a name that comes from outside (a file, a site, an agent, a model, a project folder) makes the terminal do something, or breaks the band so that it hides or forges what it tells;
 - something in the way the project is built or released could put other code in what people install.
