@@ -2,6 +2,20 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## 0.25.0 (2026-12-25)
+
+With it come the changes of 0.24.1, below, which was not released on its own.
+
+- What another session has at work stands under its row: each workflow with its agents and how many are over, its other agents and what runs in its background. Its row counts them. Both sessions need 0.25.0.
+- So the names of agents, of background commands and of workflows now reach the other sessions of your machine, where they stayed on your own screen. Commands, prompts and searches still do: an agent of a workflow that was given no name is told there as `agent`, since the name Claude Code gives it is the start of its prompt.
+- A session at rest with a command, a monitor or a workflow left running is told to the others for as long as it runs. A command alone does not light `⇄`.
+- The agents of a workflow stand under it, in your own rows too. With more than fits they give way first, and the workflow says how many, as `· +2`.
+- The rows of what is at work are up to fourteen, from ten.
+- A monitor counts in `▪` on the band. It was in the rows alone.
+- A call to a tool of an MCP server that goes on in the background is counted and has its row, from the end of the turn on.
+- An agent found at work, as after a reload, goes by its name or description, and never by the summary of what it is doing.
+- An agent woken by a command it had left running no longer leaves the band while it works: the notice of its first end passes twice with a turn open, and was taken for a second end.
+
 ## 0.24.1 (2026-12-25)
 
 - A workflow you paused says so in its row (`workflow · paused`), and is no longer counted on the band as at work. Claude Code tells a mod of no pause: it is known by the agents, which are stopped, with none begun after them.
