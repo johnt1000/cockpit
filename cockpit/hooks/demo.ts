@@ -193,7 +193,21 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
         peers: [
           { ...other, name: 'storefront', status: 'waiting', asks: 'permission', since: asking },
           { ...other, name: 'docs', status: 'finished', since: ended },
-          { ...other, name: 'tools', model: AFTER, status: 'busy', since: since - 240_000, doing: { tool: 'Edit', target: 'search.ts' }, agents: 2 },
+          {
+            ...other,
+            name: 'tools',
+            model: AFTER,
+            status: 'busy',
+            since: since - 240_000,
+            doing: { tool: 'Edit', target: 'search.ts' },
+            agents: 2,
+            // what it has at work beside its conversation, under its row
+            work: [
+              { kind: 'workflow', label: 'review-loop', since: since - 200_000, over: 1, begun: 3 },
+              { kind: 'agent', label: failed, since: since - 180_000, model: AFTER, flow: 0 },
+              { kind: 'agent', label: done, since: since - 70_000, model: SMALL, flow: 0 },
+            ],
+          },
         ],
       }
     : isWaking

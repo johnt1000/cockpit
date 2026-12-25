@@ -1,9 +1,9 @@
-import type { Activity, Doing, Ended, Job, JobKind, Peer, Turns, UsageWindow, Wake, Work } from '../types'
+import type { Activity, Doing, Ended, Job, JobKind, Peer, PeerJob, Turns, UsageWindow, Wake, Work } from '../types'
 import { cellWidth, isActive, isSameWindow, modelName, shortTokens, timeLabel, wakeLabel } from './band'
 import type { Messages } from './i18n'
 import { fit, toolName } from './lens'
 import type { Span, View } from './lens'
-import { callOf, isHeld } from './peers'
+import { callOf, isHeld, shortTarget } from './peers'
 import { messageLine, totalOf } from './spend'
 
 // Pure logic of what goes on beside the conversation: agents, workflows, background shells and monitors.
@@ -161,6 +161,44 @@ export function shownActivity(activity: Activity, w: Work, now: number): Activit
   return isActive(activity, now) && !w.jobs.some(job => job.kind === 'workflow') ? activity : { phase: 'idle', since: activity.since }
 }
 
+// ---------- what the other sessions are told ----------
+
+// as many as their rows could ever show
+const PUBLISHED_MAX = 30
+// a workflow's name is what its script says of itself: one written as a sentence is not told
+const FLOW_NAME = /^[\w-]{1,40}$/
+
+// What is at work beside the conversation, by the names its own rows have, and nothing of what each one is doing. What gives the figures of the
+// summary comes first: the workflows, then what runs with no agent, and the agents last.
+export function publishedWork(w: Work, now: number): PeerJob[] {
+  const flows = w.jobs.filter(job => job.kind === 'workflow').sort((a, b) => knownSince(a) - knownSince(b))
+  const told = (job: Job): PeerJob => ({
+    kind: job.kind,
+    label: job.kind === 'workflow' ? (FLOW_NAME.test(job.label) ? job.label : '') : shortTarget(job.label),
+    ...(knownSince(job) === Number.MAX_VALUE ? {} : { since: knownSince(job) }),
+    ...(job.startedAt === null ? { isAbout: true } : {}),
+    ...(job.model ? { model: job.model } : {}),
+    ...(job.run?.begun ? { over: job.run.over, begun: job.run.begun } : {}),
+    ...(job.kind === 'workflow' && isPaused(job, w, now) ? { isPaused: true } : {}),
+  })
+  const agents = agentsOf(w).sort((a, b) => knownSince(a) - knownSince(b))
+  const all = [
+    ...flows.map(told),
+    ...w.jobs.filter(job => job.kind !== 'agent' && job.kind !== 'workflow').map(told),
+    ...agents.map(agent => {
+      const flow = flows.findIndex(one => isOfRun(agent, one, w.jobs))
+      return flow < 0 ? told(agent) : { ...told(agent), flow }
+    }),
+  ]
+  return all.slice(0, PUBLISHED_MAX)
+}
+
+// Since when something has run beside the conversation, agents or not: null with nothing. A workflow that was paused runs nothing.
+export function runningSince(w: Work, now: number): number | null {
+  const running = w.jobs.filter(job => !(job.kind === 'workflow' && isPaused(job, w, now)))
+  return running.length ? Math.min(now, ...running.map(knownSince)) : null
+}
+
 // ---------- words ----------
 
 // One line, with nothing in it whose width the terminal and cellWidth could disagree on.
@@ -256,7 +294,9 @@ const WATCH: Span = { text: '▪', isDim: true }
 // `isName`: a folder's name, written as it is; `brief`: what the suffix says with no room for its words
 // `isStill`: over, or only waiting; `isWhole`: its words are what it is there for, and the figures of the others go before any of them is cut
 // `forms`: the words in fewer and fewer of them, in place of `words`, of which the first that fits is written
-type Row = { mark: Span; forms?: readonly string[]; isName?: boolean; isStill?: boolean; isWhole?: boolean; label: string; model: string; tool: string; words: string; suffix: string; brief?: string; color?: Span['color']; time: string; tokens: number }
+// `indent`: how far in it stands, under what it is part of
+// `keeps`: of the suffix, what the figures give way to, where that is less than all of it
+type Row = { indent?: number; keeps?: string; mark: Span; forms?: readonly string[]; isName?: boolean; isStill?: boolean; isWhole?: boolean; label: string; model: string; tool: string; words: string; suffix: string; brief?: string; color?: Span['color']; time: string; tokens: number }
 const BLANK: Omit<Row, 'mark' | 'label'> = { model: '', tool: '', words: '', suffix: '', time: '', tokens: 0 }
 
 function endedRow(one: Ended, hasFailed: boolean, t: Messages, now: number): Row {
@@ -294,6 +334,10 @@ function jobRow(job: Job, one: Pulse | undefined, isStuck: boolean, beat: string
 }
 
 const countOf = (kind: JobKind, n: number, t: Messages) => t.counts[kind][n === 1 ? 0 : 1].replace('{n}', String(n))
+const KINDS = ['agent', 'workflow', 'shell', 'task', 'monitor'] as const
+const kindsOf = (all: readonly { kind: JobKind }[]) => KINDS.map(kind => ({ kind, n: all.filter(one => one.kind === kind).length })).filter(one => one.n > 0)
+// how many of each kind there are, in words
+export const countsSaid = (all: readonly { kind: JobKind }[], t: Messages): string[] => kindsOf(all).map(one => countOf(one.kind, one.n, t))
 
 // What it brings is the person's own words, and is not told.
 function wakeRow(one: Wake, t: Messages, now: number): Row {
@@ -314,10 +358,32 @@ function peerRow(one: Peer, t: Messages, now: number): Row {
   if (one.status === 'finished') return { ...row, ...said(t.work.done, one.since), mark: { text: '✓' } }
   if (isWaiting) return { ...row, isWhole: true, mark: { text: '◆', color: 'warning' }, words: one.asks ? t.needs[one.asks] : t.work.waiting, color: 'warning' }
   const mark: Span = { text: '▸' }
+  // how many of each kind it has beside its conversation: in words, or with the signs of the band
+  const rest = (one.work ?? []).filter(job => job.kind !== 'agent')
+  const lone = rest.filter(job => job.kind !== 'workflow' || (!job.isPaused && !one.work?.some(agent => agent.flow === one.work?.indexOf(job)))).length
+  const long = [...(one.agents ? [countOf('agent', one.agents, t)] : []), ...countsSaid(rest, t)].join(' · ')
+  const short = [one.agents ? `×${one.agents}` : '', lone ? `▪${lone}` : ''].filter(Boolean).join(' ')
   // its agents go on by themselves
-  if (!one.isInTurn) return { ...row, mark, words: one.agents ? countOf('agent', one.agents, t) : '' }
-  const crew = one.agents ? { suffix: ` · ${countOf('agent', one.agents, t)}`, brief: ` · ×${one.agents}` } : {}
+  if (!one.isInTurn) return { ...row, mark, ...(long ? { forms: [long, short || long] } : {}) }
+  // its agents are told before the figures, and its other counts only where they fit
+  const crew = long ? { suffix: ` · ${long}`, brief: short ? ` · ${short}` : '', keeps: ` · ${one.agents ? countOf('agent', one.agents, t) : short}` } : {}
   return { ...row, mark, tool: one.doing?.tool ?? '', words: one.doing ? one.doing.target : t.work.thinking, ...crew }
+}
+
+// What another session has at work, under its row: each workflow with its agents, its other agents, and what runs with none.
+function peerJobRow(job: PeerJob, indent: number, beat: string, t: Messages, now: number): Row {
+  const isStill = job.kind === 'monitor' || job.isPaused === true
+  const kind = t.work[job.kind === 'agent' ? 'thinking' : job.kind]
+  return {
+    ...BLANK,
+    indent,
+    mark: isStill ? WATCH : job.kind === 'agent' ? { text: beat } : TASK,
+    isStill,
+    label: job.label || (job.kind === 'agent' ? '' : kind),
+    model: job.model ? modelName(job.model, t) : '',
+    words: job.kind === 'agent' ? '' : `${kind}${job.isPaused ? ` · ${t.work.paused}` : job.begun ? ` ${job.over ?? 0}/${job.begun}` : ''}`,
+    time: job.since === undefined ? '' : `${job.isAbout ? '~' : ''}${age(now - job.since)}`,
+  }
 }
 
 // Each row starts with a capital, as a line of text does.
@@ -334,6 +400,7 @@ function padded(text: string, columns: number): string {
 // the time, and what each one is doing.
 function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
   const widest = (text: (one: Row) => string): number => Math.max(0, ...all.map(one => cellWidth(text(one))))
+  const inset = (one: Row) => 2 * (one.indent ?? 0)
   const tool = Math.min(TOOL_MAX, widest(one => one.tool))
   const besideTool = (one: Row) => (one.tool ? tool + (one.words || one.suffix ? 2 : 0) : 0)
   const words = Math.min(DOING.max, Math.max(0, ...all.map(one => besideTool(one) + cellWidth((one.forms?.[0] ?? one.words) + one.suffix))))
@@ -345,11 +412,11 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
     tokens: all.some(one => one.tokens > 0) ? 2 + FIGURE : 0,
   }
   const spare = columns - 6 - full.model - full.time - full.tokens - doing
-  const label = Math.min(widest(one => one.label), Math.max(Math.min(LABEL_MAX, Math.floor(columns * 0.4)), spare))
+  const label = Math.min(widest(one => ' '.repeat(inset(one)) + one.label), Math.max(Math.min(LABEL_MAX, Math.floor(columns * 0.4)), spare))
   const left = columns - 4 - label - 2
   // how long an agent has been at its step, and how many another session has, are told before the figures: cut, they would say others
   const asked = Math.max(0, ...all.map(one => (one.isWhole ? cellWidth(one.words) : cellWidth(one.forms?.[1] ?? ''))))
-  const whole = Math.max(DOING.min, asked, ...all.map(one => (one.suffix ? besideTool(one) + cellWidth(one.suffix) : 0)))
+  const whole = Math.max(DOING.min, asked, ...all.map(one => (one.suffix ? besideTool(one) + cellWidth(one.keeps ?? one.suffix) : 0)))
   // the model gives way to them as well, but not to words that have a shorter form
   const least = Math.max(DOING.besideModel, asked, ...all.map(one => (one.suffix ? besideTool(one) + cellWidth(one.brief ?? one.suffix) : 0)))
   const size = [full, { ...full, model: 0 }, { ...full, model: 0, tokens: 0 }, { model: 0, time: 0, tokens: 0 }].find(
@@ -358,11 +425,11 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
   const [first = 0, second = 0] = all.map(one => one.tokens).sort((a, b) => b - a)
 
   return all.map((one): Span[] => {
-    const head: Span[] = [{ text: '  ' }, one.mark, { text: ' ' }]
+    const head: Span[] = [{ text: ' '.repeat(2 + inset(one)) }, one.mark, { text: ' ' }]
     if (!size) return fit([...head, { text: one.isName ? one.label : capital(one.label), ...(one.isStill ? { isDim: true } : {}) }], columns)
     const room = Math.min(doing, left - size.model - size.time - size.tokens)
     const tone: Pick<Span, 'color' | 'isDim'> = one.color ? { color: one.color } : { isDim: true }
-    const spans: Span[] = [...head, { text: padded(one.isName ? one.label : capital(one.label), label), ...(one.isStill ? { isDim: true } : {}) }]
+    const spans: Span[] = [...head, { text: padded(one.isName ? one.label : capital(one.label), label - inset(one)), ...(one.isStill ? { isDim: true } : {}) }]
     if (size.model) spans.push({ text: `  ${padded(one.model, size.model - 2)}`, isDim: true })
     spans.push({ text: '  ' })
     const inTool = Math.min(room, besideTool(one))
@@ -388,8 +455,7 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
 function countsOf(w: Work, peers: number, t: Messages, now: number): string {
   const isOver = w.jobs.length === 0
   const all = isOver ? doneOf(w, now) : w.jobs
-  const counts = (['agent', 'workflow', 'shell', 'monitor'] as const).map(kind => ({ kind, n: all.filter(j => j.kind === kind).length })).filter(one => one.n > 0)
-  const said = counts.map(one => `${isOver ? '✓ ' : ''}${countOf(one.kind, one.n, t)}`)
+  const said = kindsOf(all).map(one => `${isOver ? '✓ ' : ''}${countOf(one.kind, one.n, t)}`)
   if (peers > 0) said.push(t.needs.sessions[peers === 1 ? 0 : 1].replace('{n}', String(peers)))
   return said.join(' · ')
 }
@@ -406,21 +472,41 @@ function title(w: Work, peers: readonly Peer[], isInTurn: boolean, message: Mess
   return [head, said].filter(Boolean).join(' · ')
 }
 
+// when it was started or, where nobody saw that, first known
+const knownSince = (job: Job): number => job.startedAt ?? job.seenAt ?? Number.MAX_VALUE
+
 // The jobs in the order they are told: what seems stuck, each workflow with its agents, the other agents, commands, and what only waits.
 function inOrder(w: Work, isStuck: (job: Job) => boolean): Job[] {
-  const since = (j: Job) => j.startedAt ?? j.seenAt ?? Number.MAX_VALUE
-  const flows = w.jobs.filter(j => j.kind === 'workflow').sort((a, b) => since(a) - since(b))
+  const flows = w.jobs.filter(j => j.kind === 'workflow').sort((a, b) => knownSince(a) - knownSince(b))
   const rank = (j: Job): number => {
     if (isStuck(j)) return -1
     const flow = flows.findIndex(one => one === j || isOfRun(j, one, w.jobs))
     if (flow >= 0) return j.kind === 'workflow' ? flow : flow + 0.5
-    return flows.length + { workflow: 0, agent: 1, shell: 2, monitor: 3 }[j.kind]
+    return flows.length + { workflow: 0, agent: 1, shell: 2, task: 2, monitor: 3 }[j.kind]
   }
-  return [...w.jobs].sort((a, b) => rank(a) - rank(b) || since(a) - since(b))
+  return [...w.jobs].sort((a, b) => rank(a) - rank(b) || knownSince(a) - knownSince(b))
 }
 
-// What there may be a row for, and which goes first when not all fit: the lower `rank` is the last to go.
-type Told = { row: Row; rank: number }
+// What there may be a row for, and which goes first when not all fit: the lower `rank` is the last to go. `of`: the row it is part of, without which
+// it is not shown. `isFlow`: a workflow, which says how many of its agents are not. `isElsewhere`: of another session, whose own row has the figures.
+type Told = { row: Row; rank: number; of?: Told; isFlow?: boolean; isElsewhere?: boolean }
+// the first to go: the agents of the other sessions, then those of the workflows here, then what else the other sessions run
+const DETAIL = { elsewhere: 7, flowAgent: 8, peerAgent: 9 }
+
+function detailsOf(one: Peer, parent: Told, beat: string, t: Messages, now: number): Told[] {
+  const work = one.work ?? []
+  const row = (job: PeerJob, indent: number) => peerJobRow(job, indent, beat, t, now)
+  const under = (job: PeerJob, indent: number, of: Told, nth: number): Told => ({ row: row(job, indent), rank: (job.kind === 'agent' ? DETAIL.peerAgent : DETAIL.elsewhere) + nth / 1_000, of, isElsewhere: true })
+  const isFlowOf = (at: number | undefined) => at !== undefined && work[at]?.kind === 'workflow'
+  const flows = work.flatMap((job, at) => {
+    if (job.kind !== 'workflow') return []
+    const flow: Told = { ...under(job, 1, parent, 0), isFlow: true }
+    return [flow, ...work.filter(agent => agent.kind === 'agent' && agent.flow === at).map((agent, nth) => under(agent, 2, flow, nth))]
+  })
+  const agents = work.filter(job => job.kind === 'agent' && !isFlowOf(job.flow))
+  const others = work.filter(job => job.kind !== 'agent' && job.kind !== 'workflow')
+  return [...flows, ...agents.map((job, nth) => under(job, 1, parent, nth)), ...others.map(job => under(job, 1, parent, 0))]
+}
 // of what failed or finished, this many before what is at work
 const NEWS_MAX = 3
 // of the other sessions at work, where there is room for this many rows
@@ -440,16 +526,45 @@ export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: read
   const parents = parentsOf(w)
   const isStuck = (j: Job) => j.kind === 'agent' && !parents.has(j.id) && isQuiet(pulse.get(j.id), now)
   const calling = (call: ReturnType<typeof callOf>) => peers.filter(one => callOf(one, now) === call)
-  const rowsOf = (all: readonly Peer[]) => all.map(one => peerRow(one, t, now))
+  const groupsOf = (all: readonly Peer[], rank: (row: Row) => number): Told[] =>
+    all.flatMap(one => {
+      const row = peerRow(one, t, now)
+      const parent: Told = { row, rank: rank(row) }
+      return [parent, ...detailsOf(one, parent, beat, t, now)]
+    })
   const working = (row: Row): Told => ({ row, rank: row.isStill ? 6 : 4 })
-  const jobRows = (jobs: readonly Job[]) => jobs.map(j => working(jobRow(j, pulse.get(j.id), isStuck(j), beat, t, now, message?.turns.loops[j.id]?.all, isPaused(j, w, now))))
+  const jobRowOf = (j: Job) => jobRow(j, pulse.get(j.id), isStuck(j), beat, t, now, message?.turns.loops[j.id]?.all, isPaused(j, w, now))
   const jobs = inOrder(w, isStuck)
-  const news = [...rowsOf(calling('failed')), ...w.failed.map(one => endedRow(one, true, t, now)), ...rowsOf(calling('finished'))]
-  const needs: Told[] = [...rowsOf(calling('waiting')).map(row => ({ row, rank: 1 })), ...news.map((row, i) => ({ row, rank: i < NEWS_MAX ? 2 : 5 }))]
+  // each workflow is followed by its agents, which stand under it
+  const jobRows = (all: readonly Job[]): Told[] => {
+    const flows: { job: Job; told: Told; agents: number }[] = []
+    return all.map(j => {
+      const row = jobRowOf(j)
+      if (j.kind === 'workflow') {
+        const told: Told = { ...working(row), isFlow: true }
+        flows.push({ job: j, told, agents: 0 })
+        return told
+      }
+      const flow = isStuck(j) ? undefined : flows.find(one => isOfRun(j, one.job, w.jobs))
+      if (!flow) return working(row)
+      flow.agents += 1
+      // shared out between the workflows: the first of each stays longest
+      return { row: { ...row, indent: 1 }, rank: DETAIL.flowAgent + flow.agents / 1_000, of: flow.told }
+    })
+  }
+  let news = 0
+  const newsRank = () => (news++ < NEWS_MAX ? 2 : 5)
+  const needs: Told[] = [
+    ...groupsOf(calling('waiting'), () => 1),
+    ...groupsOf(calling('failed'), newsRank),
+    ...w.failed.map(one => ({ row: endedRow(one, true, t, now), rank: newsRank() })),
+    ...groupsOf(calling('finished'), newsRank),
+  ]
   const own: Told[] = here ? [working(jobRow({ id: '', kind: 'agent', label: t.needs.here, startedAt: here.startedAt, model: here.model ?? undefined }, here.pulse, false, beat, t, now, message?.turns.loops.main?.fresh))] : []
   const quiet = calling(null)
   const [busy, held] = [quiet.filter(one => one.status === 'busy'), quiet.filter(one => one.status !== 'busy')]
-  const others: Told[] = [...rowsOf(busy).map((row, i) => ({ row, rank: rows >= ROOMY && i < PEERS_MIN ? 3 : 4 })), ...rowsOf(held).map(working)]
+  let sessions = 0
+  const others: Told[] = [...groupsOf(busy, () => (rows >= ROOMY && sessions++ < PEERS_MIN ? 3 : 4)), ...groupsOf(held, row => (row.isStill ? 6 : 4))]
   const waking = wakes.map(one => working(wakeRow(one, t, now)))
   const over = doneOf(w, now).map(one => endedRow(one, false, t, now))
   const atWork = (hasOwn: boolean): Told[] => [...jobRows(jobs.filter(isStuck)), ...(hasOwn ? own : []), ...jobRows(jobs.filter(j => !isStuck(j))), ...waking, ...others]
@@ -458,15 +573,22 @@ export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: read
   const isAny = needs.length + own.length + atWork(false).length + over.length > 0
   const isHeaded = said !== '' && (isAny ? rows > 3 : true)
   const room = rows - (isHeaded ? 1 : 0)
-  const isFull = needs.length + atWork(true).length > room
-  const work = atWork(!(isFull && atWork(false).some(one => !one.row.isStill)))
+  // what stands under another row takes no place from this session's
+  const isFull = [...needs, ...atWork(true)].filter(one => !one.of).length > room
+  const work = atWork(!(isFull && atWork(false).some(one => !one.row.isStill && !one.of)))
   const all = [...needs, ...work]
-  const space = all.length > room && room > 1 ? room - 1 : room
-  const first = room >= 3 ? work.find(one => !one.row.isStill) : undefined
+  const first = room >= 3 ? work.find(one => !one.row.isStill && !one.of) : undefined
   const rankOf = (one: Told): number => (one === first ? 0 : one.rank)
-  const kept = new Set([...all].sort((a, b) => rankOf(a) - rankOf(b)).slice(0, space))
-  const shown = all.filter(one => kept.has(one)).map(one => one.row)
-  const missing = all.length - shown.length
+  const ranked = [...all].sort((a, b) => rankOf(a) - rankOf(b))
+  // those that did not fit and no row tells of: a workflow says how many of its agents, and another session's row has its figures
+  const lost = (kept: ReadonlySet<Told>) => all.filter(one => !kept.has(one) && !one.isElsewhere && !(one.of && kept.has(one.of))).length
+  let kept = new Set(ranked.slice(0, room))
+  if (room > 1 && lost(kept) > 0) kept = new Set(ranked.slice(0, room - 1))
+  const shown = all.filter(one => kept.has(one)).map(one => {
+    const hidden = one.isFlow ? all.filter(it => it.of === one && !kept.has(it)).length : 0
+    return hidden > 0 ? { ...one.row, words: `${one.row.words} · +${hidden}` } : one.row
+  })
+  const missing = lost(kept)
   const top = isHeaded ? [dim(said)] : []
   // news of what is over never takes the place of what goes on, and is dropped without a word
   const lines = table([...shown, ...(missing > 0 ? [] : over.slice(0, room - shown.length))], t, columns)
@@ -518,9 +640,10 @@ function crewOf(all: readonly Job[]): Crew {
   return { count: all.length, since: first?.at ?? null, isAbout: first?.isAbout ?? false }
 }
 
-// Commands, and workflows with none of their agents at work to follow. A monitor is left out: it waits.
-export const tasksOf = (w: Work, now: number): Crew =>
-  crewOf(w.jobs.filter(job => job.kind === 'shell' || (job.kind === 'workflow' && !w.jobs.some(one => isOfRun(one, job, w.jobs)) && !isPaused(job, w, now))))
+// What runs in the background with no agent to follow: commands, monitors, tasks, and workflows with none of their agents at work.
+export const tasksIn = (w: Work, now: number): Job[] =>
+  w.jobs.filter(job => job.kind !== 'agent' && (job.kind !== 'workflow' || (!w.jobs.some(one => isOfRun(one, job, w.jobs)) && !isPaused(job, w, now))))
+export const tasksOf = (w: Work, now: number): Crew => crewOf(tasksIn(w, now))
 
 // For how long, as the band writes it: from a minute on, with a space before it.
 export const crewAge = ({ since, isAbout }: Crew, now: number): string => (since !== null && now - since >= 60_000 ? ` ${isAbout ? '~' : ''}${age(now - since)}` : '')

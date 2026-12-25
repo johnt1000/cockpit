@@ -175,7 +175,8 @@ test('a workflow that was paused is not told as at work, and is again as it goes
 test('a workflow nobody saw start has its agents too, and says for how long it has been known', () => {
   const later = NOW + 5 * MIN
   const known = settled(workOf([{ id: 'a1', kind: 'agent', label: 'look', startedAt: NOW, runId: 'wf_1' }]), [{ id: 'm', type: 'monitor', description: 'Watch' }, { id: 'w1', type: 'workflow', description: 'Review', name: 'review-loop' }], NOW)
-  expect(tasksOf(known, NOW).count).toBe(0)
+  // the monitor alone: the workflow has its agents to follow
+  expect(tasksOf(known, NOW).count).toBe(1)
   const rows = workRows(known, new Map(), [], MESSAGES.en, later, 100, 10).rows.map(row => row.map(one => one.text).join('').trim().replace(/ {2,}/g, ' | '))
   expect(rows.slice(1).map(one => one.split(' | ')[0])).toEqual(['▪ Review-loop', '✶ Look', '▪ Watch'])
   expect(rows[1]).toMatch(/workflow \| ~5m$/)
@@ -262,8 +263,8 @@ test('what the agents added leaves once the last one is over, with the session a
 
 // ---------- what runs beside it ----------
 
-test('a monitor waits, and is not counted with what runs', () => {
-  expect(tasksOf(workOf([task('s', 'shell', 'Build', MIN), task('w', 'workflow', 'Flow', 3 * MIN), task('m', 'monitor', 'Watch', 9 * MIN)]), NOW)).toEqual({ count: 2, since: NOW - 3 * MIN, isAbout: false })
+test('a monitor is counted with what runs in the background', () => {
+  expect(tasksOf(workOf([task('s', 'shell', 'Build', MIN), task('w', 'workflow', 'Flow', 3 * MIN), task('m', 'monitor', 'Watch', 9 * MIN)]), NOW)).toEqual({ count: 3, since: NOW - 9 * MIN, isAbout: false })
   expect(tasksOf(workOf([task('s', 'shell', 'Build', null)]), NOW)).toEqual({ count: 1, since: null, isAbout: false })
 })
 

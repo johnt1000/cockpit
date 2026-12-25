@@ -5,7 +5,7 @@ import { freedLast } from '../band'
 import { resetTime } from '../pace'
 import { asksOf, callOf, FINISHED_MS, GUESSED_MS, HEARTBEAT_MS, isSamePeer, isSilent, livePeers, neighborsOf, PEER_PREFIX, placeOf, readPeer, shortTarget, waitersOf } from '../peers'
 import { comingWakes } from '../wake'
-import { agentsOf, clean } from '../work'
+import { agentsOf, clean, publishedWork, runningSince } from '../work'
 import { play } from './clock'
 import { focusOf } from './focus'
 import { aside, changeNeighbors, changeTick, changeWaiters, chosen, mainTurn, readIsOff, readNeighbors, readReading, readWaiters, readWork } from './state'
@@ -151,6 +151,8 @@ export async function tellOthers($: EngineInterface): Promise<void> {
   const { status, since, asks } = presence
   // one that failed rests, and tells of it as of a wait: an older version of the mod knows no other word, and it is stopped as well
   const stoppedAt = status === 'idle' ? failedAt : null
+  // since when something has been left running, as a server, where that is all there is to tell: it is at work all the same
+  let leftSince: number | null = null
   if (status === 'idle' && stoppedAt === null) {
     try {
       const now = await $.clock.now()
@@ -159,9 +161,16 @@ export async function tellOthers($: EngineInterface): Promise<void> {
     } catch {
       finishedAt = null
     }
+    if (finishedAt === null) {
+      try {
+        leftSince = runningSince(await readWork($), await $.clock.now())
+      } catch {
+        leftSince = null
+      }
+    }
     // at work again meanwhile: what tells of that is on its way
     if (presence.status !== status) return
-    if (finishedAt === null) return leaveOthers($)
+    if (finishedAt === null && leftSince === null) return leaveOthers($)
   }
   const overAt = status === 'idle' && stoppedAt === null ? finishedAt : null
   try {
@@ -172,16 +181,19 @@ export async function tellOthers($: EngineInterface): Promise<void> {
       freeAt = full ? resetTime(full) : undefined
     }
     const root = await $.session.root()
+    const work = await readWork($)
+    const beside = publishedWork(work, now)
     const peer: Peer = {
       at: now,
       name: clean(root.split(/[\\/]/).filter(Boolean).pop() ?? ''),
       place: placeOf(root),
       model: (await readReading($))?.model ?? null,
-      status: overAt !== null ? 'finished' : status === 'busy' ? 'busy' : 'waiting',
-      since: stoppedAt ?? overAt ?? since,
+      status: overAt !== null ? 'finished' : status === 'busy' || leftSince !== null ? 'busy' : 'waiting',
+      since: stoppedAt ?? overAt ?? leftSince ?? since,
       doing: mainTurn.doing && { tool: mainTurn.doing.tool, target: mainTurn.doing.isPrivate ? '' : shortTarget(mainTurn.doing.target) },
       isInTurn: mainTurn.isOpen,
-      agents: agentsOf(await readWork($)).length,
+      agents: agentsOf(work).length,
+      ...(beside.length ? { work: beside } : {}),
       ...(status === 'waiting' && asks ? { asks } : {}),
       ...(stoppedAt === null ? {} : { failedAt: stoppedAt, ...(freeAt === undefined ? {} : { freeAt }) }),
     }

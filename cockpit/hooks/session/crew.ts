@@ -91,7 +91,10 @@ export async function syncAgents($: EngineInterface): Promise<boolean | null> {
   const now = await $.clock.now()
   const gone = agentsOf(await readWork($)).filter(job => job.runId === undefined && !ids.has(job.id) && now - (job.startedAt ?? 0) >= GRACE_MS)
   for (const { id } of gone) forget(id)
-  if (gone.length) await changeWork($, one => ({ ...one, jobs: one.jobs.filter(job => !gone.some(old => old.id === job.id)) }))
+  if (gone.length) {
+    await changeWork($, one => ({ ...one, jobs: one.jobs.filter(job => !gone.some(old => old.id === job.id)) }))
+    announce($)
+  }
   const counted = new Set(agentsOf(await readWork($)).map(job => job.id))
   for (const one of alive) {
     if (!spawned.has(one.id)) spawned.set(one.id, { label: clean(one.name ?? one.label), model: one.model, parentId: one.parentId })

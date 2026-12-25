@@ -49,7 +49,7 @@ import { dueShare, forecast, unusedShare } from '../pace'
 import { isSpendWindow, spendRows } from '../spend'
 import { CALL_SIGNS } from '../peers'
 import { comingWakes, lateBy } from '../wake'
-import { AGENT_ICON, age, agentsAge, agentsOf, clean, crewAge, crewRise, hereOf, shownActivity, stuckFor, tasksOf, turnSign, workRows } from '../work'
+import { AGENT_ICON, age, agentsAge, agentsOf, clean, countsSaid, crewAge, crewRise, hereOf, shownActivity, stuckFor, tasksIn, tasksOf, turnSign, workRows } from '../work'
 import { toldAt } from './clock'
 import { pulse } from './crew'
 import { toggleDetail } from './rows'
@@ -62,7 +62,9 @@ import { isPlanLong } from './waits'
 // Under the pointer a Button swaps its colors, which garbles a colored item: it keeps them, and its name is underlined.
 const CALM = { inverse: false } as const
 const DETAIL_ROWS = 7
-const WORK_ROWS = 10
+const SPEND_ROWS = 10
+// what is at work has a row for each thing, here and in the other sessions
+const WORK_ROWS = 14
 const MISS_MS = 3_600_000
 // of the name of another session, on the band
 const NAME_CELLS = 16
@@ -448,7 +450,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
       hasFailed ? t.work.failed : shownState.phase === 'done' ? t.work.done : '',
       atWork ? say(t.counts.agent[atWork === 1 ? 0 : 1], { n: String(atWork) }) : '',
       stuck === null ? '' : say(t.spoken.silent, { time: age(stuck) }),
-      tasks.count ? `${say(t.counts.shell[tasks.count === 1 ? 0 : 1], { n: String(tasks.count) })}${tasksFor}` : '',
+      tasks.count ? `${countsSaid(tasksIn(jobs, now), t).join(', ')}${tasksFor}` : '',
       failures ? `${say(t.counts.agent[failures === 1 ? 0 : 1], { n: String(failures) })}: ${t.work.failed}` : '',
       hasNeighbor ? t.spoken.neighbor : '',
       ...waiters.map(one => `${clean(one.name)}: ${{ waiting: t.work.waiting, failed: t.work.failed, finished: t.work.done }[one.call]}`),
@@ -473,7 +475,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   // ---------- the rows ----------
   // the band keeps its row, so the rest never scrolls; on a short terminal the rows take the margin too
   const maxRows = (e.props.maxRows ?? 24) - (caption ? 1 : 0)
-  const room = Math.min(open?.kind === 'context' ? DETAIL_ROWS : WORK_ROWS, maxRows - 1)
+  const room = Math.min(open?.kind === 'context' ? DETAIL_ROWS : open?.kind === 'spend' ? SPEND_ROWS : WORK_ROWS, maxRows - 1)
   const columns = e.props.bodyColumns ?? 80
   // rows are drawn again once a second: a frame for each, in place of whichever the clock happens to be on
   const beat = chosen.isAnimated ? breath(Math.floor(now / 1_000) * TICK_MS) : AGENT_ICON

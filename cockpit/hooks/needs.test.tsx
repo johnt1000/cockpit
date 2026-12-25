@@ -117,7 +117,8 @@ test('with agents or a workflow left at work it has not finished yet, and a comm
   await begin()
   await $.tool.run({ tool: 'Workflow', script: 'x' } as never)
   await finish()
-  expect(mine()).toBe(undefined)
+  // at work, and not finished
+  expect(lineOf(mine())).toEqual(['busy', false, 0])
   await $.session.append({ door: 'queue', origin: { kind: 'engine' }, uuid: 'q1', message: { type: 'user', role: 'user', content: [{ type: 'text', text: '<task-notification>\n<task-id>w1</task-id>\n<status>completed</status>' }] } } as never)
   await clock.advance(2_100)
   expect(lineOf(mine())).toEqual(FINISHED)
@@ -300,7 +301,8 @@ const STEPS = new Map([['stuck', doing('Read a.ts', NOW - 20 * MIN)], ['alone', 
 const HERE: Here = { model: 'claude-opus-5-5', startedAt: NOW - 7 * MIN, pulse: { ...doing('Bash Run the tests', NOW - 2 * MIN), tokens: 0 } }
 const SESSIONS = livePeers([peer('busy'), failed('held', 1, { freeAt: NOW + MIN }), finished('docs', 2), failed('cli', 1), waits('api', 1)], NOW)
 const rowsOf = (w: Work, peers: Peer[], columns: number, rows: number, here: Here | null = HERE, t = MESSAGES.en) => workRows(w, STEPS, peers, t, NOW, columns, rows, '✶', [{ at: NOW + 60 * MIN }], here)
-const nameIn = (line: string) => /^ {2}(\S) (.+?)(?: {2,}|$)/.exec(line)?.slice(1).join(' ')
+// an agent of a workflow stands under it, two cells further in
+const nameIn = (line: string) => /^ {2}(?: {2})*(\S) (.+?)(?: {2,}|$)/.exec(line)?.slice(1).join(' ')
 
 test('the rows answer what needs the person, what is at work and what is over, in that order', () => {
   const view = rowsOf(ALL, SESSIONS, 120, 20)
@@ -342,8 +344,10 @@ test('with more than fits, what waits for the person is never cut, and what fail
   const lines = plain(rowsOf(crowd, SESSIONS, 100, 10).rows)
   expect(lines.length).toBe(10)
   // three of what failed or finished, and then what is at work. This session gives its row up, and is not in the number
-  expect(lines.slice(1, 9).map(nameIn)).toEqual(['◆ api', '✗ cli', '✗ Broken 0', '✗ Broken 1', '⚠ Stuck', '▪ Review-loop', '✶ Of the flow', '▸ busy'])
-  expect(lines[9]).toBe('  +8')
+  // the agents of a workflow are the first to go, and its row says how many
+  expect(lines.slice(1, 9).map(nameIn)).toEqual(['◆ api', '✗ cli', '✗ Broken 0', '✗ Broken 1', '⚠ Stuck', '▪ Review-loop', '✶ Alone', '▸ busy'])
+  expect(lines[6]).toMatch(/ workflow · \+1 /)
+  expect(lines[9]).toBe('  +7')
   // on the shortest terminal the first of them is what is left
   expect(plain(rowsOf(crowd, SESSIONS, 100, 1).rows).map(nameIn)).toEqual(['◆ api'])
 })
@@ -430,17 +434,19 @@ test('the line of a session holds only what the others may know, whatever it is 
   await ask('made-up prompt')
   await begin()
   await step()
-  await start('made-up agent')
+  await start('a1')
   await look()
   await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' } as never)
   await look()
   await $.session.state({ status: 'busy' } as never)
-  await $.turn.complete({ turnId: 'made-up agent', agentId: 'made-up agent', reason: 'answer', answer: 'made-up', durationMs: 1 } as never)
+  await $.turn.complete({ turnId: 'a1', agentId: 'a1', reason: 'answer', answer: 'made-up', durationMs: 1 } as never)
   await finish()
   await look()
   expect(lines.map(one => one?.status)).toEqual(['busy', 'waiting', 'finished'])
+  // the name of an agent is told, as of 0.25, and nothing else that was written
+  expect(lines[0]?.work?.map(one => one.label)).toEqual(['work a1'])
   expect(JSON.stringify(lines)).not.toMatch(/made-up/)
-  const known = ['at', 'name', 'place', 'model', 'status', 'since', 'doing', 'isInTurn', 'agents', 'asks']
+  const known = ['at', 'name', 'place', 'model', 'status', 'since', 'doing', 'isInTurn', 'agents', 'asks', 'work']
   expect(lines.flatMap(one => Object.keys(one ?? {})).filter(key => !known.includes(key))).toEqual([])
 })
 
@@ -575,7 +581,7 @@ test('one that comes back by itself has not finished, and one that wakes once or
   await $.classic.Stop({ background_tasks: [{ id: 'm1', type: 'monitor', description: 'Watch' }], session_crons: [] } as never)
   await finish()
   await clock.advance(MIN)
-  expect(mine()).toBe(undefined)
+  expect(mine()?.status).toBe('busy')
 })
 
 // ---------- being there, where the terminal does not say ----------

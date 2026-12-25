@@ -132,6 +132,24 @@ test('the other sessions: what one waits for, that one failed or finished, and t
   await ui.unmount()
 })
 
+test('what another session has at work: how many of each, its workflows with their agents, and its commands, by name', STILL, async ($, on) => {
+  const work = [
+    { kind: 'workflow', label: 'review-loop', since: NOW - 6 * MIN, over: 1, begun: 3 },
+    { kind: 'shell', label: 'Watch the pipeline', since: NOW - 8 * MIN },
+    { kind: 'agent', label: 'check types', since: NOW - MIN, model: 'claude-haiku-5-5', flow: 0 },
+  ] as const
+  storing(on, { 'live:x': peer('api', { isInTurn: false, agents: 1, work: [...work] }) })
+  on('session.id', () => ({ value: 'mine' }))
+  on('session.info', () => ({ value: { transcriptPath: '', state: { status: 'idle' } } }) as never)
+  const { clock } = await working($, on, { context: context(120_000) } as never)
+  const ui = await $.ui.mount(bandAt(120))
+  await ui.press({ key: 'work' })
+  await clock.advance(1)
+  const rows = (await screenOf(ui)).join('\n')
+  expect(missing(rows, { 'how many of each': /▸ api .*1 agent · 1 workflow · 1 shell/, 'its workflow, and how far it is': /▪ Review-loop +workflow 1\/3 +6m/, 'the agent of that workflow, under it': / {6}✶ Check types +Haiku 5\.5 +1m/, 'its command': /▪ Watch the pipeline +shell +8m/ })).toEqual([])
+  await ui.unmount()
+})
+
 test('where the tokens go: what the message took, by whom, what the cache had to take again, and who used the 5 hours', STILL, async ($, on) => {
   storing(on, { 'spend:o': [{ at: NOW, model: 'claude-opus-5-5', fresh: 300_000, load: 3_000_000 }], 'folder:o': { name: 'api' } })
   on('session.id', () => ({ value: 'mine' }))

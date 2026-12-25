@@ -1677,7 +1677,7 @@ test('a session at work tells the others, and takes its line away when it rests'
   await step()
   await start('a1')
   await clock.advance(2_100)
-  expect(held['live:mine']).toEqual({ at: NOW + 2_000, name: 'cockpit', place: placeOf('/home/me/cockpit'), model: 'claude-opus-5-5', status: 'busy', since: NOW, doing: { tool: 'Bash', target: '' }, isInTurn: true, agents: 1 })
+  expect(held['live:mine']).toEqual({ at: NOW + 2_000, name: 'cockpit', place: placeOf('/home/me/cockpit'), model: 'claude-opus-5-5', status: 'busy', since: NOW, doing: { tool: 'Bash', target: '' }, isInTurn: true, agents: 1, work: [{ kind: 'agent', label: 'work a1', since: NOW, model: 'claude-haiku-5-5' }] })
 
   // it sees the other one, and not itself
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
@@ -1748,7 +1748,8 @@ test('the band tells which other sessions wait for the person, and a click shows
   // a menu the person opened is not a question, and a permission is
   await $.session.state({ status: 'waiting', waitingFor: 'dialog open' } as never)
   await clock.advance(2_100)
-  expect(held['live:mine']).toBe(undefined)
+  // its agent goes on, and that is all it tells
+  expect((held['live:mine'] as Peer).status).toBe('busy')
   await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' } as never)
   await clock.advance(2_100)
   expect((held['live:mine'] as Peer).status).toBe('waiting')

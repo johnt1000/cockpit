@@ -82,8 +82,8 @@ export type Reading = {
 // what the main conversation is doing, or how its last response ended, and since when; it drives the icon
 export type Activity = { phase: 'idle' | 'working' | 'compacting' | 'done' | 'failed'; since: number }
 
-// work that goes on beside the conversation
-export type JobKind = 'agent' | 'shell' | 'monitor' | 'workflow'
+// work that goes on beside the conversation. `task`: one of a kind only the list of background tasks tells of, as one of a server
+export type JobKind = 'agent' | 'shell' | 'monitor' | 'workflow' | 'task'
 export type Job = {
   // the agent's id, or the task id of a shell, a monitor or a workflow
   id: string
@@ -156,6 +156,23 @@ export type Turns = { loops: Record<string, Loop>; miss?: Miss | null }
 // `isPrivate`: the target is words of the model (a description, a search), shown here and never told to other sessions
 export type Doing = { tool: string; target: string; isPrivate?: boolean }
 // what another open session wrote about itself, kept in $.store while it works or waits, or since its last response failed or ended unseen
+// one thing another session has at work, as its rows name it: never what it is doing
+export type PeerJob = {
+  kind: JobKind
+  // of a workflow, its name where that is a plain identifier, and empty otherwise
+  label: string
+  // since when it is at it, or since when it is known, where nobody saw it start
+  since?: number
+  isAbout?: boolean
+  // what an agent runs on
+  model?: string
+  // of a workflow: its agents over and begun, and whether it was paused
+  over?: number
+  begun?: number
+  isPaused?: boolean
+  // of an agent of a workflow: where that workflow stands in this list
+  flow?: number
+}
 export type Peer = {
   // when it was written
   at: number
@@ -180,6 +197,8 @@ export type Peer = {
   freeAt?: number
   // a fingerprint of the folder it is open in, which says whether two are in the same one and not which
   place?: string
+  // what it has at work beside the conversation. Up to 0.24 the mod does not tell it, and does not read it
+  work?: PeerJob[]
 }
 // a session with something for the person, by the folder of its project: what that is, and since when
 export type Call = 'waiting' | 'failed' | 'finished'

@@ -1,4 +1,4 @@
-import type { Call, Peer, Waiter } from '../types'
+import type { Call, JobKind, Peer, PeerJob, Waiter } from '../types'
 import { isAhead } from './band'
 
 // Pure logic of what the open sessions of this machine tell each other. Claude Code gives a mod no list of them,
@@ -10,6 +10,7 @@ export const HEARTBEAT_MS = 25_000
 // a session that was killed cannot take its line away: with no word for this long, it does not count
 const SILENT_MS = 75_000
 const TARGET_MAX = 60
+const KINDS: readonly JobKind[] = ['agent', 'shell', 'monitor', 'workflow', 'task']
 
 export const shortTarget = (text: string): string => [...text].slice(0, TARGET_MAX).join('')
 
@@ -19,6 +20,16 @@ const FAILED_MS = 30 * 60_000
 export const FINISHED_MS = 30 * 60_000
 // and for less where the terminal does not say whether the person is there: they may have been back, with nothing to tell of it
 export const GUESSED_MS = 10 * 60_000
+
+// What it has at work, or undefined with any of it not whole: its entries point at one another by where they stand. A kind a later version
+// may have is a task.
+function readJobs(value: unknown): PeerJob[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const isNumber = (one: unknown) => one === undefined || typeof one === 'number'
+  const isWhole = value.every((one: Partial<PeerJob> | null) =>
+    typeof one === 'object' && one !== null && typeof one.kind === 'string' && typeof one.label === 'string' && (one.model === undefined || typeof one.model === 'string') && [one.since, one.over, one.begun, one.flow].every(isNumber))
+  return isWhole ? (value as PeerJob[]).map(one => (KINDS.includes(one.kind) ? one : { ...one, kind: 'task' })) : undefined
+}
 
 // What the store holds was written by some version of this mod, not necessarily this one.
 export function readPeer(value: unknown): Peer | null {
@@ -37,8 +48,9 @@ export function readPeer(value: unknown): Peer | null {
     (one.doing === null || (typeof one.doing?.tool === 'string' && typeof one.doing.target === 'string'))
   if (!isWhole) return null
   // what a later version may call it says nothing here, and the session waits all the same
-  const { asks, ...rest } = one as Peer
-  return asks === 'permission' || asks === 'answer' ? { ...rest, asks } : rest
+  const { asks, work, ...rest } = one as Peer
+  const jobs = readJobs(work)
+  return { ...rest, ...(asks === 'permission' || asks === 'answer' ? { asks } : {}), ...(jobs ? { work: jobs } : {}) }
 }
 
 // What a session waits for, as Claude Code names it. The names it has are for its own screen: the others get one of two words, or none.
@@ -84,8 +96,11 @@ export function placeOf(root: string): string {
   return hash.toString(36)
 }
 
+// One with only something left running, as a server: it changes no file of its folder.
+const isOnlyLeft = (one: Peer): boolean => !one.isInTurn && one.agents === 0 && (one.work?.length ?? 0) > 0 && (one.work ?? []).every(job => job.kind !== 'workflow' || job.isPaused === true)
+
 // How many others are at work in that very folder.
-export const neighborsOf = (peers: readonly Peer[], place: string | null): number => peers.filter(one => place !== null && one.place === place && one.status === 'busy').length
+export const neighborsOf = (peers: readonly Peer[], place: string | null): number => peers.filter(one => place !== null && one.place === place && one.status === 'busy' && !isOnlyLeft(one)).length
 
 // Those that wait for the person first, then the ones that failed and those that finished; the rest by how long they have been at it.
 export function livePeers(all: readonly (Peer | null)[], now: number): Peer[] {

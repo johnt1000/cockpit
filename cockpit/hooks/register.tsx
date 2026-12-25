@@ -315,6 +315,7 @@ export const register: Register = (on, options) => {
         const now = await $.clock.now()
         const alive = await aliveIds($)
         await changeWork($, one => settled(one, tasks, now, alive))
+        announce($)
       }
       const crons = e.session_crons
       if (!e.agent_id && Array.isArray(crons)) {

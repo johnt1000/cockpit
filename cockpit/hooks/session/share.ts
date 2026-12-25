@@ -130,7 +130,7 @@ export async function followOthers($: EngineInterface): Promise<void> {
 // From here on this session keeps up with the others, and they with it.
 async function followTasks($: EngineInterface): Promise<void> {
   // a workflow that was paused as well, which leaves the band then
-  if ((await readWork($)).jobs.some(job => job.kind === 'shell' || job.kind === 'workflow')) await changeTick($, n => (n + 1) % 1_000_000)
+  if ((await readWork($)).jobs.some(job => job.kind !== 'agent')) await changeTick($, n => (n + 1) % 1_000_000)
 }
 
 // The last of them can end with the session at rest: what the quota went up by with them is over then too.
