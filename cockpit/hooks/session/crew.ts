@@ -1,6 +1,6 @@
 import type { AgentInfo, EngineInterface } from 'claude-code'
 
-import type { Job, Reading, Rhythm, Work } from '../../types'
+import type { FlowPlan, Job, Reading, Rhythm, Work } from '../../types'
 import { agentsOf, clean, crewRise, ended, GRACE_MS, rejoined, rested, started } from '../work'
 import type { Outcome } from '../work'
 import { attend } from './clock'
@@ -38,9 +38,9 @@ export async function agentRunsOn($: EngineInterface, id: string, model: string)
   await changeWork($, one => ({ ...one, jobs: one.jobs.map(job => (job.id === id ? { ...job, model } : job)) }))
 }
 
-export async function taskStarted($: EngineInterface, id: string, kind: 'shell' | 'monitor' | 'workflow', label: string, parentId?: string, runId?: string): Promise<void> {
+export async function taskStarted($: EngineInterface, id: string, kind: 'shell' | 'monitor' | 'workflow', label: string, parentId?: string, runId?: string, plan?: FlowPlan | null): Promise<void> {
   const now = await $.clock.now()
-  await changeWork($, one => started(one, { id, kind, label: clean(label), startedAt: now, parentId, ...(runId === undefined ? {} : { runId }) }, now, []))
+  await changeWork($, one => started(one, { id, kind, label: clean(label), startedAt: now, parentId, ...(runId === undefined ? {} : { runId }), ...(plan ? { plan } : {}) }, now, []))
   announce($)
 }
 

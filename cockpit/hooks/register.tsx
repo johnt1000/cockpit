@@ -5,6 +5,7 @@ import { answeredAt, COLD_MIN_TOKENS, compactedContext, estimateTokens, isActive
 import { MESSAGES } from './i18n'
 import type { Locale } from './i18n'
 import { printOf } from './peers'
+import { planOf } from './phases'
 import { leftAfter, wakesOf } from './wake'
 import { agentsOf, clean, doingOf, forgiven, isOfPrompt, limitOf, NONE, noticeEnd, settled, shellLabel } from './work'
 import { changeModel, playLevels } from './session/changes'
@@ -293,7 +294,11 @@ export const register: Register = (on, options) => {
       if (result?.backgroundTaskId) await taskStarted($, result.backgroundTaskId, 'shell', shellLabel(description, command), e.agentId)
       if (e.tool === 'Monitor' && result?.taskId) await taskStarted($, result.taskId, 'monitor', shellLabel(description, command), e.agentId)
       // the types Claude Code writes for a mod do not name this tool everywhere
-      if ((e.tool as string) === 'Workflow' && result?.taskId) await taskStarted($, result.taskId, 'workflow', result.workflowName ?? '', e.agentId, result.runId)
+      if ((e.tool as string) === 'Workflow' && result?.taskId) {
+        const { script, resumeFromRunId } = e as { script?: unknown; resumeFromRunId?: unknown }
+        // one taken up again does not tell of the agents it had: its phases would lack them
+        await taskStarted($, result.taskId, 'workflow', result.workflowName ?? '', e.agentId, result.runId, resumeFromRunId ? null : planOf(script, clean))
+      }
       if (e.tool === 'TaskStop' && result?.task_id) await jobEnded($, result.task_id, 'stopped')
     } catch {
       // the list of background tasks puts it right

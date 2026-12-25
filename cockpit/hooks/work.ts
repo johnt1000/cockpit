@@ -1,9 +1,10 @@
-import type { Activity, Doing, Ended, Job, JobKind, Peer, PeerJob, Turns, UsageWindow, Wake, Work } from '../types'
+import type { Activity, Doing, Ended, FlowPhase, Job, JobKind, Peer, PeerJob, Turns, UsageWindow, Wake, Work } from '../types'
 import { cellWidth, isActive, isSameWindow, modelName, shortTokens, timeLabel, wakeLabel } from './band'
 import type { Messages } from './i18n'
 import { fit, toolName } from './lens'
 import type { Span, View } from './lens'
 import { callOf, isHeld, shortTarget } from './peers'
+import { phaseAt } from './phases'
 import { messageLine, totalOf } from './spend'
 
 // Pure logic of what goes on beside the conversation: agents, workflows, background shells and monitors.
@@ -42,15 +43,33 @@ export function isOfRun(agent: Job, flow: Job, jobs: readonly Job[]): boolean {
   return !flows.some(j => j.runId === agent.runId) && flows.filter(j => j.runId === undefined).length === 1
 }
 
+// The count of a workflow once one of its agents has begun or is over, and that of the phase it is of. One with no place in the plan shows that the
+// plan is not what runs: from there on the workflow has no phases to tell.
+type Run = NonNullable<Job['run']>
+function recounted(flow: Job, agent: Job, change: (one: FlowPhase) => FlowPhase, run: Run): Run {
+  const { phases, ...rest } = run
+  const at = flow.plan && phases ? phaseAt(flow.plan, agent.label) : -1
+  return phases && at >= 0 ? { ...rest, phases: phases.map((one, i) => (i === at ? change(one) : one)) } : rest
+}
+const begunIn = (agent: Job, now: number) => (one: FlowPhase): FlowPhase => ({ ...one, begun: one.begun + 1, since: one.since ?? agent.startedAt ?? now })
+const beganIn = (flow: Job, agent: Job, now: number): Run => {
+  const run = flow.run ?? { begun: 0, over: 0 }
+  return recounted(flow, agent, begunIn(agent, now), { begun: run.begun + 1, over: run.over, ...(run.phases ? { phases: run.phases } : {}) })
+}
+
 export function started(w: Work, job: Job, now: number, windows: UsageWindow[]): Work {
   const isNew = !w.jobs.some(j => j.id === job.id)
   // a workflow taken up again is a new task of the same run: it takes the place of the one that was halted
   const isReplaced = (j: Job): boolean => j.id === job.id || (job.kind === 'workflow' && job.runId !== undefined && j.kind === 'workflow' && j.runId === job.runId)
   const jobs = [...w.jobs.filter(j => !isReplaced(j)), job]
   // its first agents may begin before the workflow is told of
-  if (job.kind === 'workflow') return { ...w, jobs: jobs.map(j => (j === job ? { ...j, run: { begun: jobs.filter(one => isOfRun(one, job, jobs)).length, over: 0 } } : j)) }
+  if (job.kind === 'workflow') {
+    const fresh: Job = { ...job, run: { begun: 0, over: 0, ...(job.plan ? { phases: job.plan.titles.map(() => ({ begun: 0, over: 0, tokens: 0 })) } : {}) } }
+    const flow = jobs.filter(one => isOfRun(one, job, jobs)).reduce((one, agent) => ({ ...one, run: beganIn(one, agent, now) }), fresh)
+    return { ...w, jobs: jobs.map(j => (j === job ? flow : j)) }
+  }
   if (job.kind !== 'agent') return { ...w, jobs }
-  if (isNew) for (const [i, j] of jobs.entries()) if (j.run && isOfRun(job, j, jobs)) jobs[i] = { ...j, run: { begun: j.run.begun + 1, over: j.run.over } }
+  if (isNew) for (const [i, j] of jobs.entries()) if (j.run && isOfRun(job, j, jobs)) jobs[i] = { ...j, run: beganIn(j, job, now) }
   return { ...w, jobs, from: w.from ?? windows, since: agentsOf(w).length ? w.since : now }
 }
 
@@ -66,7 +85,8 @@ export function ended(w: Work, id: string, outcome: Outcome, now: number, tokens
     .map(j => {
       if (!j.run || !isOfRun(job, j, w.jobs)) return j
       // one that was stopped begins again, under another id, if its workflow goes on
-      return { ...j, run: outcome === 'stopped' ? { ...j.run, begun: j.run.begun - 1, haltedAt: now } : { ...j.run, over: j.run.over + 1 } }
+      if (outcome === 'stopped') return { ...j, run: recounted(j, job, one => ({ ...one, begun: one.begun - 1 }), { ...j.run, begun: j.run.begun - 1, haltedAt: now }) }
+      return { ...j, run: recounted(j, job, one => ({ ...one, over: one.over + 1, tokens: one.tokens + tokens, endedAt: now }), { ...j.run, over: j.run.over + 1 }) }
     })
   if (outcome === 'stopped') return { ...w, jobs }
   const over = (it: Job, spent: number): Ended => ({ id: it.id, kind: it.kind, label: it.label, at: now, model: it.model, ms: it.startedAt === null ? undefined : now - it.startedAt, tokens: spent })
@@ -304,7 +324,8 @@ const WATCH: Span = { text: '▪', isDim: true }
 // `forms`: the words in fewer and fewer of them, in place of `words`, of which the first that fits is written
 // `indent`: how far in it stands, under what it is part of
 // `keeps`: of the suffix, what the figures give way to, where that is less than all of it
-type Row = { indent?: number; keeps?: string; mark: Span; forms?: readonly string[]; isName?: boolean; isStill?: boolean; isWhole?: boolean; label: string; model: string; tool: string; words: string; suffix: string; brief?: string; color?: Span['color']; time: string; tokens: number }
+// `isSum`: its tokens are those of other rows put together, and it is not one to compare them with
+type Row = { indent?: number; isSum?: boolean; keeps?: string; mark: Span; forms?: readonly string[]; isName?: boolean; isStill?: boolean; isWhole?: boolean; label: string; model: string; tool: string; words: string; suffix: string; brief?: string; color?: Span['color']; time: string; tokens: number }
 const BLANK: Omit<Row, 'mark' | 'label'> = { model: '', tool: '', words: '', suffix: '', time: '', tokens: 0 }
 
 function endedRow(one: Ended, hasFailed: boolean, t: Messages, now: number): Row {
@@ -339,6 +360,23 @@ function jobRow(job: Job, one: Pulse | undefined, isStuck: boolean, beat: string
     // after a reload it has no pulse until its next request
     tokens: one?.tokens || counted,
   }
+}
+
+// How far a phase is. It is over once one after it has begun since its last agent was: until then more of its own may come.
+type Stage = 'over' | 'on' | 'ahead'
+function stageOf(phases: readonly FlowPhase[], at: number): Stage {
+  const one = phases[at]
+  if (!one?.begun) return 'ahead'
+  const { endedAt } = one
+  return one.over >= one.begun && endedAt !== undefined && phases.slice(at + 1).some(it => it.begun > 0 && (it.since ?? 0) >= endedAt) ? 'over' : 'on'
+}
+const farIn = (one: FlowPhase) => `${one.over}/${one.begun}`
+
+// A phase, under its workflow: one that is over in a single row, with all it took, and one still to come by its name alone.
+function phaseRow(title: string, one: FlowPhase, stage: Stage): Row {
+  const row: Row = { ...BLANK, indent: 1, isSum: true, mark: stage === 'over' ? { text: '✓', isDim: true } : { text: ' ' }, isStill: stage !== 'on', label: title }
+  if (stage === 'ahead') return row
+  return { ...row, words: farIn(one), ...(stage === 'over' ? { time: age((one.endedAt ?? 0) - (one.since ?? 0)), tokens: one.tokens } : {}) }
 }
 
 const countOf = (kind: JobKind, n: number, t: Messages) => t.counts[kind][n === 1 ? 0 : 1].replace('{n}', String(n))
@@ -430,7 +468,7 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
   const size = [full, { ...full, model: 0 }, { ...full, model: 0, tokens: 0 }, { model: 0, time: 0, tokens: 0 }].find(
     one => left - one.model - one.time - one.tokens >= Math.min(one.model ? least : one.time ? whole : DOING.min, words),
   )
-  const [first = 0, second = 0] = all.map(one => one.tokens).sort((a, b) => b - a)
+  const [first = 0, second = 0] = all.filter(one => !one.isSum).map(one => one.tokens).sort((a, b) => b - a)
 
   return all.map((one): Span[] => {
     const head: Span[] = [{ text: ' '.repeat(2 + inset(one)) }, one.mark, { text: ' ' }]
@@ -450,7 +488,7 @@ function table(all: readonly Row[], t: Messages, columns: number): Span[][] {
     spans.push({ text: padded(cut(said, beside - cellWidth(suffix)) + suffix, beside), ...tone })
     if (size.time) spans.push({ text: one.time.padStart(size.time), isDim: true })
     if (size.tokens) {
-      const isHeavy = one.tokens === first && second > 0 && first >= second * HEAVY
+      const isHeavy = !one.isSum && one.tokens === first && second > 0 && first >= second * HEAVY
       spans.push({ text: (one.tokens ? shortTokens(one.tokens, t) : '').padStart(size.tokens), ...(isHeavy ? { isBold: true } : { isDim: true }) })
     }
     return fit(spans, columns)
@@ -497,9 +535,11 @@ function inOrder(w: Work, isStuck: (job: Job) => boolean): Job[] {
 
 // What there may be a row for, and which goes first when not all fit: the lower `rank` is the last to go. `of`: the row it is part of, without which
 // it is not shown. `isFlow`: a workflow, which says how many of its agents are not. `isElsewhere`: of another session, whose own row has the figures.
-type Told = { row: Row; rank: number; of?: Told; isFlow?: boolean; isElsewhere?: boolean }
-// the first to go: the agents of the other sessions, then those of the workflows here, then what else the other sessions run
-const DETAIL = { elsewhere: 7, flowAgent: 8, peerAgent: 9 }
+// `phase`: how far that phase is, which its workflow says where it has no row; `under`: the row of the phase an agent is of.
+type Told = { row: Row; rank: number; of?: Told; isFlow?: boolean; isElsewhere?: boolean; phase?: { stage: Stage; said: string }; under?: Told }
+// the first to go: the agents of the other sessions, then the phases of the workflows here, those that are over or to come before the one they
+// are at, then their agents, then what else the other sessions run
+const DETAIL = { elsewhere: 7, flowAgent: 8, phaseOn: 8.5, phase: 8.6, peerAgent: 9 }
 
 function detailsOf(one: Peer, parent: Told, beat: string, t: Messages, now: number): Told[] {
   const work = one.work ?? []
@@ -543,21 +583,25 @@ export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: read
   const working = (row: Row): Told => ({ row, rank: row.isStill ? 6 : 4 })
   const jobRowOf = (j: Job) => jobRow(j, pulse.get(j.id), isStuck(j), beat, t, now, message?.turns.loops[j.id]?.all, isPaused(j, w, now))
   const jobs = inOrder(w, isStuck)
-  // each workflow is followed by its agents, which stand under it
+  // each workflow is followed by its agents, which stand under it, by phase where its phases are known
   const jobRows = (all: readonly Job[]): Told[] => {
-    const flows: { job: Job; told: Told; agents: number }[] = []
-    return all.map(j => {
-      const row = jobRowOf(j)
-      if (j.kind === 'workflow') {
-        const told: Told = { ...working(row), isFlow: true }
-        flows.push({ job: j, told, agents: 0 })
-        return told
-      }
-      const flow = isStuck(j) ? undefined : flows.find(one => isOfRun(j, one.job, w.jobs))
-      if (!flow) return working(row)
-      flow.agents += 1
+    const flows = all.filter(j => j.kind === 'workflow')
+    const flowOf = (j: Job) => (isStuck(j) ? undefined : flows.find(one => isOfRun(j, one, w.jobs)))
+    return all.flatMap((j): Told[] => {
+      if (j.kind !== 'workflow') return flowOf(j) ? [] : [working(jobRowOf(j))]
+      const flow: Told = { ...working(jobRowOf(j)), isFlow: true }
+      const agents = all.filter(one => flowOf(one) === j)
       // shared out between the workflows: the first of each stays longest
-      return { row: { ...row, indent: 1 }, rank: DETAIL.flowAgent + flow.agents / 1_000, of: flow.told }
+      const agentRow = (one: Job, under?: Told): Told => ({ row: { ...jobRowOf(one), indent: under ? 2 : 1 }, rank: DETAIL.flowAgent + (agents.indexOf(one) + 1) / 1_000, of: flow, ...(under ? { under } : {}) })
+      const { plan, run } = j
+      const phases = run?.phases
+      if (!plan || !phases?.some(one => one.begun > 0)) return [flow, ...agents.map(one => agentRow(one))]
+      return [flow, ...plan.titles.flatMap((title, at) => {
+        const one = phases[at] ?? { begun: 0, over: 0, tokens: 0 }
+        const stage = stageOf(phases, at)
+        const row: Told = { row: phaseRow(title, one, stage), rank: (stage === 'on' ? DETAIL.phaseOn : DETAIL.phase) + at / 1_000, of: flow, phase: { stage, said: `${title} ${farIn(one)}` } }
+        return [row, ...agents.filter(agent => phaseAt(plan, agent.label) === at).map(agent => agentRow(agent, row))]
+      })]
     })
   }
   let news = 0
@@ -589,12 +633,17 @@ export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: read
   const rankOf = (one: Told): number => (one === first ? 0 : one.rank)
   const ranked = [...all].sort((a, b) => rankOf(a) - rankOf(b))
   // those that did not fit and no row tells of: a workflow says how many of its agents, and another session's row has its figures
-  const lost = (kept: ReadonlySet<Told>) => all.filter(one => !kept.has(one) && !one.isElsewhere && !(one.of && kept.has(one.of))).length
+  const lost = (kept: ReadonlySet<Told>) => all.filter(one => !kept.has(one) && !one.isElsewhere && !one.phase && !(one.of && kept.has(one.of))).length
   let kept = new Set(ranked.slice(0, room))
   if (room > 1 && lost(kept) > 0) kept = new Set(ranked.slice(0, room - 1))
   const shown = all.filter(one => kept.has(one)).map(one => {
-    const hidden = one.isFlow ? all.filter(it => it.of === one && !kept.has(it)).length : 0
-    return hidden > 0 ? { ...one.row, words: `${one.row.words} · +${hidden}` } : one.row
+    // the phase it is of has no row
+    if (one.under && !kept.has(one.under)) return { ...one.row, indent: 1 }
+    if (!one.isFlow) return one.row
+    const left = all.filter(it => it.of === one && !kept.has(it))
+    const hidden = left.filter(it => !it.phase).length
+    const words = [one.row.words, ...left.flatMap(it => (it.phase?.stage === 'on' ? [it.phase.said] : [])), ...(hidden > 0 ? [`+${hidden}`] : [])]
+    return { ...one.row, words: words.join(' · ') }
   })
   const missing = lost(kept)
   const top = isHeaded ? [dim(said)] : []

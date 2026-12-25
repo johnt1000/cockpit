@@ -84,6 +84,10 @@ export type Activity = { phase: 'idle' | 'working' | 'compacting' | 'done' | 'fa
 
 // work that goes on beside the conversation. `task`: one of a kind only the list of background tasks tells of, as one of a server
 export type JobKind = 'agent' | 'shell' | 'monitor' | 'workflow' | 'task'
+// the phases of a workflow in their order, and the names its script gives its agents, as the pieces around what is filled in, with the phase of each
+export type FlowPlan = { titles: string[]; names: { pieces: string[]; phase: number }[] }
+// what one of those phases has had so far: its agents begun and over, since when, when the last of them was over, and the tokens of those
+export type FlowPhase = { begun: number; over: number; tokens: number; since?: number; endedAt?: number }
 export type Job = {
   // the agent's id, or the task id of a shell, a monitor or a workflow
   id: string
@@ -100,7 +104,10 @@ export type Job = {
   // of a workflow, and of each of its agents
   runId?: string
   // the agents of a workflow so far: begun, and over. `haltedAt`: when one was stopped, with none begun since
-  run?: { begun: number; over: number; haltedAt?: number }
+  // `phases`: the same for each phase of its plan, for as long as every agent has its place in one
+  run?: { begun: number; over: number; haltedAt?: number; phases?: FlowPhase[] }
+  // of a workflow whose script leaves no doubt about them
+  plan?: FlowPlan
   // the agent that started it, when one did
   parentId?: string
 }

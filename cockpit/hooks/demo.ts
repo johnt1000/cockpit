@@ -150,10 +150,19 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
   const jobs: Work = isAtWork
     ? {
         jobs: [
-          { id: 'demo-a', kind: 'agent', label: review, startedAt: since - 95_000, model: AFTER },
+          // a workflow by its phases: one over, the one it is at, and one to come
+          {
+            id: 'demo-w',
+            kind: 'workflow',
+            label: 'review-loop',
+            startedAt: since - 340_000,
+            runId: 'demo',
+            plan: { titles: ['Look', 'Check', 'Sum up'], names: [{ pieces: [review], phase: 1 }] },
+            run: { begun: 5, over: 4, phases: [{ begun: 4, over: 4, tokens: 212_000, since: since - 340_000, endedAt: since - 100_000 }, { begun: 1, over: 0, tokens: 0, since: since - 95_000 }, { begun: 0, over: 0, tokens: 0 }] },
+          },
+          { id: 'demo-a', kind: 'agent', label: review, startedAt: since - 95_000, model: AFTER, runId: 'demo' },
           // one that has said nothing for a long while
           { id: 'demo-c', kind: 'agent', label: search, startedAt: since - 800_000, model: SMALL },
-          { id: 'demo-s', kind: 'shell', label: server, startedAt: since - 1_320_000 },
         ],
         failed: [{ id: 'demo-d', kind: 'agent', label: failed, at: since - 30_000, model: SMALL }],
         done: [{ id: 'demo-e', kind: 'agent', label: done, at: since - 12_000, model: SMALL, ms: 48_000, tokens: 31_000 }],

@@ -150,6 +150,31 @@ test('what another session has at work: how many of each, its workflows with the
   await ui.unmount()
 })
 
+test('a workflow by its phases: the one that is over with what it took, the one it is at with its agents, and the one to come', STILL, async ($, on) => {
+  storing(on)
+  on('agent.list', () => ({ value: [] }) as never)
+  on('tool.run', { tool: 'Workflow' }, () => ({ result: { taskId: 'w1', runId: 'wf_1', workflowName: 'review-loop' } }) as never)
+  const { clock, ui, end } = await working($, on, { context: context(120_000) } as never)
+  const script = `export const meta = { name: 'review-loop', description: 'x', phases: [{ title: 'Look' }, { title: 'Check' }, { title: 'Sum up' }] }
+await agent('a', { label: 'files', phase: 'Look' })
+await agent('b', { label: 'types', phase: 'Check' })
+return await agent('c', { label: 'report', phase: 'Sum up' })`
+  const begin = async (id: string, label: string) => {
+    await $.agent.spawn({ prompt: id, description: label, subagentType: 'workflow-subagent', workflow: { runId: 'wf_1', agentIndex: 1 } } as never)
+    await $.turn.start({ turnId: id, agentId: id, text: '' } as never)
+  }
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  await $.tool.run({ tool: 'Workflow', script } as never)
+  await begin('a1', 'files')
+  await clock.advance(2 * MIN)
+  await end('a1')
+  await begin('a2', 'types')
+  await ui.press({ key: 'work' })
+  await clock.advance(1)
+  const rows = (await screenOf(ui)).join('\n')
+  expect(missing(rows, { 'how far it is': /▪ Review-loop +workflow 1\/2 +2m/, 'the phase that is over, and how long it took': /✓ Look +1\/1 +2m/, 'the one it is at, with its agent': /Check +0\/1\s+✶ Types/, 'the one to come': /\n +Sum up *(\n|$)/ })).toEqual([])
+})
+
 test('where the tokens go: what the message took, by whom, what the cache had to take again, and who used the 5 hours', STILL, async ($, on) => {
   storing(on, { 'spend:o': [{ at: NOW, model: 'claude-opus-5-5', fresh: 300_000, load: 3_000_000 }], 'folder:o': { name: 'api' } })
   on('session.id', () => ({ value: 'mine' }))
