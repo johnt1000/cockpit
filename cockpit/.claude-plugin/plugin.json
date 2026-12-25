@@ -1,6 +1,6 @@
 {
   "name": "cockpit",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "description": "A band above the prompt: what is at work, how long your plan quota lasts, how full the context is, and which of your sessions needs you.",
   "author": { "name": "johnt1000" },
   "homepage": "https://github.com/johnt1000/cockpit#readme",
