@@ -79,6 +79,11 @@ return await agent({json.dumps(in_turn(steps))}, {{ label: 'Alpha look' }})
     return call('Workflow', script=script).replace('\\\\u0000', ' \\\\u003b\\\\u003b ')
 
 
+def in_front(seconds):
+    """A command that holds what asked for it that long. Claude Code 2.1.333 refuses a long `sleep` in front."""
+    return f"perl -e 'sleep {seconds}'"
+
+
 def in_turn(steps):
     return '\x00'.join(steps)
 
@@ -524,7 +529,7 @@ def midturn(box, check):
     """A command that ends while a turn is open leaves the band then, and not only when the turn ends."""
     one = box.session(args=['--permission-mode', 'default', '--allowedTools', 'Bash'])
     short = call('Bash', command='sleep 7', description='Build the first part', run_in_background=True)
-    one.type(f"say hi ;; {limits(30)} ;; {short} ;; {call('Bash', command='sleep 30', description='Wait in front')}")
+    one.type(f"say hi ;; {limits(30)} ;; {short} ;; {call('Bash', command=in_front(30), description='Wait in front')}")
     check.shows('a command left running, with the turn still open', one, r'▪1')
     check.shows('it leaves as it ends, while the command in front still runs', one, r'^(?!.*▪).*Bash \d+s', seconds=20)
 
@@ -534,7 +539,7 @@ def agentshell(box, check):
     """A command left running by an agent, of the Agent tool or of a workflow, is counted, and leaves as it ends: with the agent at work or over."""
     args = ['--permission-mode', 'default', '--allowedTools', 'Agent', 'Bash', 'Workflow']
     moment = call('Bash', command='sleep 8', description='Serve a moment', run_in_background=True)
-    wait = call('Bash', command='sleep 22', description='Agent waits')
+    wait = call('Bash', command=in_front(22), description='Agent waits')
     for folder, whose, asked in (('storefront', 'an agent', agent_doing('Look around', moment, wait)), ('tools', 'an agent of a workflow', flow_doing(moment, wait))):
         one = box.session(folder, args=args)
         # typed well before Enter, or a text this long is taken for a paste with its end in it
@@ -557,7 +562,7 @@ def woken(box, check):
     # each request of the agent takes 12 s: it is over at about 24 s, woken at about 28 s, and at work until about 40 s. The command in front ends
     # between the two, at about 32 s, and the notice goes in with the request that follows it
     look = agent_doing('Start server', serve, 'slow 12')
-    one.key(f"say hi ;; {limits(30)} ;; {look} ;; {call('Bash', command='sleep 31', description='Wait in front')}".encode(), 2)
+    one.key(f"say hi ;; {limits(30)} ;; {look} ;; {call('Bash', command=in_front(31), description='Wait in front')}".encode(), 2)
     one.key(b'\r')
     check.shows('an agent and the command it left, with the conversation at a command of its own', one, r'×1 ▪1', seconds=30)
 
@@ -644,7 +649,7 @@ def mcptask(box, check):
     args = ['--mcp-config', f'{box.path}/mcp.json', '--strict-mcp-config', '--permission-mode', 'default', '--allowedTools', 'mcp__slow__wait', 'Bash']
     one = box.session(args=args, CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS='3000')
     find = call('ToolSearch', query='select:mcp__slow__wait', max_results=1)
-    one.key(f"say hi ;; {limits(30)} ;; {find} ;; {call('mcp__slow__wait', seconds=35)} ;; {call('Bash', command='sleep 12', description='Wait in front')}".encode(), 2)
+    one.key(f"say hi ;; {limits(30)} ;; {find} ;; {call('mcp__slow__wait', seconds=35)} ;; {call('Bash', command=in_front(12), description='Wait in front')}".encode(), 2)
     one.key(b'\r')
     check.shows('Claude Code says an MCP task runs', one, r'1 MCP task still running', one.flat, seconds=30)
     check.shows('and it is counted with the session at rest', one, r'▪1', seconds=3)
