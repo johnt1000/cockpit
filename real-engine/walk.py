@@ -64,6 +64,25 @@ def call(tool, **given):
     return f'call {tool} {json.dumps(given)}'
 
 
+def agent_doing(description, *steps):
+    """An agent in the background that does those things one after another. Their separator is written so that the message of the person is not split on
+    it."""
+    return call('Agent', description=description, prompt=in_turn(steps), subagent_type='general-purpose', run_in_background=True).replace('\\u0000', ' \\u003b\\u003b ')
+
+
+def flow_doing(*steps):
+    """A workflow of one agent that does those things."""
+    script = f"""export const meta = {{ name: 'one-look', description: 'One look', phases: [{{ title: 'Look' }}] }}
+phase('Look')
+return await agent({json.dumps(in_turn(steps))}, {{ label: 'Alpha look' }})
+"""
+    return call('Workflow', script=script).replace('\\\\u0000', ' \\\\u003b\\\\u003b ')
+
+
+def in_turn(steps):
+    return '\x00'.join(steps)
+
+
 def family(model):
     return next((name.capitalize() for name in ('opus', 'sonnet', 'haiku', 'fable') if name in model), model)
 
@@ -320,6 +339,29 @@ def workflow(box, check):
     check.shows('all of it leaves as the workflow ends', one, r'^(?!.*[×▪]\d).*5h', seconds=30)
 
 
+# no name given: Claude Code makes one of the first words of the prompt
+UNNAMED = """export const meta = { name: 'review-loop', description: 'Review things', phases: [{ title: 'Look' }] }
+phase('Look')
+const NL = String.fromCharCode(10)
+await parallel(['# Madeupheading of the task', '- Madeupitem of the list'].map(start => () => agent(start + NL + 'look slowly')))
+"""
+
+
+@part
+def unnamed(box, check):
+    """An agent of a workflow with no name goes by the start of its prompt on the screen of its own session, and by no name in the others."""
+    here = box.session('tools')
+    other = box.session('storefront', args=['--permission-mode', 'default', '--allowedTools', 'Workflow'])
+    other.type(f"say hi ;; {limits(30)} ;; {call('Workflow', script=UNNAMED)}")
+    check.shows('two agents with no name are counted', other, r'×2')
+    other.click('×2')
+    check.shows('their own session has them by the start of their prompts', other, r'Madeupheading', other.flat)
+    box.wait(12)
+    here.click('Sonnet')
+    check.shows('another has them as agents', here, r'workflow 0/2.*✶ Agent ', here.flat, seconds=30)
+    check.lacks('and nothing of what they were asked', here, r'Madeup', here.flat)
+
+
 @part
 def pause(box, check):
     """Claude Code tells a mod of no pause: a workflow whose agents were stopped, with none begun after, is taken for paused. Taking it up again is
@@ -332,8 +374,8 @@ def pause(box, check):
     one.key(b'p', 1)
     one.key(b'\x1b', 1)
     check.shows('paused, it leaves the band', one, r'^(?!.*[×▪]\d).*5h', seconds=45)
-    one.key(b'\x18', 0.3)
-    one.key(b'j', 1)
+    # by a click: the shortcuts of the rows need Claude Code 2.1.337
+    one.click('Sonnet')
     check.shows('and its row says so', one, r'Review-loop +workflow · paused', one.flat)
 
 
@@ -475,6 +517,142 @@ def command(box, check):
     one.key(b'\x1b', 1)
     check.lacks('Esc ends it', one, DEMO, one.flat)
     check.shows('and the figures of the session come back', one, r'5h \S+ 62%.* 60\.0k/')
+
+
+@part
+def midturn(box, check):
+    """A command that ends while a turn is open leaves the band then, and not only when the turn ends."""
+    one = box.session(args=['--permission-mode', 'default', '--allowedTools', 'Bash'])
+    short = call('Bash', command='sleep 7', description='Build the first part', run_in_background=True)
+    one.type(f"say hi ;; {limits(30)} ;; {short} ;; {call('Bash', command='sleep 30', description='Wait in front')}")
+    check.shows('a command left running, with the turn still open', one, r'▪1')
+    check.shows('it leaves as it ends, while the command in front still runs', one, r'^(?!.*▪).*Bash \d+s', seconds=20)
+
+
+@part
+def agentshell(box, check):
+    """A command left running by an agent, of the Agent tool or of a workflow, is counted, and leaves as it ends: with the agent at work or over."""
+    args = ['--permission-mode', 'default', '--allowedTools', 'Agent', 'Bash', 'Workflow']
+    moment = call('Bash', command='sleep 8', description='Serve a moment', run_in_background=True)
+    wait = call('Bash', command='sleep 22', description='Agent waits')
+    for folder, whose, asked in (('storefront', 'an agent', agent_doing('Look around', moment, wait)), ('tools', 'an agent of a workflow', flow_doing(moment, wait))):
+        one = box.session(folder, args=args)
+        # typed well before Enter, or a text this long is taken for a paste with its end in it
+        one.key(f'say hi ;; {limits(30)} ;; {asked}'.encode(), 2)
+        one.key(b'\r')
+        check.shows(f'the command of {whose} is counted beside it', one, r'×1 ▪1', seconds=30)
+        check.shows('and leaves as it ends, with the agent still at work', one, r'^(?!.*▪).*×1', seconds=20)
+    two = box.session('api', args=args)
+    two.type(f"say hi ;; {limits(30)} ;; {agent_doing('Start server', call('Bash', command='sleep 15', description='Serve things', run_in_background=True))}")
+    check.shows('one left by an agent that is over is counted alone', two, r'^(?!.*×).*▪1', seconds=30)
+    check.shows('and leaves as it ends, with the session at rest', two, r'^(?!.*[×▪]\d).*5h', seconds=30)
+
+
+@part
+def woken(box, check):
+    """An agent that ends with a command of its own still running goes on when that one ends. The notice of its first end can reach the conversation
+    after that: the agent is at work then, and stays counted."""
+    one = box.session(args=['--permission-mode', 'default', '--allowedTools', 'Agent', 'Bash'])
+    serve = call('Bash', command='sleep 15', description='Serve a while', run_in_background=True)
+    # each request of the agent takes 12 s: it is over at about 24 s, woken at about 28 s, and at work until about 40 s. The command in front ends
+    # between the two, at about 32 s, and the notice goes in with the request that follows it
+    look = agent_doing('Start server', serve, 'slow 12')
+    one.key(f"say hi ;; {limits(30)} ;; {look} ;; {call('Bash', command='sleep 31', description='Wait in front')}".encode(), 2)
+    one.key(b'\r')
+    check.shows('an agent and the command it left, with the conversation at a command of its own', one, r'×1 ▪1', seconds=30)
+
+    def sent():
+        """The requests of the conversation itself that answer the message."""
+        with open(box.log) as held:
+            return sum(1 for line in held if line.startswith('main ') and ' say hi' in line)
+
+    check.told(box.until(lambda: sent() >= 3, 45), 'the command in front over, the notice of the first end of the agent goes in', one, f'{sent()} requests')
+    box.wait(2)
+    check.shows('the agent its command woke is still counted', one, r'×1', seconds=2)
+
+
+@part
+def outrun(box, check):
+    """A command in front that outruns its time is moved to the background by Claude Code: it is counted from then on, over a reload, until it ends."""
+    one = box.session(args=['--permission-mode', 'default', '--allowedTools', 'Bash'])
+    slow = call('Bash', command="perl -e 'sleep 30'", description='Serve slowly', timeout=4000)
+    one.type(f'say hi ;; {limits(30)} ;; {slow}')
+    check.shows('moved to the background as its time ran out, it is counted', one, r'▪1')
+    # with no file changed there is nothing to load again
+    with open(f'{box.mod}/hooks/demo.ts', 'a', encoding='utf-8') as held:
+        held.write('\n// changed by the walk\n')
+    one.type('/reload-plugins')
+    box.wait(2)
+    check.shows('and still after a reload', one, r'▪1')
+    one.click('▪1')
+    check.shows('and has a row', one, r'Serve slowly +shell', one.flat)
+    check.shows('it leaves as it ends', one, r'^(?!.*▪).*5h', seconds=45)
+
+
+@part
+def monitor(box, check):
+    """A monitor is counted with what runs in the background. Its events do not take it away, and the end of its stream does."""
+    one = box.session(args=['--permission-mode', 'default', '--allowedTools', 'Monitor'])
+    # the tool is not loaded until it is looked for
+    find = call('ToolSearch', query='select:Monitor', max_results=1)
+    watched = call('Monitor', description='Watch the log', command='sleep 12; echo one; sleep 14', timeout_ms=60000)
+    one.key(f'say hi ;; {limits(30)} ;; {find} ;; {watched}'.encode(), 2)
+    one.key(b'\r')
+    check.shows('Claude Code says a monitor runs', one, r'1 monitor still running', one.flat)
+    check.shows('a monitor is counted', one, r'▪1', seconds=3)
+    one.click('Sonnet')
+    check.shows('and has a row', one, r'Watch the log +monitor', one.flat)
+    check.shows('its first event comes', one, r'Monitor event: one', one.flat, seconds=30)
+    box.wait(2)
+    check.shows('and leaves it at work', one, r'Watch the log +monitor', one.flat, seconds=3)
+    check.shows('its stream ends', one, r'Monitor "Watch the log" stream ended', one.flat, seconds=40)
+    check.shows('and it leaves the band', one, r'^(?!.*▪).*5h')
+    check.lacks('and its row is not one at work', one, r'Watch the log +monitor', one.flat)
+
+
+# a server of one tool, which answers after as long as asked
+SLOW_SERVER = """import json, sys, threading, time
+def answer(ident, result):
+    sys.stdout.write(json.dumps({'jsonrpc': '2.0', 'id': ident, 'result': result}) + '\\n')
+    sys.stdout.flush()
+def wait(ident, seconds):
+    time.sleep(seconds)
+    answer(ident, {'content': [{'type': 'text', 'text': 'made up'}]})
+for line in sys.stdin:
+    asked = json.loads(line)
+    method, ident = asked.get('method'), asked.get('id')
+    if ident is None:
+        continue
+    if method == 'initialize':
+        answer(ident, {'protocolVersion': asked['params']['protocolVersion'], 'capabilities': {'tools': {}}, 'serverInfo': {'name': 'slow', 'version': '0'}})
+    elif method == 'tools/list':
+        answer(ident, {'tools': [{'name': 'wait', 'description': 'Waits.', 'inputSchema': {'type': 'object', 'properties': {'seconds': {'type': 'number'}}}}]})
+    elif method == 'tools/call':
+        threading.Thread(target=wait, args=(ident, asked['params']['arguments']['seconds']), daemon=True).start()
+    else:
+        answer(ident, {})
+"""
+
+
+@part
+def mcptask(box, check):
+    """A call to an MCP server that takes long is moved to the background by Claude Code, and is counted as a command left running is."""
+    with open(f'{box.path}/slow.py', 'w', encoding='utf-8') as held:
+        held.write(SLOW_SERVER)
+    with open(f'{box.path}/mcp.json', 'w', encoding='utf-8') as held:
+        json.dump({'mcpServers': {'slow': {'type': 'stdio', 'command': sys.executable, 'args': ['-B', f'{box.path}/slow.py']}}}, held)
+    args = ['--mcp-config', f'{box.path}/mcp.json', '--strict-mcp-config', '--permission-mode', 'default', '--allowedTools', 'mcp__slow__wait', 'Bash']
+    one = box.session(args=args, CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS='3000')
+    find = call('ToolSearch', query='select:mcp__slow__wait', max_results=1)
+    one.key(f"say hi ;; {limits(30)} ;; {find} ;; {call('mcp__slow__wait', seconds=35)} ;; {call('Bash', command='sleep 12', description='Wait in front')}".encode(), 2)
+    one.key(b'\r')
+    check.shows('Claude Code says an MCP task runs', one, r'1 MCP task still running', one.flat, seconds=30)
+    check.shows('and it is counted with the session at rest', one, r'▪1', seconds=3)
+    one.click('Sonnet')
+    # by its mark: the message typed above names the tool too
+    check.shows('and has a row', one, r'▪ +[Ss]low\W{1,3}wait', one.flat, seconds=3)
+    check.shows('it is over', one, r'\(slow/wait\) completed', one.flat, seconds=45)
+    check.shows('and leaves the band', one, r'^(?!.*▪).*5h')
 
 
 def main():

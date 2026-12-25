@@ -43,6 +43,8 @@ def asked(messages):
         found = [one.strip() for one in texts(messages[i].get('content')) if COMMAND.match(one.strip())]
         # Claude Code writes around what the script of a workflow asks of an agent
         found = found or ['look slowly' for one in texts(messages[i].get('content')) if re.search(r'^\s*look slowly\s*$', one, re.M)]
+        # and a tool asked of an agent of a workflow is looked for line by line
+        found = found or [line.strip() for one in texts(messages[i].get('content')) for line in one.splitlines() if line.strip().startswith('call ')]
         if found:
             later = [one.get('content') for one in messages[i + 1:] if one.get('role') == 'assistant']
             return found[-1], sum(1 for content in later if isinstance(content, list) and any(it.get('type') == 'tool_use' for it in content))
