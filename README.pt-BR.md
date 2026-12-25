@@ -121,20 +121,21 @@ São até quatorze linhas do que está rodando, dez do que cada modelo usou, ou 
 ```
 ✻ Opus 5.5 ×3 9m ▪1 ✗1 ◆ storefront 12m ◑    5h ━╾┼─── 23% ↑3 04:30    7d ━━╾┼── 40% Qui    Ctx ━━╾─── 40%
 
-  3 agentes · 1 workflow · 1 shell · 1 outra sessão trabalhando · esta mensagem · 303k novos
+  3 agentes · 1 workflow · 1 shell · 1 outra sessão trabalhando · esta mensagem · 515k novos
 
   ◆ storefront         Opus 5.5    pede permissão                     12m
   ✗ Check:api          Haiku 5.5   falhou 14:32                        2m    12k
 
   ⚠ Review:types       Opus 5.5    Bash  Run unit tests · 6m           9m    84k
   ✶ Esta sessão        Opus 5.5    Read  work.ts                      11m    96k
-  ▪ Review-loop                    workflow 1/2                        9m
-    ✶ Review:tests     Haiku 5.5   pensando                            9m    52k
+  ▪ Review-loop                    workflow 4/5                        9m
+    ✓ Look                         4/4                                 5m   212k
+      Check                        0/1
+      ✶ Review:tests   Haiku 5.5   pensando                            4m    52k
+      Sum up
   ✶ Find callers       Haiku 5.5   Read  band.ts (+2)                  3m    41k
   ▪ Local dev server               shell                              22m
   ▸ tools              Sonnet 5.5  Edit  search.ts · 2 agentes         4m
-    ✶ Map the modules  Haiku 5.5                                       3m
-    ✶ Draft the notes  Haiku 5.5                                       1m
   ✓ Read the API       Haiku 5.5   terminou 14:33                      1m    18k
 ```
 
@@ -144,19 +145,20 @@ São até quatorze linhas do que está rodando, dez do que cada modelo usou, ou 
 <summary>Como ler estas linhas</summary>
 
 - A primeira linha conta o que está rodando, aqui e nas outras sessões, e diz o que a sua última mensagem consumiu, incluindo os agentes que ela iniciou: `esta mensagem` enquanto eles ainda trabalham nela, `última mensagem` depois. `novos` é o que os modelos leram pela primeira vez ou escreveram; `refeitos no cache`, a partir de 50k, o que já tinha sido enviado e precisou ser enviado de novo porque o cache se perdeu. O que veio do cache não aparece: é de longe o maior número, e não pede nada de você. Onde não cabe tudo, saem primeiro os `refeitos no cache`, e então tudo isso: nenhum número é cortado.
-- As linhas vêm na ordem do que pedem de você: as sessões que esperam por você, as que falharam, o que falhou aqui e as sessões que terminaram; depois o que está rodando, primeiro o que parece travado, em seguida esta sessão, os workflows com os seus agentes recuados, os outros agentes, comandos, monitores, despertares e as outras sessões trabalhando; e por último o que acabou de terminar aqui. O que está vivo fica aceso, e o que acabou ou só espera fica esmaecido.
+- As linhas vêm na ordem do que pedem de você: as sessões que esperam por você, as que falharam, o que falhou aqui e as sessões que terminaram; depois o que está rodando, primeiro o que parece travado, em seguida esta sessão, os workflows com as suas fases e os seus agentes recuados, os outros agentes, comandos, monitores, despertares e as outras sessões trabalhando; e por último o que acabou de terminar aqui. O que está vivo fica aceso, e o que acabou ou só espera fica esmaecido.
 - `✶` um agente trabalhando ou, como `Esta sessão`, a conversa enquanto responde: o ícone respira. Depois, o modelo, a ferramenta em uso, há quanto tempo trabalha e os seus tokens novos. `(+2)` quer dizer que ele pediu mais duas ferramentas de uma vez.
 - `· 6m`: há quanto tempo ele está nesse mesmo passo, a partir de um minuto. Depois de cinco minutos sem escrever nada, o ícone de um agente vira um `⚠` e ele sobe na lista, porque pode estar travado ou esperando por você. Um que roda um comando tem até um minuto depois do tempo limite que recebeu, quando isso vem mais tarde, e um que espera por um agente dele não é marcado.
 - `▪` um shell em segundo plano, um monitor, um workflow ou a chamada à ferramenta de um servidor que segue em segundo plano, que aparece quando um turno termina, com os nomes do servidor e da ferramenta. Um workflow tem os seus agentes recuados embaixo dele e diz quantos dos que começaram já terminaram (`1/3`); um que você pausou sai da faixa alguns segundos depois, e a linha dele diz `workflow · em pausa` até a sua próxima mensagem ser respondida, quando o Claude Code deixa de listá-lo; um monitor só espera, e vem por último, esmaecido, embora o `▪` da faixa o conte. `~7m`: ninguém aqui o viu começar, e esse é o tempo desde que se sabe dele. O Claude Code passa para segundo plano o comando que estoura o tempo limite, então pode haver um ali sem você ter pedido. Carregado em uma sessão já aberta, como depois de instalar, o mod fica sabendo do que já rodava quando o próximo turno termina.
+- Um workflow com mais de uma fase as tem embaixo dele, na ordem do script: `✓ Look 4/4`, uma que acabou, em uma linha só, com o tempo que levou e os tokens novos de todos os seus agentes; a fase atual, com os agentes dela recuados; e só pelo nome, apagada, uma que ainda não começou. O `✓` vem quando uma fase seguinte começa, porque até ali podem vir mais agentes. O Claude Code não diz a um mod de qual fase é um agente: isso é lido no script que o Claude escreveu para o workflow, pelos nomes que ele dá aos agentes. Quando isso deixa alguma dúvida, como com nomes montados durante a execução, um script chamado pelo nome ou pelo arquivo, ou um workflow retomado, os agentes ficam embaixo do workflow, sem fases.
 - `✗` o que falhou desde a sua última mensagem.
 - `☾` quando esta sessão vai acordar sozinha, e se isso se repete. O que será pedido a ela não aparece.
-- `✓` o que terminou bem no último minuto.
+- `✓` o que terminou bem no último minuto ou, embaixo de um workflow ainda rodando, uma fase dele que acabou.
 - Sem nada para mostrar, as linhas se fecham sozinhas depois de alguns segundos.
 - **Outras sessões** abertas nesta máquina, pelo nome da pasta do projeto: `▸` trabalhando, com a ferramenta em uso, o arquivo em que ela está e quantos agentes, workflows e comandos tem (`×7 ▪1` com pouco espaço), e embaixo da linha dela cada workflow com os seus agentes, os outros agentes e o que roda em segundo plano, pelo nome. Uma que só tem um comando, um monitor ou um workflow rodando está trabalhando enquanto ele rodar. Um workflow vai pelo nome quando é uma palavra só, como `review-loop`, e como `workflow` quando não é; `◆` parada até você responder, dizendo `pede permissão` ou `espera sua resposta`, ou `esperando você` quando não se sabe qual; `✗` parada por uma resposta que falhou, até você pedir algo a ela de novo, ou pela cota, dizendo `sem cota até` e o horário em que ela volta; `✓` terminou com você em outro lugar, por meia hora, ou dez minutos quando o terminal não diz se você está lá, ou até você voltar a ela. O trabalho desta sessão também tem `✗` e `✓`, então os de outra dizem `outra sessão`, e deixam o horário de fora onde os dois não cabem. As que estão em repouso não aparecem. A novidade leva alguns segundos, uns dez para a primeira sessão a trabalhar depois de um minuto parado, e uma sessão encerrada à força some depois de pouco mais de um minuto. Elas precisam deste mod na versão 0.8.0 ou mais recente, o `✓` e o que é pedido precisam da 0.22.0 dos dois lados, e o que fica embaixo da linha dela, da 0.25.0.
-- Quando não cabe tudo, o que está recuado sob outra linha sai primeiro: os agentes das outras sessões, depois os dos workflows daqui, depois o resto que as outras sessões rodam. Um workflow diz quantos dos seus agentes não aparecem, como `· +2`, e a linha de outra sessão tem os números dela.
+- Quando não cabe tudo, o que está recuado sob outra linha sai primeiro: os agentes das outras sessões, depois as fases dos workflows daqui que acabaram ou ainda não começaram, depois a fase atual, depois os agentes deles, depois o resto que as outras sessões rodam. Um workflow diz a fase atual quando ela não tem linha, como `workflow 4/5 · Check 0/1`, e quantos dos seus agentes não aparecem, como `· +2`, e a linha de outra sessão tem os números dela.
 - `+7`: quantos não couberam. As sessões que esperam por você ficam, e sempre fica algo do que está rodando; depois vêm três das que falharam ou terminaram, duas das outras sessões que trabalham e o resto do que está rodando. `Esta sessão` é a primeira a ceder a linha quando há outro trabalho, e não entra nesse número.
 
-Um terminal estreito deixa de mostrar primeiro o modelo, depois os tokens, depois há quanto tempo cada um trabalha. Os tokens de um agente são os novos desde que ele começou, e os de `Esta sessão` os novos desde a sua última mensagem: lidos pela primeira vez ou escritos, sem o que foi relido do cache, então dá para somá-los. Ficam em negrito quando um está bem acima dos outros. Vêm dos pedidos que já terminaram, então um que foi parado ou falhou não está neles, e não são uma fatia da cota.
+Um terminal estreito deixa de mostrar primeiro o modelo, depois os tokens, depois há quanto tempo cada um trabalha. Os tokens de um agente são os novos desde que ele começou, e os de `Esta sessão` os novos desde a sua última mensagem: lidos pela primeira vez ou escritos, sem o que foi relido do cache, então dá para somá-los. Os de uma fase que acabou são a soma dos seus agentes, e não algo a mais ao lado deles. Ficam em negrito quando um está bem acima dos outros. Vêm dos pedidos que já terminaram, então um que foi parado ou falhou não está neles, e não são uma fatia da cota.
 
 </details>
 
@@ -323,7 +325,7 @@ Se você achar um jeito de fazer o mod agir de outro modo, [avise em particular]
 - Lê mais uma configuração, o esforço de cada modelo (`modelSettings`), quando o menu do `/effort` abre e fecha: nada mais diz o que foi escolhido ali.
 - Pergunta ao Claude Code se há um leitor de tela ligado, se a sessão trabalha, espera ou está em repouso, onde ela é desenhada, o seu identificador e a pasta do projeto, e percebe quando uma configuração muda e quando um aplicativo a abre.
 - Conta os caracteres da resposta enquanto ela chega, para estimar os tokens. Não guarda, altera nem envia o texto.
-- Acompanha o trabalho em segundo plano: o nome e os tokens de cada agente, as ferramentas que ele pede e do que tratam (uma descrição, um nome de arquivo, uma busca), e os shells, monitores e workflows em segundo plano. Nunca mostra um comando nem um prompt, exceto o programa que um shell roda, quando ele não tem descrição, e as primeiras palavras do prompt de um agente de workflow sem nome, que ficam só na sua tela.
+- Acompanha o trabalho em segundo plano: o nome e os tokens de cada agente, as ferramentas que ele pede e do que tratam (uma descrição, um nome de arquivo, uma busca), e os shells, monitores e workflows em segundo plano. Do script de um workflow, lê os títulos das fases e os nomes dos agentes, e não guarda mais nada; as fases ficam só na sua tela. Nunca mostra um comando nem um prompt, exceto o programa que um shell roda, quando ele não tem descrição, e as primeiras palavras do prompt de um agente de workflow sem nome, que ficam só na sua tela.
 - Lê quando a sessão vai acordar sozinha, na lista que o Claude Code dá ao fim de cada turno. O prompt que acompanha cada despertar fica de fora.
 - Percorre a conversa quando uma resposta começa e enquanto as linhas do contexto estão abertas, só para saber o tamanho das imagens, para dizer quanto cada parte cresceu. Não guarda nada dela.
 - Percebe se foi a cota que parou uma resposta, para dizer às outras sessões quando esta pode continuar.

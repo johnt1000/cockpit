@@ -121,20 +121,21 @@ There are up to fourteen rows of what is at work, ten of what each model used, o
 ```
 ✻ Opus 5.5 ×3 9m ▪1 ✗1 ◆ storefront 12m ◑    5h ━╾┼─── 23% ↑3 04:30    7d ━━╾┼── 40% Thu    Ctx ━━╾─── 40%
 
-  3 agents · 1 workflow · 1 shell · 1 other session at work · this message · 303k new
+  3 agents · 1 workflow · 1 shell · 1 other session at work · this message · 515k new
 
   ◆ storefront         Opus 5.5    asks for permission                12m
   ✗ Check:api          Haiku 5.5   failed 14:32                        2m    12k
 
   ⚠ Review:types       Opus 5.5    Bash  Run unit tests · 6m           9m    84k
   ✶ This session       Opus 5.5    Read  work.ts                      11m    96k
-  ▪ Review-loop                    workflow 1/2                        9m
-    ✶ Review:tests     Haiku 5.5   thinking                            9m    52k
+  ▪ Review-loop                    workflow 4/5                        9m
+    ✓ Look                         4/4                                 5m   212k
+      Check                        0/1
+      ✶ Review:tests   Haiku 5.5   thinking                            4m    52k
+      Sum up
   ✶ Find callers       Haiku 5.5   Read  band.ts (+2)                  3m    41k
   ▪ Local dev server               shell                              22m
   ▸ tools              Sonnet 5.5  Edit  search.ts · 2 agents          4m
-    ✶ Map the modules  Haiku 5.5                                       3m
-    ✶ Draft the notes  Haiku 5.5                                       1m
   ✓ Read the API       Haiku 5.5   finished 14:33                      1m    18k
 ```
 
@@ -144,19 +145,20 @@ There are up to fourteen rows of what is at work, ten of what each model used, o
 <summary>How to read these rows</summary>
 
 - The first row counts what is at work, here and in the other sessions, and says what your last message took, the agents it started included: `this message` while they are at it, `last message` after. `new` is what the models read for the first time or wrote; `cached again`, from 50k on, what had been sent before and had to be sent anew because the cache of it was lost. What was found in the cache is not told: it is the largest figure by far, and nothing is to be done about it. Where it does not all fit, `cached again` goes first, then the whole of it: no figure is cut.
-- The rows come in the order of what they ask of you: the sessions that wait for you, those that failed, what failed here and the sessions that finished; then what is at work, what seems stuck first, then this session, the workflows with their agents under them, the other agents, commands, monitors, wake-ups and the other sessions at work; and last what has just finished here. What is alive is lit, and what is over or only waits is dim.
+- The rows come in the order of what they ask of you: the sessions that wait for you, those that failed, what failed here and the sessions that finished; then what is at work, what seems stuck first, then this session, the workflows with their phases and agents under them, the other agents, commands, monitors, wake-ups and the other sessions at work; and last what has just finished here. What is alive is lit, and what is over or only waits is dim.
 - `✶` an agent at work or, as `This session`, the conversation while it responds: the icon breathes. Then its model, the tool it is using, how long it has been at work, and its new tokens. `(+2)` means it asked for two more tools at once.
 - `· 6m`: how long it has been on that same step, shown from one minute. After five minutes without writing anything, the icon of an agent turns into a `⚠` and it moves up, since it may be stuck, or waiting for you. One that runs a command is given until a minute past its time limit, when that comes later, and one that waits for an agent of its own is not marked.
 - `▪` a background shell, a monitor, a workflow or a call to a server's tool that goes on in the background, which shows once a turn has ended, under the names of the server and the tool. A workflow has its agents under it, and says how many of those that began are over (`1/3`); one you paused leaves the band a few seconds later, and its row says `workflow · paused` until your next message gets its response, when Claude Code no longer lists it; a monitor only waits, and comes last, dimmed, though `▪` counts it on the band. `~7m`: nobody here saw it start, and that is how long it has been known. Claude Code moves a command that runs past its time limit to the background, so one can be there without you asking. Loaded into a session already open, as after an install, the mod learns of what was running as the next turn ends.
+- A workflow with more than one phase has them under it, in the order of its script: `✓ Look 4/4`, one that is over, in a single row, with how long it took and the new tokens of all its agents; the one it is at, with its agents under it; and by its name alone, dimmed, one that has not begun. The `✓` comes once a later phase has begun, since until then more agents may come. Claude Code does not tell a mod the phase of an agent: it is read off the script Claude wrote for the workflow, by the names that gives its agents. Where that leaves any doubt, as with names worked out as it runs, a script called by its name or its file, or a workflow taken up again, the agents stand under the workflow with no phases.
 - `✗` what failed since your last message.
 - `☾` when this session will wake by itself, and whether it does so again. What it will be asked is not shown.
-- `✓` what finished well in the last minute.
+- `✓` what finished well in the last minute or, under a workflow still at work, a phase of it that is over.
 - With nothing left to show, the rows close by themselves after a few seconds.
 - **Other sessions** open on this machine, by the folder of their project: `▸` at work, with the tool in use, the file it is on and how many agents, workflows and commands it has (`×7 ▪1` with little room), and under its row each workflow with its agents, its other agents and what runs in its background, by name. One with only a command, a monitor or a workflow left running is at work for as long as that runs. A workflow goes by its name where that is one word, as `review-loop`, and as `workflow` otherwise; `◆` stopped until you answer, saying `asks for permission` or `waits for your answer`, or `waiting for you` where that is not known; `✗` stopped by a response that failed, until you ask something of it again, or by the quota, saying `out of quota until` and the time at which that is back; `✓` finished with you elsewhere, for half an hour, or ten minutes where the terminal does not say whether you are there, or until you are back to it. This session's own work has `✗` and `✓` too, so those of another one say `another session`, and leave out the time where both do not fit. Those at rest are left out. The news takes a few seconds, about ten for the first session to start work after a quiet minute, and a session that was killed leaves after a little over a minute. They need this mod at 0.8.0 or later, `✓` and what is asked for need 0.22.0 on both sides, and what stands under its row 0.25.0.
-- With more than fits, what stands under another row gives way first: the agents of the other sessions, then those of the workflows here, then what else the other sessions run. A workflow says how many of its agents are not shown, as `· +2`, and the row of another session has its figures.
+- With more than fits, what stands under another row gives way first: the agents of the other sessions, then the phases of the workflows here that are over or to come, then the one they are at, then their agents, then what else the other sessions run. A workflow says the phase it is at where that has no row, as `workflow 4/5 · Check 0/1`, and how many of its agents are not shown, as `· +2`, and the row of another session has its figures.
 - `+7`: how many more did not fit. The sessions that wait for you stay, and something at work always does; then come three of those that failed or finished, two of the other sessions at work, and the rest of what is at work. `This session` is the first to give its row up when there is other work, and is not in the number.
 
-A narrow terminal drops the model first, then the tokens, then how long each has been at work. The tokens of an agent are the new ones since it began, and those of `This session` the new ones since your last message: read for the first time or written, not what was read again from the cache, so they can be added up. They are in bold when one is well above the others. They come from the requests that are over, so one that was stopped or failed is not in them, and they are not a share of the quota.
+A narrow terminal drops the model first, then the tokens, then how long each has been at work. The tokens of an agent are the new ones since it began, and those of `This session` the new ones since your last message: read for the first time or written, not what was read again from the cache, so they can be added up. Those of a phase that is over are the sum of its agents, and not more beside them. They are in bold when one is well above the others. They come from the requests that are over, so one that was stopped or failed is not in them, and they are not a share of the quota.
 
 </details>
 
@@ -323,7 +325,7 @@ If you find a way to make it do otherwise, [report it in private](SECURITY.md).
 - Reads one more setting, the effort of each model (`modelSettings`), as the menu of `/effort` opens and closes: nothing else says what was chosen there.
 - Asks Claude Code whether a screen reader is on, whether the session is at work, waiting or at rest, where it is drawn, its id and the folder of its project, and hears when a setting changes and when an app opens it.
 - Counts the characters of the reply as it streams, to estimate tokens. It does not keep, change or send the text.
-- Follows the work in the background: the name and tokens of each agent, the tools it asks for and what they are about (a description, a file name, a search), and the background shells, monitors and workflows. It never shows a command or a prompt, except the program a shell runs, when it has no description, and the first words of the prompt of a workflow agent that was given no name, which stay on your own screen.
+- Follows the work in the background: the name and tokens of each agent, the tools it asks for and what they are about (a description, a file name, a search), and the background shells, monitors and workflows. Of the script of a workflow it reads the titles of the phases and the names of the agents, and keeps nothing else; the phases stay on your own screen. It never shows a command or a prompt, except the program a shell runs, when it has no description, and the first words of the prompt of a workflow agent that was given no name, which stay on your own screen.
 - Reads when the session will wake by itself, from the list Claude Code gives as a turn ends. The prompt that comes with each wake-up is left alone.
 - Goes over the conversation as a response begins and while the context rows are open, for the size of its images alone, to tell what each part gained. It keeps nothing of it.
 - Hears whether it was the quota that stopped a response, to tell the other sessions when this one can go on.

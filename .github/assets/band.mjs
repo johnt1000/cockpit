@@ -74,7 +74,9 @@ function bandPieces(line) {
 function workPieces(line, lines) {
   const fields = fieldsOf(line)
   const mark = /^([✗⚠✶▪✓◆▸]) (.+)$/.exec(fields[0]?.text ?? '')
-  if (!mark) return fields.map(one => ({ ...one, color: HUE.dim }))
+  // the phase a workflow is at has no sign and is lit, unlike one to come, which has no count either
+  const isPhaseOn = /^ {6}\S/.test(line) && fields.length > 1
+  if (!mark) return fields.map((one, i) => ({ ...one, color: isPhaseOn && i === 0 ? HUE.text : HUE.dim }))
   const [{ col }, ...rest] = fields
   const model = rest.find(one => MODEL.test(one.text))
   const alert = { '✗': HUE.bad, '⚠': HUE.warn, '◆': HUE.warn }[mark[1]]
@@ -83,7 +85,8 @@ function workPieces(line, lines) {
   const tint = alert ?? (isOver ? HUE.dim : HUE.text)
   const said = rest.filter(one => one !== model && !AGE.test(one.text) && !TOKENS.test(one.text))
   // the one that spends much more than the next stands out
-  const [first, second] = lines.flatMap(one => fieldsOf(one).slice(1).filter(f => TOKENS.test(f.text)).map(f => amount(f.text))).sort((a, b) => b - a)
+  // one of an agent, and not of a whole phase
+  const [first, second] = lines.filter(one => !/^ {4}✓/.test(one)).flatMap(one => fieldsOf(one).slice(1).filter(f => TOKENS.test(f.text)).map(f => amount(f.text))).sort((a, b) => b - a)
   return [
     { text: mark[1], col, color: tint, isBreathing: mark[1] === '✶' },
     { text: mark[2], col: col + 2, color: isOver ? HUE.dim : HUE.text },
