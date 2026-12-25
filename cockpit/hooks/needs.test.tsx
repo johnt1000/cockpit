@@ -768,3 +768,36 @@ for (const what of ['measured again', 'opened'] as const)
     expect(await isOpen()).toBe(false)
     await ui.unmount()
   })
+
+test('a session that ends round after round lights its sign once, and one that waits lights it each time', { timeoutMs: SLOW_MS }, async ($, on) => {
+  const held = storing(on)
+  session(on)
+  let lights = 0
+  on('state.set', { plugin: 'cockpit', key: 'effects' }, (_: unknown, e: { value: { kind: string; id: string; startedAt: number }[] }, next: any) => {
+    const [one] = e.value.filter(it => it.kind === 'glint' && it.id === 'waiting')
+    if (one && one.startedAt !== last) lights += 1
+    last = one?.startedAt ?? last
+    return next(e)
+  })
+  let last = 0
+  const { clock } = await working($, on, { context: ROOM })
+  const tell = async (status: 'finished' | 'waiting' | 'busy') => {
+    const now = await clock.now()
+    held['live:a'] = peer('api', { status, since: now, at: now })
+    await clock.advance(11_000)
+  }
+  for (let round = 0; round < 4; round += 1) {
+    await tell('finished')
+    await tell('busy')
+  }
+  expect(lights).toBe(1)
+  for (let round = 0; round < 2; round += 1) {
+    await tell('waiting')
+    await tell('busy')
+  }
+  expect(lights).toBe(3)
+  // much later it is news again
+  await clock.advance(11 * MIN)
+  await tell('finished')
+  expect(lights).toBe(4)
+})

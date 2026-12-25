@@ -233,6 +233,9 @@ export async function keepWatch($: EngineInterface): Promise<void> {
 let waitedFor = 0
 // those a light has crossed the band for
 let lit = new Set<string>()
+// and when it last did for each that finished
+const litAt = new Map<string, number>()
+const CALM_MS = 10 * 60_000
 const nameOf = ({ name, since, call }: { name: string; since: number; call: string | null }): string => `${call} ${since} ${name}`
 async function placeHere($: EngineInterface): Promise<string | null> {
   try {
@@ -254,7 +257,10 @@ export async function readPeers($: EngineInterface): Promise<Peer[]> {
     const before = await readWaiters($)
     if (JSON.stringify(before) !== JSON.stringify(waiters)) await changeWaiters($, () => waiters)
     // one uncovered as a more pressing one leaves has had its light, unless it came meanwhile
-    const isNew = waiters.some(one => !lit.has(nameOf(one)))
+    // a session that ends round after round is one piece of news, and not one at each of them
+    const isAgain = ({ name, call }: { name: string; call: string | null }): boolean => call === 'finished' && now - (litAt.get(name) ?? Number.NEGATIVE_INFINITY) < CALM_MS
+    const isNew = waiters.some(one => !lit.has(nameOf(one)) && !isAgain(one))
+    for (const one of waiters) if (one.call === 'finished' && !lit.has(nameOf(one))) litAt.set(one.name, now)
     lit = new Set([...waiters.map(nameOf), ...peers.map(one => nameOf({ ...one, call: callOf(one, now) })).filter(one => lit.has(one))])
     if (chosen.isAnimated && isNew) await play($, { kind: 'glint', id: 'waiting', startedAt: now })
     const near = neighborsOf(peers, await placeHere($))

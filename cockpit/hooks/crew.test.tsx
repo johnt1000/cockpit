@@ -83,7 +83,8 @@ test('a command in the background is named in full where there is room, with its
 async function flowing($: any, on: any) {
   storing(on)
   on('agent.list', () => ({ value: [] }) as never)
-  on('tool.run', { tool: 'Workflow' }, () => ({ result: { status: 'async_launched', taskId: 'w1', runId: 'wf_1', workflowName: 'review-loop' } }) as never)
+  let launches = 0
+  on('tool.run', { tool: 'Workflow' }, () => ({ result: { status: 'async_launched', taskId: `w${++launches}`, runId: 'wf_1', workflowName: 'review-loop' } }) as never)
   const base = await working($, on, { context: ROOM })
   await $.turn.start({ turnId: 't1', text: 'hi' })
   await $.tool.run({ tool: 'Workflow', script: '' })
@@ -141,10 +142,40 @@ test('a workflow counts its agents that are over, goes by itself between two of 
   expect([await text(/×/), await text(/▪/)]).toEqual([undefined, undefined])
 })
 
+test('a workflow taken up again is one row, and not two', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
+  const { open, end, clock } = await flowing($, on)
+  for (const id of ['a1', 'a2', 'a3']) await end(id, 'aborted')
+  await clock.advance(31_000)
+  // Claude is asked to run it again: the same run, under another task
+  await ($ as any).tool.run({ tool: 'Workflow', script: '' })
+  const rows = (await open()).filter(row => row.includes('Review-loop'))
+  expect(rows.length).toBe(1)
+  expect(rows[0]).not.toMatch(/paused/)
+})
+
+// Claude Code tells of no pause: it stops the agents, and the workflow is left with none.
+test('a workflow that was paused is not told as at work, and is again as it goes on', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
+  const { text, clock, open, end, begin } = await flowing($, on)
+  await end('a1')
+  for (const id of ['a2', 'a3']) await end(id, 'aborted')
+  // for a moment it may only be between two agents
+  expect(await text(/▪/)).toBe('▪1')
+  await clock.advance(31_000)
+  expect([await text(/×/), await text(/▪/)]).toEqual([undefined, undefined])
+  expect((await open()).find(row => row.includes('Review-loop'))).toMatch(/^▪ Review-loop \| workflow · paused \|/)
+  await begin('a4')
+  expect(await text(/×/)).toBe('×1')
+  expect((await open()).find(row => row.includes('Review-loop'))).toMatch(/workflow 1\/2 \|/)
+  // one whose agents ended by themselves is between two of them, however long
+  await end('a4')
+  await clock.advance(MIN)
+  expect(await text(/▪/)).toMatch(/^▪1/)
+})
+
 test('a workflow nobody saw start has its agents too, and says for how long it has been known', () => {
   const later = NOW + 5 * MIN
   const known = settled(workOf([{ id: 'a1', kind: 'agent', label: 'look', startedAt: NOW, runId: 'wf_1' }]), [{ id: 'm', type: 'monitor', description: 'Watch' }, { id: 'w1', type: 'workflow', description: 'Review', name: 'review-loop' }], NOW)
-  expect(tasksOf(known).count).toBe(0)
+  expect(tasksOf(known, NOW).count).toBe(0)
   const rows = workRows(known, new Map(), [], MESSAGES.en, later, 100, 10).rows.map(row => row.map(one => one.text).join('').trim().replace(/ {2,}/g, ' | '))
   expect(rows.slice(1).map(one => one.split(' | ')[0])).toEqual(['▪ Review-loop', '✶ Look', '▪ Watch'])
   expect(rows[1]).toMatch(/workflow \| ~5m$/)
@@ -232,8 +263,8 @@ test('what the agents added leaves once the last one is over, with the session a
 // ---------- what runs beside it ----------
 
 test('a monitor waits, and is not counted with what runs', () => {
-  expect(tasksOf(workOf([task('s', 'shell', 'Build', MIN), task('w', 'workflow', 'Flow', 3 * MIN), task('m', 'monitor', 'Watch', 9 * MIN)]))).toEqual({ count: 2, since: NOW - 3 * MIN, isAbout: false })
-  expect(tasksOf(workOf([task('s', 'shell', 'Build', null)]))).toEqual({ count: 1, since: null, isAbout: false })
+  expect(tasksOf(workOf([task('s', 'shell', 'Build', MIN), task('w', 'workflow', 'Flow', 3 * MIN), task('m', 'monitor', 'Watch', 9 * MIN)]), NOW)).toEqual({ count: 2, since: NOW - 3 * MIN, isAbout: false })
+  expect(tasksOf(workOf([task('s', 'shell', 'Build', null)]), NOW)).toEqual({ count: 1, since: null, isAbout: false })
 })
 
 test('with a command left running the band says so by itself, at rest too, and for how long', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {

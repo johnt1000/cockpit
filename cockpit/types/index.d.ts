@@ -97,8 +97,8 @@ export type Job = {
   model?: string
   // of a workflow, and of each of its agents
   runId?: string
-  // the agents of a workflow so far: begun, and over
-  run?: { begun: number; over: number }
+  // the agents of a workflow so far: begun, and over. `haltedAt`: when one was stopped, with none begun since
+  run?: { begun: number; over: number; haltedAt?: number }
   // the agent that started it, when one did
   parentId?: string
 }

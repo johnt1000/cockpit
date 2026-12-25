@@ -80,6 +80,9 @@ async function passMinute($: EngineInterface): Promise<void> {
     slowTicker = null
     return
   }
+  // what came since the last look was heard by now, at the latest
+  if (heardCount !== gauge.streamed) mainTurn.heardAt = await $.clock.now()
+  heardCount = gauge.streamed
   await changeTick($, n => (n + 1) % 1_000_000)
 }
 
@@ -89,7 +92,7 @@ export function toldAt(state: Activity, jobs: Work, now: number, sign: Sign | nu
   const said = !sign ? '' : sign.isQuiet || sight.hasTool ? sign.text : (sign.text.split(' ')[0] ?? '')
   const stuck = stuckFor(jobs, pulse, now)
   const took = state.phase === 'compacting' && now - state.since >= 10_000 ? age(now - state.since) : ''
-  return [said, gauge.isMeasured && gauge.streamed === 0, agentsAge(jobs, now), crewAge(tasksOf(jobs), now), stuck === null ? '' : age(stuck), took, Math.floor(now / 60_000)].join('|')
+  return [said, gauge.isMeasured && gauge.streamed === 0, agentsAge(jobs, now), crewAge(tasksOf(jobs, now), now), stuck === null ? '' : age(stuck), took, Math.floor(now / 60_000)].join('|')
 }
 
 async function toldNow($: EngineInterface, now: number): Promise<string> {

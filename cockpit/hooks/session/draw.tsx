@@ -178,7 +178,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   // ---------- the model, and what is at work ----------
   const atWork = agentsOf(jobs).length
   const stuck = stuckFor(jobs, scene ? scene.pulse : pulse, now)
-  const tasks = tasksOf(jobs)
+  const tasks = tasksOf(jobs, now)
   const tasksFor = crewAge(tasks, now)
   const failures = jobs.failed.filter(one => one.kind === 'agent').length
   // of what needs the person the band has the most pressing: with an agent of this session failed, only another one that waits stands beside it
@@ -444,7 +444,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
     const head = [
       modelName(data.model, t),
       data.effort ? say(t.spoken.effort, { level: (t.effort[data.effort as keyof Messages['effort']] ?? data.effort).toLocaleLowerCase() }) : '',
-      isCompacting ? t.compacting : isWorking || mainTurn.isOpen ? [t.spoken.responding, turn?.text].filter(Boolean).join(', ') : '',
+      isCompacting ? t.compacting : isWorking || mainTurn.isOpen ? [t.spoken.responding, turn?.isQuiet ? say(t.spoken.quiet, { time: turn.text.replace('… ', '') }) : turn?.text].filter(Boolean).join(', ') : '',
       hasFailed ? t.work.failed : shownState.phase === 'done' ? t.work.done : '',
       atWork ? say(t.counts.agent[atWork === 1 ? 0 : 1], { n: String(atWork) }) : '',
       stuck === null ? '' : say(t.spoken.silent, { time: age(stuck) }),
@@ -466,7 +466,7 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
       ],
     )
     const cacheSaid = isCounting ? cacheText(shape).replace(/^◷ /, '') : isCold && cold ? say(t.spoken.cold, { n: shortTokens(cold, t) }) : ''
-    const wakeSaid = nextWake && isResting ? `${t.work.wake}: ${wakeLabel(nextWake.at, now, t)}${late ? `, ${say(t.spoken.late, { time: age(late) })}` : ''}` : ''
+    const wakeSaid = nextWake && isResting ? `${t.work.wake}: ${wakeLabel(nextWake.at, now, t)}${late ? `, ${say(t.spoken.late, { time: age(late) })}` : ''}${isWakeCold ? `, ${t.spoken.expired}` : ''}` : ''
     return [head, [isPending ? t.quotaPending : ''], ...each, [cacheSaid], [wakeSaid]].map(parts => parts.filter(Boolean).join(', ')).filter(Boolean)
   }
 

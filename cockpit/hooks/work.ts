@@ -44,11 +44,13 @@ export function isOfRun(agent: Job, flow: Job, jobs: readonly Job[]): boolean {
 
 export function started(w: Work, job: Job, now: number, windows: UsageWindow[]): Work {
   const isNew = !w.jobs.some(j => j.id === job.id)
-  const jobs = [...w.jobs.filter(j => j.id !== job.id), job]
+  // a workflow taken up again is a new task of the same run: it takes the place of the one that was halted
+  const isReplaced = (j: Job): boolean => j.id === job.id || (job.kind === 'workflow' && job.runId !== undefined && j.kind === 'workflow' && j.runId === job.runId)
+  const jobs = [...w.jobs.filter(j => !isReplaced(j)), job]
   // its first agents may begin before the workflow is told of
   if (job.kind === 'workflow') return { ...w, jobs: jobs.map(j => (j === job ? { ...j, run: { begun: jobs.filter(one => isOfRun(one, job, jobs)).length, over: 0 } } : j)) }
   if (job.kind !== 'agent') return { ...w, jobs }
-  if (isNew) for (const [i, j] of jobs.entries()) if (j.run && isOfRun(job, j, jobs)) jobs[i] = { ...j, run: { ...j.run, begun: j.run.begun + 1 } }
+  if (isNew) for (const [i, j] of jobs.entries()) if (j.run && isOfRun(job, j, jobs)) jobs[i] = { ...j, run: { begun: j.run.begun + 1, over: j.run.over } }
   return { ...w, jobs, from: w.from ?? windows, since: agentsOf(w).length ? w.since : now }
 }
 
@@ -61,7 +63,11 @@ export function ended(w: Work, id: string, outcome: Outcome, now: number, tokens
   if (!job) return w
   const jobs = w.jobs
     .filter(j => j !== job && (j.kind === 'agent' || j.parentId !== id || job.runId === undefined) && !isOfRun(j, job, w.jobs))
-    .map(j => (outcome !== 'stopped' && j.run && isOfRun(job, j, w.jobs) ? { ...j, run: { ...j.run, over: j.run.over + 1 } } : j))
+    .map(j => {
+      if (!j.run || !isOfRun(job, j, w.jobs)) return j
+      // one that was stopped begins again, under another id, if its workflow goes on
+      return { ...j, run: outcome === 'stopped' ? { ...j.run, begun: j.run.begun - 1, haltedAt: now } : { ...j.run, over: j.run.over + 1 } }
+    })
   if (outcome === 'stopped') return { ...w, jobs }
   const over = (it: Job, spent: number): Ended => ({ id: it.id, kind: it.kind, label: it.label, at: now, model: it.model, ms: it.startedAt === null ? undefined : now - it.startedAt, tokens: spent })
   const one = over(job, tokens)
@@ -69,6 +75,12 @@ export function ended(w: Work, id: string, outcome: Outcome, now: number, tokens
   const last = w.jobs.filter(j => isOfRun(j, job, w.jobs)).map(j => over(j, tokensOf(j.id)))
   return { ...w, jobs, done: [one, ...last, ...doneOf(w, now)] }
 }
+
+// Claude Code tells a mod of no pause. It stops the agents of the workflow, and begins none: one that goes on is never without them for more than
+// a moment.
+const HALTED_MS = 10_000
+export const isPaused = (flow: Job, w: Work, now: number): boolean =>
+  flow.run?.haltedAt !== undefined && now - flow.run.haltedAt >= HALTED_MS && !w.jobs.some(one => isOfRun(one, flow, w.jobs))
 
 // What finished well stays on the rows for a minute.
 const DONE_MS = 60_000
@@ -263,15 +275,15 @@ function endedRow(one: Ended, hasFailed: boolean, t: Messages, now: number): Row
 }
 
 // An agent at work breathes with the band; one silent for long has a ⚠ in place of its icon, and its row in the warning color.
-function jobRow(job: Job, one: Pulse | undefined, isStuck: boolean, beat: string, t: Messages, now: number, counted = 0): Row {
+function jobRow(job: Job, one: Pulse | undefined, isStuck: boolean, beat: string, t: Messages, now: number, counted = 0, isHalted = false): Row {
   const step = one ? now - one.since : 0
   return {
-    mark: job.kind === 'monitor' ? WATCH : job.kind !== 'agent' ? TASK : isStuck ? { text: '⚠', color: 'warning' } : { text: beat },
-    isStill: job.kind === 'monitor',
+    mark: job.kind === 'monitor' || isHalted ? WATCH : job.kind !== 'agent' ? TASK : isStuck ? { text: '⚠', color: 'warning' } : { text: beat },
+    isStill: job.kind === 'monitor' || isHalted,
     label: job.label,
     model: job.model ? modelName(job.model, t) : '',
     tool: one?.doing?.tool ?? '',
-    words: job.kind !== 'agent' ? `${t.work[job.kind]}${job.run?.begun ? ` ${job.run.over}/${job.run.begun}` : ''}` : one ? (one.doing ? one.doing.target : t.work.thinking) : '',
+    words: job.kind !== 'agent' ? `${t.work[job.kind]}${isHalted ? ` · ${t.work.paused}` : job.run?.begun ? ` ${job.run.over}/${job.run.begun}` : ''}` : one ? (one.doing ? one.doing.target : t.work.thinking) : '',
     suffix: step >= 60_000 ? ` · ${age(step)}` : '',
     color: isStuck ? 'warning' : undefined,
     // since it is known, where nobody saw it start: it has been at it for longer, and the first minute of that says nothing
@@ -430,7 +442,7 @@ export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: read
   const calling = (call: ReturnType<typeof callOf>) => peers.filter(one => callOf(one, now) === call)
   const rowsOf = (all: readonly Peer[]) => all.map(one => peerRow(one, t, now))
   const working = (row: Row): Told => ({ row, rank: row.isStill ? 6 : 4 })
-  const jobRows = (jobs: readonly Job[]) => jobs.map(j => working(jobRow(j, pulse.get(j.id), isStuck(j), beat, t, now, message?.turns.loops[j.id]?.all)))
+  const jobRows = (jobs: readonly Job[]) => jobs.map(j => working(jobRow(j, pulse.get(j.id), isStuck(j), beat, t, now, message?.turns.loops[j.id]?.all, isPaused(j, w, now))))
   const jobs = inOrder(w, isStuck)
   const news = [...rowsOf(calling('failed')), ...w.failed.map(one => endedRow(one, true, t, now)), ...rowsOf(calling('finished'))]
   const needs: Told[] = [...rowsOf(calling('waiting')).map(row => ({ row, rank: 1 })), ...news.map((row, i) => ({ row, rank: i < NEWS_MAX ? 2 : 5 }))]
@@ -473,15 +485,17 @@ export type Sign = { text: string; isQuiet: boolean; isLong: boolean }
 // most tools are over sooner, and would only flicker
 export const TOOL_SHOWN_MS = 5_000
 const SILENCE_MS = 30_000
+// with nothing that moves it is looked at once a minute: from here on nothing came between two looks
+const SILENCE_STILL_MS = 90_000
 // a model can think for a good while with nothing told of it: only well past that is it worth a color
 const SILENCE_LONG_MS = 3 * 60_000
 // these wait for the person, or are counted on their own
 const NOT_WAITED = /^(Agent|Task|Workflow|AskUserQuestion|ExitPlanMode|EnterPlanMode)$/
-// `isStill`: with nothing that moves nobody hears the response come in, so it is not said to have gone quiet, and seconds would stand still
+// `isStill`: with nothing that moves the seconds would stand still, and a silence takes longer to be known
 export function turnSign(turn: Turn, now: number, t: Messages, isStill = false): Sign | null {
   if (!turn.isOpen) return null
   const quiet = now - turn.heardAt
-  if (turn.isStreaming) return !isStill && quiet >= SILENCE_MS ? { text: `… ${age(quiet)}`, isQuiet: true, isLong: quiet >= SILENCE_LONG_MS } : null
+  if (turn.isStreaming) return quiet >= (isStill ? SILENCE_STILL_MS : SILENCE_MS) ? { text: `… ${age(quiet)}`, isQuiet: true, isLong: quiet >= SILENCE_LONG_MS } : null
   const { tools = [], doing, toolAt } = turn
   if (toolAt === null || !doing || now - toolAt < TOOL_SHOWN_MS || [doing.tool, ...tools].some(name => NOT_WAITED.test(name))) return null
   // of several at once nothing tells which is still running
@@ -505,7 +519,8 @@ function crewOf(all: readonly Job[]): Crew {
 }
 
 // Commands, and workflows with none of their agents at work to follow. A monitor is left out: it waits.
-export const tasksOf = (w: Work): Crew => crewOf(w.jobs.filter(job => job.kind === 'shell' || (job.kind === 'workflow' && !w.jobs.some(one => isOfRun(one, job, w.jobs)))))
+export const tasksOf = (w: Work, now: number): Crew =>
+  crewOf(w.jobs.filter(job => job.kind === 'shell' || (job.kind === 'workflow' && !w.jobs.some(one => isOfRun(one, job, w.jobs)) && !isPaused(job, w, now))))
 
 // For how long, as the band writes it: from a minute on, with a space before it.
 export const crewAge = ({ since, isAbout }: Crew, now: number): string => (since !== null && now - since >= 60_000 ? ` ${isAbout ? '~' : ''}${age(now - since)}` : '')

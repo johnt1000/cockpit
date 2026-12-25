@@ -321,6 +321,23 @@ def workflow(box, check):
 
 
 @part
+def pause(box, check):
+    """Claude Code tells a mod of no pause: a workflow whose agents were stopped, with none begun after, is taken for paused. Taking it up again is
+    a call that Claude makes, which the made-up server does not: the tests stand for it."""
+    one = box.session(args=['--permission-mode', 'default', '--allowedTools', 'Workflow'])
+    one.type(f"say hi ;; {limits(30)} ;; {call('Workflow', script=FLOW)}")
+    check.shows('the agents of a workflow are counted', one, r'×2')
+    one.type('/workflows')
+    box.wait(2)
+    one.key(b'p', 1)
+    one.key(b'\x1b', 1)
+    check.shows('paused, it leaves the band', one, r'^(?!.*[×▪]\d).*5h', seconds=45)
+    one.key(b'\x18', 0.3)
+    one.key(b'j', 1)
+    check.shows('and its row says so', one, r'Review-loop +workflow · paused', one.flat)
+
+
+@part
 def leftover(box, check):
     """An agent that is over is still listed while a command it left behind runs."""
     one = box.session(args=['--permission-mode', 'default', '--allowedTools', 'Agent', 'Bash'])

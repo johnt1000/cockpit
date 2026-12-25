@@ -55,3 +55,34 @@ test('a screen reader hears by how much a wake-up is late', { timeoutMs: SLOW_MS
   await clock.advance(8 * MIN + 1_000)
   expect(await lineOf(ui)).toMatch(/:10, late by 3m/)
 })
+
+test('a screen reader hears that nothing has come for a while, and that a wake-up will find the cache expired', { timeoutMs: SLOW_MS }, async ($, on) => {
+  on('session.info', () => ({ value: { transcriptPath: '', isScreenReader: true } }) as never)
+  let release = () => {}
+  let speak = () => {}
+  const [first, last] = [new Promise<void>(resolve => (speak = resolve)), new Promise<void>(resolve => (release = resolve))]
+  on('turn.step', async function* () {
+    yield { kind: 'text', index: 0, text: 'made up ' } as never
+    await first
+    yield { kind: 'text', index: 0, text: 'made up ' } as never
+    await last
+    return { turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } as never
+  })
+  const { ui, clock, step, complete } = await working($, on, { context: ROOM, promptCache: { isWarm: true, expiresAt: NOW + 10 * MIN, ttl: '1h', recacheTokens: 100_000 } } as never)
+  await say($)
+  const done = step()
+  await clock.advance(MIN + 1_000)
+  speak()
+  await clock.advance(MIN)
+  expect(await lineOf(ui)).toMatch(/responding\./)
+  await clock.advance(2 * MIN)
+  // counted from the look at which it was last heard: less than it was, and never more
+  expect(await lineOf(ui)).toMatch(/responding, nothing for 2m\./)
+  expect(await lineOf(ui)).not.toMatch(/…/)
+  release()
+  await done
+  await complete('answer')
+  const when = new Date(NOW + 40 * MIN)
+  await $.classic.Stop({ background_tasks: [], session_crons: [{ id: 'c', schedule: `${when.getMinutes()} ${when.getHours()} * * *`, recurring: false, prompt: '' }] } as never)
+  expect(await lineOf(ui)).toMatch(/wakes by itself: \d\d:\d\d, the cache will have expired/)
+})
