@@ -344,6 +344,24 @@ def workflow(box, check):
     check.shows('all of it leaves as the workflow ends', one, r'^(?!.*[×▪]\d).*5h', seconds=30)
 
 
+PHASED = """export const meta = { name: 'review-loop', description: 'Review things', phases: [{ title: 'Look' }, { title: 'Sum up' }] }
+await parallel(['alpha', 'beta'].map(who => () => agent('look slowly', { label: `look:${who}`, phase: 'Look' })))
+phase('Sum up')
+return await agent('look slowly', { label: 'total' })
+"""
+
+
+@part
+def phases(box, check):
+    """Claude Code names no phase to a mod: they are read off the script, which has to come with the call."""
+    one = box.session(args=['--permission-mode', 'default', '--allowedTools', 'Workflow'])
+    one.type(f"say hi ;; {limits(30)} ;; {call('Workflow', script=PHASED)}")
+    check.shows('the agents of a workflow of two phases are counted', one, r'×2')
+    one.click('×2')
+    check.shows('the phase it is at has its agents, and the next one its name', one, r'Look +0/2.*✶ Look:alpha.*✶ Look:beta.*Sum up', one.flat)
+    check.shows('the first is over in one row once the second begins', one, r'✓ Look +2/2 +\d+s.*Sum up +0/1.*✶ Total', one.flat, seconds=40)
+
+
 # no name given: Claude Code makes one of the first words of the prompt
 UNNAMED = """export const meta = { name: 'review-loop', description: 'Review things', phases: [{ title: 'Look' }] }
 phase('Look')
