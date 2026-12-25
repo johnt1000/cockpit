@@ -101,7 +101,7 @@ export const forgiven = (w: Work): Work => (w.failed.length ? { ...w, failed: []
 
 // The list of background tasks, drawn up as a turn ends, has the last word: what it leaves out is over.
 // It names a workflow but not its agents, and may miss what began as it was drawn up.
-export function settled(w: Work, tasks: readonly { id: string; type: string; description: string; command?: string; name?: string }[], now: number, alive: ReadonlySet<string> | null = null): Work {
+export function settled(w: Work, tasks: readonly { id: string; type: string; description: string; command?: string; name?: string; server?: string; tool?: string }[], now: number, alive: ReadonlySet<string> | null = null): Work {
   const listed = new Set(tasks.map(task => task.id))
   const hasRun = tasks.some(task => task.type === 'workflow')
   const stays = (job: Job | undefined, depth = 0): boolean =>
@@ -113,9 +113,12 @@ export function settled(w: Work, tasks: readonly { id: string; type: string; des
       (job.kind === 'agent' && job.runId !== undefined && hasRun) ||
       (job.parentId !== undefined && stays(w.jobs.find(j => j.id === job.parentId), depth + 1)))
   const jobs = w.jobs.filter(job => stays(job))
-  for (const { id, type, description, command, name } of tasks) {
-    if ((type !== 'shell' && type !== 'monitor' && type !== 'workflow') || jobs.some(j => j.id === id)) continue
-    jobs.push({ id, kind: type, label: type === 'workflow' ? clean(name || description) : shellLabel(description, command), startedAt: null, seenAt: now })
+  for (const { id, type, description, command, name, server, tool } of tasks) {
+    const kind = type === 'shell' || type === 'monitor' || type === 'workflow' ? type : type === 'MCP task' ? 'task' : null
+    if (!kind || jobs.some(j => j.id === id)) continue
+    // a call to a server's tool goes by the names of both: what it was described as can be anything it was asked
+    const label = kind === 'workflow' ? clean(name || description) : kind === 'task' ? clean([server, tool].filter(Boolean).join(' ')) || 'MCP' : shellLabel(description, command)
+    jobs.push({ id, kind, label, startedAt: null, seenAt: now })
   }
   return { ...w, jobs }
 }
@@ -168,13 +171,18 @@ const PUBLISHED_MAX = 30
 // a workflow's name is what its script says of itself: one written as a sentence is not told
 const FLOW_NAME = /^[\w-]{1,40}$/
 
+// Whether a name is the start of the prompt, as the one Claude Code makes for an agent of a workflow that was given none. A script's own names
+// are short: one as long as the made ones, which are cut near 60, is not told either, since the prompt is not always the one that was run.
+const MADE_NAME = 50
+export const isOfPrompt = (name: string, prompt: string): boolean => name.length >= MADE_NAME || (name !== '' && clean(prompt).startsWith(name))
+
 // What is at work beside the conversation, by the names its own rows have, and nothing of what each one is doing. What gives the figures of the
 // summary comes first: the workflows, then what runs with no agent, and the agents last.
 export function publishedWork(w: Work, now: number): PeerJob[] {
   const flows = w.jobs.filter(job => job.kind === 'workflow').sort((a, b) => knownSince(a) - knownSince(b))
   const told = (job: Job): PeerJob => ({
     kind: job.kind,
-    label: job.kind === 'workflow' ? (FLOW_NAME.test(job.label) ? job.label : '') : shortTarget(job.label),
+    label: job.kind === 'workflow' ? (FLOW_NAME.test(job.label) ? job.label : '') : job.isPrivate ? '' : shortTarget(job.label),
     ...(knownSince(job) === Number.MAX_VALUE ? {} : { since: knownSince(job) }),
     ...(job.startedAt === null ? { isAbout: true } : {}),
     ...(job.model ? { model: job.model } : {}),
@@ -373,13 +381,13 @@ function peerRow(one: Peer, t: Messages, now: number): Row {
 // What another session has at work, under its row: each workflow with its agents, its other agents, and what runs with none.
 function peerJobRow(job: PeerJob, indent: number, beat: string, t: Messages, now: number): Row {
   const isStill = job.kind === 'monitor' || job.isPaused === true
-  const kind = t.work[job.kind === 'agent' ? 'thinking' : job.kind]
+  const kind = t.work[job.kind]
   return {
     ...BLANK,
     indent,
     mark: isStill ? WATCH : job.kind === 'agent' ? { text: beat } : TASK,
     isStill,
-    label: job.label || (job.kind === 'agent' ? '' : kind),
+    label: job.label || kind,
     model: job.model ? modelName(job.model, t) : '',
     words: job.kind === 'agent' ? '' : `${kind}${job.isPaused ? ` · ${t.work.paused}` : job.begun ? ` ${job.over ?? 0}/${job.begun}` : ''}`,
     time: job.since === undefined ? '' : `${job.isAbout ? '~' : ''}${age(now - job.since)}`,

@@ -12,7 +12,7 @@ import { armRise } from './waits'
 // Agents, shells and monitors. What the band counts is state. What an agent is doing stays in memory: it changes at every step,
 // and only the open rows read it.
 
-export const spawned = new Map<string, Pick<Job, 'label' | 'model' | 'runId' | 'parentId'>>()
+export const spawned = new Map<string, Pick<Job, 'label' | 'model' | 'runId' | 'parentId' | 'isPrivate'>>()
 // when the turn each agent has open started
 export const begun = new Map<string, number>()
 export { pulse }
@@ -97,14 +97,15 @@ export async function syncAgents($: EngineInterface): Promise<boolean | null> {
   }
   const counted = new Set(agentsOf(await readWork($)).map(job => job.id))
   for (const one of alive) {
-    if (!spawned.has(one.id)) spawned.set(one.id, { label: clean(one.name ?? one.label), model: one.model, parentId: one.parentId })
+    // never its `label`, which is what it is doing in the words of a model: the name goes to the other sessions too
+    if (!spawned.has(one.id)) spawned.set(one.id, { label: clean(one.name ?? one.description ?? '') || one.type, model: one.model, parentId: one.parentId })
     if (!begun.has(one.id)) begun.set(one.id, one.startTime)
     if (!counted.has(one.id)) await agentStarted($, one.id)
   }
   // after a reload nobody here remembers them, and what they do next is still to be followed
   const ofRuns = agentsOf(await readWork($)).filter(job => job.runId !== undefined)
-  for (const { id, label, model, runId, parentId, startedAt } of ofRuns) {
-    if (!spawned.has(id)) spawned.set(id, { label, model, runId, parentId })
+  for (const { id, label, model, runId, parentId, isPrivate, startedAt } of ofRuns) {
+    if (!spawned.has(id)) spawned.set(id, { label, model, runId, parentId, ...(isPrivate ? { isPrivate } : {}) })
     if (!begun.has(id)) begun.set(id, startedAt ?? now)
   }
   return alive.length + ofRuns.length > 0

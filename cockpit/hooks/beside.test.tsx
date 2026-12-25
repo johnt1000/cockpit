@@ -4,8 +4,8 @@ import type { Job, Peer, Work } from '../types'
 import { MESSAGES } from './i18n'
 import { spanWidth } from './lens'
 import { neighborsOf, readPeer } from './peers'
-import { agent, doing, focusing, MIN, NOW, peer, plain, ROOM, SLOW_MS, storing, working } from './testing'
-import { countsSaid, NONE, publishedWork, runningSince, tasksIn, workRows } from './work'
+import { agent, doing, focusing, MIN, NOW, peer, plain, ROOM, screenOf, SLOW_MS, storing, working } from './testing'
+import { countsSaid, isOfPrompt, NONE, publishedWork, runningSince, settled, tasksIn, workRows } from './work'
 import type { Here } from './work'
 
 // What a session has at work beside its conversation: how its own rows stand, and what the other sessions are told and shown of it.
@@ -147,6 +147,13 @@ test('what was left running is what a session at rest goes by, and a paused work
   expect(runningSince({ ...NONE, jobs: [paused, task('s', 'shell', 'Serve', 90)] }, NOW)).toBe(NOW - 90 * S)
 })
 
+test('a call to a tool of a server left in the background is a task, by the names of both and never by what it was described as', () => {
+  const listed = settled(NONE, [{ id: 'k1', type: 'MCP task', description: 'made-up words', server: 'files', tool: 'index' }, { id: 'k2', type: 'MCP task', description: 'made-up words' }, { id: 'd', type: 'dream', description: 'made-up words' }], NOW)
+  expect(listed.jobs.map(one => [one.kind, one.label])).toEqual([['task', 'files index'], ['task', 'MCP']])
+  expect(JSON.stringify(publishedWork(listed, NOW))).not.toMatch(/made-up/)
+  expect(plain(workRows(listed, new Map(), [], MESSAGES.en, NOW, 100, 10).rows).map(short)).toEqual(['  2 tasks', '  ▪ Files index | task', '  ▪ MCP | task'])
+})
+
 test('work of a line that is not whole is not read, and a kind of a later version is a task', () => {
   const line = (work: unknown) => readPeer({ ...peer('a'), work })
   expect(line(publishedWork(TWO, NOW))?.work?.length).toBe(10)
@@ -163,6 +170,64 @@ test('a command left running changes no file, and lights no sign of a neighbor',
 test('a screen reader hears each kind of what runs in the background by its own name', () => {
   const work: Work = { ...NONE, jobs: [task('s', 'shell', 'Serve', 5), task('m', 'monitor', 'Log', 5), task('t', 'task', 'server tool', 5)] }
   expect(countsSaid(tasksIn(work, NOW), MESSAGES.en)).toEqual(['1 shell', '1 task', '1 monitor'])
+})
+
+test('an agent found at work goes by its description, and never by the summary of what it is doing', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
+  const held = storing(on)
+  on('session.id', () => ({ value: 'mine' }))
+  on('session.root', () => ({ value: '/home/me/cockpit' }))
+  on('session.info', () => ({ value: { transcriptPath: '', state: { status: 'busy' } } }) as never)
+  on('agent.list', () => ({ value: [{ id: 'a1', status: 'running', taskStatus: 'running', type: 'general-purpose', kind: 'local_agent', description: 'Review the types', label: 'made-up summary', startTime: NOW }] }) as never)
+  const { clock } = await working($, on, { context: ROOM })
+  await clock.advance(31_000)
+  expect((held['live:mine'] as Peer).work?.map(one => one.label)).toEqual(['Review the types'])
+  expect(JSON.stringify(held['live:mine'])).not.toMatch(/made-up/)
+})
+
+test('a notice that passes again, as it goes into the turn, does not take away the agent woken meanwhile', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
+  storing(on)
+  on('agent.list', () => ({ value: [] }) as never)
+  on('session.info', () => ({ value: { transcriptPath: '', state: { status: 'busy' } } }) as never)
+  const { clock, start, end, text } = await working($, on, { context: ROOM })
+  const notice = () => $.session.append({ door: 'queue', origin: { kind: 'engine' }, uuid: 'q1', message: { type: 'user', role: 'user', content: [{ type: 'text', text: '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>' }] } } as never)
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  await start('a1')
+  await end('a1')
+  await notice()
+  // its command ends, and it goes on
+  await $.turn.start({ turnId: 'a1', agentId: 'a1', text: '' } as never)
+  await notice()
+  await clock.advance(1_000)
+  expect(await text(/×/)).toBe('×1')
+})
+
+test('a name made of the start of the prompt stays on this screen, and the others are told of an agent', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
+  const held = storing(on)
+  on('session.id', () => ({ value: 'mine' }))
+  on('session.root', () => ({ value: '/home/me/cockpit' }))
+  on('session.info', () => ({ value: { transcriptPath: '', state: { status: 'busy' } } }) as never)
+  const { clock, ui } = await working($, on, { context: ROOM })
+  const begin = async (id: string, description: string) => {
+    await $.agent.spawn({ prompt: id, description, subagentType: 'workflow-subagent', tool_use_id: 'u1', workflow: { runId: 'wf_1', agentIndex: 1 } } as never)
+    await $.turn.start({ turnId: id, agentId: id, text: '' } as never)
+  }
+  // the kit hands the prompt back as the id: the made name is how it starts
+  await begin('madeup words of the person, and more', 'madeup words of the person')
+  await begin('back up the database', 'impl:backup')
+  await clock.advance(3_000)
+  expect((held['live:mine'] as Peer).work?.map(one => one.label)).toEqual(['', 'impl:backup'])
+  expect(JSON.stringify(held['live:mine'])).not.toMatch(/words of the person/)
+  await ui.press({ key: 'work' })
+  await clock.advance(1)
+  expect((await screenOf(ui)).join('\n')).toMatch(/Madeup words of the person/)
+  const seen = plain(workRows(NONE, new Map(), [readPeer(held['live:mine']) as Peer], MESSAGES.en, await clock.now(), 100, 14).rows).map(short)
+  expect(seen.join('\n')).toMatch(/✶ Agent \| Haiku/)
+})
+
+test('what is made of a prompt is its first words, or a name as long as the made ones', () => {
+  const prompt = '# Title of it\n\nsecond  line of what was asked'
+  expect(['# Title of it second line', 'Title of it', 'impl:backup', ''].map(name => isOfPrompt(name, prompt))).toEqual([true, false, false, false])
+  expect(isOfPrompt('x'.repeat(50), '')).toBe(true)
 })
 
 test('a session at rest with only a command running is told to the others, until it is over', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {

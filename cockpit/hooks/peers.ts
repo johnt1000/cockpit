@@ -89,12 +89,15 @@ export function waitersOf(peers: readonly Peer[], now: number, isSpent: boolean)
   return all.filter(one => one.call === first)
 }
 
-// A folder by a number made of its path: two sessions in one have the same, and it says nothing else of it.
-export function placeOf(root: string): string {
+// A number made of a text: the same for the same one, and it says nothing else of it.
+export function printOf(text: string): string {
   let hash = 0x811c9dc5
-  for (const c of root.replace(/[\\/]+$/, '')) hash = Math.imul(hash ^ (c.codePointAt(0) ?? 0), 0x01000193) >>> 0
+  for (const c of text) hash = Math.imul(hash ^ (c.codePointAt(0) ?? 0), 0x01000193) >>> 0
   return hash.toString(36)
 }
+
+// A folder by the number of its path: two sessions in one have the same.
+export const placeOf = (root: string): string => printOf(root.replace(/[\\/]+$/, ''))
 
 // One with only something left running, as a server: it changes no file of its folder.
 const isOnlyLeft = (one: Peer): boolean => !one.isInTurn && one.agents === 0 && (one.work?.length ?? 0) > 0 && (one.work ?? []).every(job => job.kind !== 'workflow' || job.isPaused === true)

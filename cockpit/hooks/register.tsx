@@ -4,8 +4,9 @@ import type { ContextUsage, UsageWindow } from '../types'
 import { answeredAt, COLD_MIN_TOKENS, compactedContext, estimateTokens, isActive, isAtWork, isOutdated, lastRead, loadedContext, toContextUsage, toWindows } from './band'
 import { MESSAGES } from './i18n'
 import type { Locale } from './i18n'
+import { printOf } from './peers'
 import { leftAfter, wakesOf } from './wake'
-import { agentsOf, clean, doingOf, forgiven, limitOf, NONE, noticeEnd, settled, shellLabel } from './work'
+import { agentsOf, clean, doingOf, forgiven, isOfPrompt, limitOf, NONE, noticeEnd, settled, shellLabel } from './work'
 import { changeModel, playLevels } from './session/changes'
 import { armRest, attend, enter, followTool, sleep } from './session/clock'
 import { detectLocale, effortSet, isInTurn, isReadAloud, isStilled, modelNow, refreshContextLimit } from './session/config'
@@ -46,6 +47,8 @@ import { armCache, armExpiry, armRise, armWakes, followModel, hearSwitch, noteWa
 
 // how much an agent writes between two looks at the clock: a few lines
 const HEARD_TOKENS = 200
+// of the last notices of an end, as many as are told apart
+const HEARD_MAX = 100
 
 export const register: Register = (on, options) => {
   const canMove = options.animations !== false
@@ -250,10 +253,12 @@ export const register: Register = (on, options) => {
     const r = await next(e)
     if (r.agentId) {
       const label = clean(e.description) || e.subagentType
+      // the agent of a workflow with no name of its own, and one forked off what the person typed, go by the words they were asked with
+      const isPrivate = (e.workflow !== undefined || !e.tool_use_id) && isOfPrompt(label, e.prompt ?? '')
       // sent back to work, it keeps its name
       // an agent that is over can be woken again, so its name is kept: the oldest go once there are many
       if (spawned.size >= SPAWNED_MAX && !spawned.has(r.agentId)) for (const old of [...spawned.keys()].slice(0, spawned.size - SPAWNED_MAX + 1)) if (!begun.has(old)) spawned.delete(old)
-      if (!e.resume || !spawned.has(r.agentId)) spawned.set(r.agentId, { label, model: r.model, runId: e.workflow?.runId, parentId: e.parentAgentId })
+      if (!e.resume || !spawned.has(r.agentId)) spawned.set(r.agentId, { label, model: r.model, runId: e.workflow?.runId, parentId: e.parentAgentId, ...(isPrivate ? { isPrivate } : {}) })
       await agentStarted($, r.agentId)
     }
     return r
@@ -297,10 +302,19 @@ export const register: Register = (on, options) => {
   })
 
   // The notice that a background task is over passes here. So do the person's queued messages: nothing of them is kept.
+  // With a turn open a notice passes twice, as it comes in and as it goes into the turn, and an agent can have been woken in between: the second
+  // time it is no news. Of each one only a number is kept.
+  const heard = new Set<string>()
   on('session.append', { door: 'queue' }, async ($, e, next) => {
     try {
-      const end = noticeEnd(e.message.content.map(block => ('text' in block && typeof block.text === 'string' ? block.text : '')).join(''))
-      if (end) await jobEnded($, end.id, end.outcome)
+      const text = e.message.content.map(block => ('text' in block && typeof block.text === 'string' ? block.text : '')).join('')
+      const end = noticeEnd(text)
+      const print = end && printOf(text)
+      if (end && print && !heard.has(print)) {
+        heard.add(print)
+        if (heard.size > HEARD_MAX) heard.delete(heard.values().next().value as string)
+        await jobEnded($, end.id, end.outcome)
+      }
     } catch {
       // the list of background tasks puts it right
     }

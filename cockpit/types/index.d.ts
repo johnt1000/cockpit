@@ -95,6 +95,8 @@ export type Job = {
   seenAt?: number
   // what an agent runs on
   model?: string
+  // an agent whose name is the start of what was asked of it: it is for this screen alone
+  isPrivate?: boolean
   // of a workflow, and of each of its agents
   runId?: string
   // the agents of a workflow so far: begun, and over. `haltedAt`: when one was stopped, with none begun since
