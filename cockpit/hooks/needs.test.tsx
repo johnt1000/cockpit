@@ -307,16 +307,16 @@ const nameIn = (line: string) => /^ {2}(?: {2})*(\S) (.+?)(?: {2,}|$)/.exec(line
 test('the rows answer what needs the person, what is at work and what is over, in that order', () => {
   const view = rowsOf(ALL, SESSIONS, 120, 20)
   const lines = plain(view.rows)
-  expect(lines[0]).toBe('  3 agents · 1 workflow · 1 shell · 1 monitor · 1 other session at work')
-  expect(lines.slice(1).map(nameIn).map(one => one?.replace(/\d\d:\d\d/, 'later'))).toEqual([
+  // each thing has its row, and nothing is counted over them
+  expect(lines.map(nameIn).map(one => one?.replace(/\d\d:\d\d/, 'later'))).toEqual([
     '◆ api', '✗ cli', '✗ Check the api', '✓ docs',
     '⚠ Stuck', '✶ This session', '▪ Review-loop', '✶ Of the flow', '✶ Alone', '▪ Dev server', '▪ Watch the log', '☾ later', '▸ busy', '✗ held',
     '✓ Over',
   ])
   // the row of the conversation is that of an agent: its model, the tool and what it is on, and for how long
-  expect(lines[6]).toMatch(/This session +Opus 5\.5 +Bash +Run the tests · 2m +7m$/)
+  expect(lines[5]).toMatch(/This session +Opus 5\.5 +Bash +Run the tests · 2m +7m$/)
   // the first group stands apart
-  expect(view.breaks).toEqual([0, 5, 1])
+  expect(view.breaks).toEqual([0, 4])
 })
 
 test('what failed or finished elsewhere is told from what did here', () => {

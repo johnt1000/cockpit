@@ -47,7 +47,7 @@ import { fit, grownLens, HEADED, lensNotes, lensRows, rowGaps } from '../lens'
 import type { Span, View } from '../lens'
 import { dueShare, forecast, unusedShare } from '../pace'
 import { isSpendWindow, spendRows } from '../spend'
-import { CALL_SIGNS } from '../peers'
+import { CALL_SIGNS, shortName } from '../peers'
 import { comingWakes, lateBy } from '../wake'
 import { AGENT_ICON, age, agentsAge, agentsOf, clean, countsSaid, crewAge, crewRise, hereOf, shownActivity, stuckFor, tasksIn, tasksOf, turnSign, workRows } from '../work'
 import { toldAt } from './clock'
@@ -199,7 +199,10 @@ export async function drawBand($: EngineInterface, e: Parameters<Draw>[1], next:
   const isFailed = first?.call === 'failed'
   const waiterIn = (d: Fit): string => {
     if (!first || !(isFailed || (waiters.length === 1 && d.names))) return ''
-    return fit([{ text: clean(first.name) || (isFailed ? t.needs.elsewhere : '') }], d.names ? NAME_CELLS : NAME_LEAST).map(one => one.text).join('')
+    const cells = d.names ? NAME_CELLS : NAME_LEAST
+    const whole = clean(first.name)
+    const name = cellWidth(whole) > cells ? shortName(whole) : whole
+    return fit([{ text: name || (isFailed ? t.needs.elsewhere : '') }], cells).map(one => one.text).join('')
   }
   // all of one kind, the most pressing there is
   const call = waiters[0]?.call ?? 'waiting'

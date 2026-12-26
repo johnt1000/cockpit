@@ -3,7 +3,7 @@ import type { EngineInterface, SessionState } from 'claude-code'
 import type { Peer } from '../../types'
 import { freedLast } from '../band'
 import { resetTime } from '../pace'
-import { asksOf, callOf, FINISHED_MS, GUESSED_MS, HEARTBEAT_MS, isSamePeer, isSilent, livePeers, neighborsOf, PEER_PREFIX, placeOf, readPeer, shortTarget, waitersOf } from '../peers'
+import { asksOf, callOf, FINISHED_MS, GUESSED_MS, HEARTBEAT_MS, isSamePeer, isSilent, livePeers, neighborsOf, PEER_PREFIX, placeOf, readPeer, sessionName, shortTarget, waitersOf } from '../peers'
 import { comingWakes } from '../wake'
 import { agentsOf, clean, publishedWork, runningSince } from '../work'
 import { play } from './clock'
@@ -185,7 +185,7 @@ export async function tellOthers($: EngineInterface): Promise<void> {
     const beside = publishedWork(work, now)
     const peer: Peer = {
       at: now,
-      name: clean(root.split(/[\\/]/).filter(Boolean).pop() ?? ''),
+      name: clean(sessionName(root)),
       place: placeOf(root),
       model: (await readReading($))?.model ?? null,
       status: overAt !== null ? 'finished' : status === 'busy' || leftSince !== null ? 'busy' : 'waiting',

@@ -156,8 +156,9 @@ export type Spend = { windows: string[]; from: number; models: ModelSpend[] }
 // anew because the cache of it was lost; `reread`, found in the cache
 export type Spending = { fresh: number; again: number; reread: number }
 // what one loop of requests took since that message, the conversation (`main`) or an agent. `held`: all it sent with its last request, which the
-// next should find in the cache; `all`: what is new since it began, whoever wrote meanwhile
-export type Loop = Spending & { held?: number; all?: number }
+// next should find in the cache; `all`: what is new since it began, whoever wrote meanwhile; `agents`: how many it is the loop of, none for the
+// conversation and for those the engine opens for itself; `isStopped`: that agent was stopped, and did not finish
+export type Loop = Spending & { held?: number; all?: number; agents?: number; isStopped?: boolean }
 // the last time the cache of the conversation had to be written again, how much of it, and what the person did that brought it, where it is known
 export type Miss = { at: number; tokens: number; causes: string[] }
 // all of it since the person's last message

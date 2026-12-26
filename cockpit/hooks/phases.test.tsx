@@ -67,7 +67,7 @@ const FLOW: Job = { id: 'w', kind: 'workflow', label: 'review-loop', startedAt: 
 const begin = (w: Work, label: string, at: number) => started(w, { id: label, kind: 'agent', label, startedAt: NOW + at, runId: 'wf', model: 'claude-haiku-5-5' }, NOW + at, [])
 const finish = (w: Work, label: string, at: number, tokens = 10_000) => ended(w, label, 'done', NOW + at, tokens)
 const rows = (w: Work, at: number, most = 14, columns = 110) =>
-  workRows({ ...w, done: [] }, new Map(), [], MESSAGES.en, NOW + at, columns, most).rows.map(row => row.map(span => span.text).join('').trimEnd().replace(/(\S) {2,}/g, '$1 | ')).slice(1)
+  workRows({ ...w, done: [] }, new Map(), [], MESSAGES.en, NOW + at, columns, most).rows.map(row => row.map(span => span.text).join('').trimEnd().replace(/(\S) {2,}/g, '$1 | '))
 
 const LOOKING = ['look:a', 'look:b'].reduce((w, name) => begin(w, name, 0), started(NONE, FLOW, NOW, []))
 const LOOKED = finish(finish(LOOKING, 'look:a', MIN), 'look:b', 4 * MIN)
@@ -93,8 +93,8 @@ test('a phase is not said to be over before one after it begins, nor while the t
 })
 
 test('with little room the phases that are not at work go first, and the workflow says which one it is at', () => {
-  expect(rows(CHECKING, 5 * MIN, 5)).toEqual(['  ▪ Review-loop | workflow 2/4 | 5m', '      Check | 0/2', '      ✶ Check:a | Haiku 5.5 | 1m', '      ✶ Check:b | Haiku 5.5 | 1m'])
-  expect(rows(CHECKING, 5 * MIN, 4)).toEqual(['  ▪ Review-loop | workflow 2/4 · Check 0/2 | 5m', '    ✶ Check:a | Haiku 5.5 | 1m', '    ✶ Check:b | Haiku 5.5 | 1m'])
+  expect(rows(CHECKING, 5 * MIN, 4)).toEqual(['  ▪ Review-loop | workflow 2/4 | 5m', '      Check | 0/2', '      ✶ Check:a | Haiku 5.5 | 1m', '      ✶ Check:b | Haiku 5.5 | 1m'])
+  expect(rows(CHECKING, 5 * MIN, 3)).toEqual(['  ▪ Review-loop | workflow 2/4 · Check 0/2 | 5m', '    ✶ Check:a | Haiku 5.5 | 1m', '    ✶ Check:b | Haiku 5.5 | 1m'])
 })
 
 test('an agent the plan has no place for takes the phases away, and leaves the rows as they are without them', () => {

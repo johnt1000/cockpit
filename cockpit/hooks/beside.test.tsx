@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import type { Job, Peer, Work } from '../types'
 import { MESSAGES } from './i18n'
 import { spanWidth } from './lens'
-import { neighborsOf, readPeer } from './peers'
+import { neighborsOf, readPeer, sessionName, shortName } from './peers'
 import { agent, doing, focusing, MIN, NOW, peer, plain, ROOM, screenOf, SLOW_MS, storing, working } from './testing'
 import { countsSaid, isOfPrompt, NONE, publishedWork, runningSince, settled, tasksIn, workRows } from './work'
 import type { Here } from './work'
@@ -38,7 +38,7 @@ const other = (more: Partial<Peer> = {}): Peer => peer('storefront', { model: SO
 // a row by its indent, its sign and its first two columns
 const short = (line: string) => line.replace(/(?<=\S) {2,}/g, ' | ')
 const linesOf = (w: Work, peers: Peer[], columns: number, rows: number, here: Here | null = null) => plain(workRows(w, new Map(), peers, MESSAGES.en, NOW, columns, rows, '✶', [], here).rows).map(short)
-const named = (lines: string[]) => lines.slice(1).map(line => line.split(' | ')[0])
+const named = (lines: string[]) => lines.map(line => line.split(' | ')[0])
 
 test('the agents of a workflow stand under it, and all of it fits in fourteen rows', () => {
   expect(named(linesOf(TWO, [], 100, 14))).toEqual([
@@ -58,7 +58,9 @@ test('the agents of a workflow stand under it, and all of it fits in fourteen ro
 test('with less room the agents of the workflows give way first, of each as much, and each says how many', () => {
   const lines = linesOf(TWO, [peer('tools')], 100, 10)
   expect(lines.length).toBe(10)
-  expect(named(lines)).toEqual(['  ▪ Review-loop', '    ✶ Backup', '    ✶ Alerts', '    ✶ Queue', '  ▪ Review-loop', '    ✶ Scripts', '    ✶ Docs', '  ▪ Watch the pipeline', '  ▸ tools'])
+  // with rows left out, the title counts what there is
+  expect(lines[0]).toBe('  7 agents · 2 workflows · 1 shell · 1 other session at work')
+  expect(named(lines.slice(1))).toEqual(['  ▪ Review-loop', '    ✶ Backup', '    ✶ Alerts', '    ✶ Queue', '  ▪ Review-loop', '    ✶ Scripts', '    ✶ Docs', '  ▪ Watch the pipeline', '  ▸ tools'])
   expect(lines.filter(line => line.includes('Review-loop'))).toEqual([expect.stringMatching(/workflow 0\/4 · \+1 /), expect.stringMatching(/workflow 0\/3 · \+1 /)])
   // nothing is left to count at the foot
   expect(lines.some(line => /^ {2}\+\d/.test(line))).toBe(false)
@@ -86,14 +88,17 @@ test('another session has under its row each workflow with its agents, and what 
     '      ✶ Tests',
     '    ▪ Watch the pipeline',
   ])
-  expect(lines[2]).toMatch(/storefront \| Sonnet 5\.5 \| 7 agents · 2 workflows · 1 shell \| 1m$/)
+  // all of it has rows, which its own row does not count again
+  expect(lines[1]).toMatch(/storefront \| Sonnet 5\.5 \| 1m$/)
   expect(lines.at(-1)).toMatch(/Watch the pipeline \| shell \| 14m$/)
 })
 
 test('of another session the agents are the first to go, and this session keeps its row', () => {
   const lines = linesOf(NONE, [other()], 100, 10, HERE)
-  expect(named(lines)).toEqual(['  ✶ This session', '  ▸ storefront', '    ▪ Review-loop', '      ✶ Backup', '      ✶ Alerts', '    ▪ Review-loop', '      ✶ Scripts', '      ✶ Docs', '    ▪ Watch the pipeline'])
-  expect(lines[3]).toMatch(/0\/4 · \+2 /)
+  expect(named(lines)).toEqual(['  ✶ This session', '  ▸ storefront', '    ▪ Review-loop', '      ✶ Backup', '      ✶ Alerts', '      ✶ Queue', '    ▪ Review-loop', '      ✶ Scripts', '      ✶ Docs', '    ▪ Watch the pipeline'])
+  // not all of them have a row, and its own row counts them
+  expect(lines[1]).toMatch(/storefront \| Sonnet 5\.5 \| 7 agents · 2 workflows · 1 shell /)
+  expect(lines[2]).toMatch(/0\/4 · \+1 /)
   // with less room still there is no title, and what is left of the other is its own row, which has the figures
   const least = linesOf(NONE, [other()], 100, 3, HERE)
   expect(least.map(line => line.split(' | ')[0])).toEqual(['  ✶ This session', '  ▸ storefront', '    ▪ Review-loop'])
@@ -101,7 +106,7 @@ test('of another session the agents are the first to go, and this session keeps 
 })
 
 test('on a narrow terminal another session counts with the signs of the band, and nothing is wider than its room', () => {
-  expect(linesOf(NONE, [other()], 75, 14, HERE)[2]).toMatch(/storefront \| Sonnet 5\.5 \| ×7 ▪1 /)
+  expect(linesOf(NONE, [other()], 75, 10, HERE)[1]).toMatch(/storefront \| Sonnet 5\.5 \| ×7 ▪1 /)
   const wrong: string[] = []
   const paused = other({ work: publishedWork({ ...NONE, jobs: [flow('w', 'wf_3', 60, 1, { label: '', run: { begun: 1, over: 0, haltedAt: NOW - MIN } })] }, NOW) })
   for (const [locale, t] of Object.entries(MESSAGES))
@@ -114,7 +119,7 @@ test('on a narrow terminal another session counts with the signs of the band, an
 
 test('a line of a version that told no work is shown as ever', () => {
   const lines = linesOf(NONE, [peer('storefront', { isInTurn: false, agents: 7 })], 100, 14)
-  expect(lines.slice(1)).toEqual([expect.stringMatching(/^ {2}▸ storefront \| Opus 5\.5 \| 7 agents \| 4m$/)])
+  expect(lines).toEqual([expect.stringMatching(/^ {2}▸ storefront \| Opus 5\.5 \| 7 agents \| 4m$/)])
 })
 
 test('the others are told the names, never what anyone is doing, and a workflow goes by its name only where that is one word of code', () => {
@@ -151,7 +156,7 @@ test('a call to a tool of a server left in the background is a task, by the name
   const listed = settled(NONE, [{ id: 'k1', type: 'MCP task', description: 'made-up words', server: 'files', tool: 'index' }, { id: 'k2', type: 'MCP task', description: 'made-up words' }, { id: 'd', type: 'dream', description: 'made-up words' }], NOW)
   expect(listed.jobs.map(one => [one.kind, one.label])).toEqual([['task', 'files index'], ['task', 'MCP']])
   expect(JSON.stringify(publishedWork(listed, NOW))).not.toMatch(/made-up/)
-  expect(plain(workRows(listed, new Map(), [], MESSAGES.en, NOW, 100, 10).rows).map(short)).toEqual(['  2 tasks', '  ▪ Files index | task', '  ▪ MCP | task'])
+  expect(plain(workRows(listed, new Map(), [], MESSAGES.en, NOW, 100, 10).rows).map(short)).toEqual(['  ▪ Files index | task', '  ▪ MCP | task'])
 })
 
 test('work of a line that is not whole is not read, and a kind of a later version is a task', () => {
@@ -253,4 +258,21 @@ test('a session at rest with only a command running is told to the others, until
   await $.session.append({ door: 'queue', origin: { kind: 'engine' }, uuid: 'q1', message: { type: 'user', role: 'user', content: [{ type: 'text', text: '<task-notification>\n<task-id>sh1</task-id>\n<status>completed</status>' }] } } as never)
   await clock.advance(2_100)
   expect(mine()).toBe(undefined)
+})
+
+test('a session in a worktree of Claude Code goes by its project as well, and on a narrow band by the worktree', () => {
+  expect(sessionName('/home/me/storefront/.claude/worktrees/checkout')).toBe('storefront/checkout')
+  expect(sessionName('C:\\code\\storefront\\.claude\\worktrees\\checkout\\')).toBe('storefront/checkout')
+  expect(sessionName('/home/me/storefront/')).toBe('storefront')
+  // a folder that only looks like it
+  expect(sessionName('/home/me/worktrees/checkout')).toBe('checkout')
+  expect([shortName('storefront/checkout'), shortName('storefront')]).toEqual(['checkout', 'storefront'])
+})
+
+test('with other sessions in the rows, what the message took says that it is of this one', () => {
+  const message = { turns: { loops: { main: { fresh: 20_000, again: 0, reread: 0 } } }, isOver: true }
+  const title = (columns: number) => plain(workRows(NONE, new Map(), [peer('api')], MESSAGES.en, NOW, columns, 14, '✶', [], null, message).rows)[0]
+  expect(title(100)).toBe('  this session · last message · 20k new')
+  // on a band too narrow to say whose it is, it is told all the same
+  expect(title(34)).toBe('  last message · 20k new')
 })

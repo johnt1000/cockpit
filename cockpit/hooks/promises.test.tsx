@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { bandAt, five, FULL, HOUR, limits, MIN, NOW, open, peer, reading, screenOf, SLOW_MS, storing, week, working } from './testing'
+import { BAND, FULL, HOUR, MIN, NOW, SLOW_MS, bandAt, five, limits, open, peer, reading, screenOf, storing, week, working } from './testing'
 
 // What the band and its rows are there to tell, one by one, whatever they look like. A sign can change its shape, and the pattern here with it;
 // what it says cannot go without this file being told.
@@ -146,8 +146,12 @@ test('what another session has at work: how many of each, its workflows with the
   await ui.press({ key: 'work' })
   await clock.advance(1)
   const rows = (await screenOf(ui)).join('\n')
-  expect(missing(rows, { 'how many of each': /▸ api .*1 agent · 1 workflow · 1 shell/, 'its workflow, and how far it is': /▪ Review-loop +workflow 1\/3 +6m/, 'the agent of that workflow, under it': / {6}✶ Check types +Haiku 5\.5 +1m/, 'its command': /▪ Watch the pipeline +shell +8m/ })).toEqual([])
+  expect(missing(rows, { 'the session': /▸ api +Opus 5\.5/, 'its workflow, and how far it is': /▪ Review-loop +workflow 1\/3 +6m/, 'the agent of that workflow, under it': / {6}✶ Check types +Haiku 5\.5 +1m/, 'its command': /▪ Watch the pipeline +shell +8m/ })).toEqual([])
   await ui.unmount()
+  // with no room for a row of each, its own row says how many there are
+  const short = await $.ui.mount({ ...BAND, surface: 'terminal', props: { hasSurvey: false, bodyColumns: 120, maxRows: 3 } as never })
+  expect(missing((await screenOf(short)).join('\n'), { 'how many of each': /▸ api .*1 agent · 1 workflow · 1 shell/ })).toEqual([])
+  await short.unmount()
 })
 
 test('a workflow by its phases: the one that is over with what it took, the one it is at with its agents, and the one to come', STILL, async ($, on) => {

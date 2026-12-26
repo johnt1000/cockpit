@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import type { Turns } from '../types'
 import { cellWidth } from './band'
 import { LOCALES, MESSAGES } from './i18n'
-import { messageLine, NO_TURNS, restarted, splitUsage, totalOf, unheld, withLoop } from './spend'
+import { messageLine, NO_TURNS, restarted, splitUsage, totalOf, unheld, withLoop, withStopped } from './spend'
 import { agent, bandAt, MIN, NOW, plain, ROOM, screenOf, SLOW_MS, working } from './testing'
 import { NONE, workRows } from './work'
 
@@ -94,39 +94,39 @@ test('the rows of what is at work tell what the message took, of the conversatio
   await start('a1')
   await ui.press({ key: 'work' })
   await request(usage(0, 4_000, 100_000, 1_000))
-  expect(await title()).toBe('1 agent · this message · 106k new')
+  expect(await title()).toBe('this message · 106k new')
   // an agent with a long prompt read from the cache is not one that spent much
   await request(usage(0, 9_000, 150_000, 1_000), 'a1')
-  expect(await title()).toBe('1 agent · this message · 116k new')
+  expect(await title()).toBe('this message · 116k new')
   expect(await row()).toMatch(/ 10k$/)
   // the engine's own loop is in the total, and has no row
   await request(usage(0, 2_000, 0, 0), 'fork')
-  expect(await title()).toBe('1 agent · this message · 118k new')
+  expect(await title()).toBe('this message · 118k new')
   expect((await screenOf(ui)).some(line => line.includes('fork'))).toBe(false)
   // typed over the turn, it goes into it
   await ask('t1')
   await request(usage(0, 110_000, 0, 0))
-  expect(await title()).toBe('1 agent · this message · 124k new · +104k cached again')
+  expect(await title()).toBe('this message · 124k new · +104k cached again')
   // a turn that nobody asked for goes on with the same count, right after as well
   await complete('answer')
   await $.turn.start({ turnId: 't1b', text: '<task-notification>' } as never)
-  expect(await title()).toBe('1 agent · this message · 124k new · +104k cached again')
+  expect(await title()).toBe('this message · 124k new · +104k cached again')
   await complete('answer')
   await end('a1')
-  expect(await title()).toBe('✓ 1 agent · last message · 124k new · +104k cached again')
+  expect(await title()).toBe('last message · 124k new · +104k cached again')
   await clock.advance(2 * MIN)
+  // long after all was over the rows are open still, with what the agent took
+  expect((await screenOf(ui)).some(line => line.includes('1 agent finished'))).toBe(true)
   await $.turn.start({ turnId: 't2', text: '' } as never)
   await start('a1')
-  // with nothing left to tell they had closed by themselves
-  await ui.press({ key: 'work' })
-  await clock.advance(1)
+  await clock.advance(1_000)
   expect(await row()).toMatch(/ 10k$/)
   await ask()
   expect(await title()).toBe(undefined)
   // only the title starts over: the agent has what it took since it began
   expect(await row()).toMatch(/ 10k$/)
   await request(usage(0, 1_000, 110_000, 0))
-  expect(await title()).toBe('1 agent · this message · 1k new')
+  expect(await title()).toBe('this message · 1k new')
   // one short word is in the words of any other turn
   await $.prompt.submit({ text: 'a', wait: true, origin: { kind: 'composer' }, turnId: 't1' } as never)
   await complete('answer')
@@ -253,5 +253,88 @@ test('an agent lost from sight and found again ends with what it took', { option
   expect(await line(/Work a1/)).toMatch(/ 40k$/)
   await end('a1')
   expect(await line(/Work a1/)).toMatch(/^✓ .* 40k$/)
+  await ui.unmount()
+})
+
+// ---------- the agents that are over ----------
+
+const loop = (fresh: number, more: object = {}) => ({ fresh, again: 0, reread: 0, ...more })
+// five agents started together, and only one is still at work: the others left their rows long ago
+const REVIEW: Turns = {
+  loops: {
+    main: loop(50_000),
+    fork: loop(1_000),
+    security: loop(217_000, { agents: 1 }),
+    ux: loop(146_000, { agents: 1 }),
+    arch: loop(230_000, { agents: 1 }),
+    bug: loop(198_000, { agents: 1 }),
+    perf: loop(144_000, { agents: 1 }),
+  },
+}
+const PERF = { ...NONE, jobs: [agent('perf', NOW - 6 * MIN)] }
+const said = (turns: Turns, w = PERF, here: Parameters<typeof workRows>[9] = null) =>
+  plain(workRows(w, new Map(), [], MESSAGES.en, NOW, 100, 14, '✶', [], here, { turns, isOver: false }).rows).map(line => line.replace(/ +/g, ' ').trim())
+
+test('the agents that have left their rows stay as one, with what they took, and the figures add up to that of the message', () => {
+  const rows = said(REVIEW)
+  expect(rows[0]).toBe('this message · 986k new')
+  expect(rows.slice(2)).toEqual(['✓ 4 of 5 agents finished 791k', 'This session 51k'])
+  // with the conversation at work it has its row at the top, and no second one
+  const own = said(REVIEW, PERF, { model: null, startedAt: NOW - 7 * MIN, pulse: { doing: null, since: NOW, tokens: 0, out: 0 } })
+  expect(own.filter(line => /this session/i.test(line))).toEqual(['✶ This session thinking 7m 50k'])
+  // with all of them over there is nothing to be the rest of
+  expect(said(REVIEW, NONE)).toContain('✓ 5 agents finished 935k')
+})
+
+test('one that was stopped did not finish, and one that failed has a row of its own', () => {
+  expect(said(withStopped(REVIEW, 'arch'))).toContain('✓ 3 of 5 agents finished 791k')
+  const failed = { ...PERF, failed: [{ id: 'arch', kind: 'agent' as const, label: 'arch', at: NOW, tokens: 230_000 }] }
+  expect(said(REVIEW, failed)).toContain('✓ 3 of 5 agents finished 561k')
+})
+
+test('while each agent that is over still has its row, no row puts them together', () => {
+  const done = (id: string) => ({ id, kind: 'agent' as const, label: id, at: NOW - 30_000, tokens: 100_000 })
+  const two: Turns = { loops: { a: loop(100_000, { agents: 1 }), b: loop(100_000, { agents: 1 }) } }
+  expect(said(two, { ...NONE, done: [done('a'), done('b')] }).some(line => /agents? finished/.test(line))).toBe(false)
+  // once one of them has left, those still shown stand under the row of all of them
+  const view = plain(workRows({ ...NONE, done: [done('b')] }, new Map(), [], MESSAGES.en, NOW, 100, 14, '✶', [], null, { turns: two, isOver: true }).rows)
+  expect(view.slice(1).map(line => line.replace(/(?<=\S) +/g, ' '))).toEqual([expect.stringMatching(/^ {2}✓ 2 agents finished 200k$/), expect.stringMatching(/^ {4}✓ B finished /)])
+})
+
+test('a loop keeps that it is of an agent from one message to the next, and the agents of long ago are still counted', () => {
+  const one = splitUsage(usage(0, 100, 10, 0), undefined)
+  const two = withLoop(withLoop(NO_TURNS, 'a', one, () => true, true), 'a', one)
+  expect(two.loops.a?.agents).toBe(1)
+  expect(restarted(two).loops.a).toMatchObject({ fresh: 0, agents: 1 })
+  // one that was stopped and is at work again is not stopped any more
+  expect(withLoop(withStopped(two, 'a'), 'a', one).loops.a?.isStopped).toBe(undefined)
+  let many: Turns = NO_TURNS
+  for (let i = 0; i < 300; i += 1) many = withLoop(many, `a${i}`, one, () => false, true)
+  expect(Object.values(many.loops).reduce((n, it) => n + (it.agents ?? 0), 0)).toBe(300)
+  expect(Object.keys(restarted(many).loops).length).toBe(199)
+})
+
+test('an agent that was stopped is not counted with those that finished', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
+  const took = usage(0, 9_000, 0, 1_000)
+  on('turn.step', async function* (_: unknown, e: { turnId: string; index: number }) {
+    yield { kind: 'stop', stopReason: 'end_turn', usage: took } as never
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: took } as never
+  })
+  const { clock, start, end } = await working($, on, { context: { window: 400_000 } })
+  const ui = await $.ui.mount(bandAt(120))
+  await $.prompt.submit({ text: 'go on', wait: false, origin: { kind: 'composer' } } as never)
+  await $.turn.start({ turnId: 't1', text: 'go on' } as never)
+  for (const id of ['a1', 'a2', 'a3']) {
+    await start(id)
+    for await (const _ of $.turn.step({ turnId: id, agentId: id, index: 0, model: 'claude-opus-5-5', messageCount: 1 } as never)) {
+      // just drain the stream
+    }
+  }
+  await end('a1')
+  await end('a2', 'aborted')
+  await clock.advance(2 * MIN)
+  await ui.press({ key: 'work' })
+  await clock.advance(1)
+  expect((await screenOf(ui)).find(line => line.includes('agents finished'))?.replace(/ +/g, ' ').trim()).toBe('✓ 1 of 3 agents finished 20k')
   await ui.unmount()
 })

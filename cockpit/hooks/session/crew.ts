@@ -5,7 +5,7 @@ import { agentsOf, clean, crewRise, ended, GRACE_MS, rejoined, rested, started }
 import type { Outcome } from '../work'
 import { attend } from './clock'
 import { announce } from './others'
-import { newOf } from './turns'
+import { newOf, noteStopped } from './turns'
 import { changeIsOff, changeReading, changeRhythm, changeWork, pulse, readIsOff, readReading, readRhythm, readWork, save } from './state'
 import { armRise } from './waits'
 
@@ -58,7 +58,11 @@ export async function jobEnded($: EngineInterface, id: string, outcome: Outcome)
   await changeWork($, one => ended(one, id, outcome, now, tokens, tokensOf))
   // those it took along are over as well
   const left = new Set((await readWork($)).jobs.map(job => job.id))
-  for (const job of before) if (job.id !== id && !left.has(job.id)) forget(job.id)
+  for (const job of before) {
+    if (job.id !== id && !left.has(job.id)) forget(job.id)
+    // what was stopped, or went with what was, did not finish: one that had already is not taken back
+    if (outcome === 'stopped' && !left.has(job.id)) await noteStopped($, job.id)
+  }
   announce($)
 }
 

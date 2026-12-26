@@ -96,6 +96,18 @@ export function printOf(text: string): string {
   return hash.toString(36)
 }
 
+// Claude Code makes its worktrees inside the project they are of, and the name of one says nothing of which project that is: both are told.
+const WORKTREE = /([^\\/]+)[\\/]\.claude[\\/]worktrees[\\/]([^\\/]+)[\\/]*$/
+
+// What a session goes by: the folder of its project and, in a worktree, `project/worktree`.
+export function sessionName(root: string): string {
+  const made = WORKTREE.exec(root)
+  return made ? `${made[1]}/${made[2]}` : (root.split(/[\\/]/).filter(Boolean).pop() ?? '')
+}
+
+// With no room for both, the worktree tells where to look.
+export const shortName = (name: string): string => name.slice(name.lastIndexOf('/') + 1)
+
 // A folder by the number of its path: two sessions in one have the same.
 export const placeOf = (root: string): string => printOf(root.replace(/[\\/]+$/, ''))
 

@@ -428,7 +428,7 @@ export const register: Register = (on, options) => {
       try {
         await recordSpent($, r.usage, e.model)
         followSpend($)
-        if (r.usage) await countAgent($, agentId, r.usage, id => begun.has(id))
+        if (r.usage) await countAgent($, agentId, r.usage, id => begun.has(id), spawned.has(agentId))
         // one stopped meanwhile has no turn left
         if (begun.has(agentId)) pulse.set(agentId, { doing: doingOf(r.toolUses), since: await $.clock.now(), tokens: newOf(agentId), out: 0, limit: limitOf(r.toolUses) })
       } catch {

@@ -195,7 +195,10 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
     ? { loops: { main: took(96_000, 150_000, 1_900_000), 'demo-a': took(48_000, 0, 300_000), 'demo-c': took(90_000, 0, 500_000) } }
     : is('lens')
       ? { loops: {}, miss: { at: began - 2 * 60_000, tokens: 238_000, causes: ['effort_changed'] } }
-      : null
+      : isWaking
+        // the agents of the message before have left their rows: one row has all of them
+        ? { loops: { main: took(96_000, 0, 900_000), 'demo-over': { ...took(212_000, 0, 600_000), agents: 4 } } }
+        : null
   const open: Detail | null = is('rows')
     ? {
         kind: 'work',
@@ -260,7 +263,7 @@ export function demoFrame(elapsed: number, origin: number, t: Messages, locale?:
     open,
     pulse,
     here: isAtWork ? { model: BEFORE, startedAt: since - 540_000, pulse: { doing: null, since, tokens: 0, out: 0 } } : null,
-    message: turns && { turns, isOver: false },
+    message: turns && { turns, isOver: isWaking },
     turn:
       !is('response') || isOver
         ? null

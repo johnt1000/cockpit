@@ -5,12 +5,12 @@ import { isCut, limitsOf } from '../band'
 import { grownLens, grownSince, imageExcess, lensOf, lensTotal, NO_LENS, toolsSince } from '../lens'
 import { comingWakes } from '../wake'
 import { isSamePeer } from '../peers'
-import { doneOf } from '../work'
+import { doneOf, overOf } from '../work'
 import { isAwake } from './clock'
 import { syncAgents } from './crew'
 import { forgetRise, measureSpend, SPEND_MS } from './ledger'
 import { isPresent, noteReturn, PEERS_EVERY, readPeers } from './others'
-import { aside, changeDetail, changeTick, gauge, liveTarget, mainTurn, readDetail, readIsOff, readReading, readWork } from './state'
+import { aside, changeDetail, changeTick, gauge, liveTarget, mainTurn, readDetail, readIsOff, readReading, readTurns, readWork } from './state'
 import type { Timer } from './state'
 
 // The rows under the band: opening them, keeping them up with what happens, and closing them.
@@ -133,7 +133,8 @@ export async function toggleDetail($: EngineInterface, kind: Detail['kind']): Pr
   }
 }
 
-// Rows with nothing left to tell close by themselves, after long enough to read that there is nothing.
+// Rows with nothing left to tell close by themselves, after long enough to read that there is nothing. What the agents of the last message took
+// is still to be read, however long they have been over: the next message takes it along.
 const EMPTY_S = 5
 let emptyFor = 0
 async function followWork($: EngineInterface, isRead: boolean): Promise<void> {
@@ -141,7 +142,7 @@ async function followWork($: EngineInterface, isRead: boolean): Promise<void> {
   if (open?.kind !== 'work') return
   const one = await readWork($)
   const now = await $.clock.now()
-  const isEmpty = !mainTurn.isOpen && one.jobs.length + one.failed.length + doneOf(one, now).length + comingWakes((await readReading($))?.wakes, now).length + open.peers.length + (one.watches ?? 0) === 0
+  const isEmpty = !mainTurn.isOpen && one.jobs.length + one.failed.length + doneOf(one, now).length + comingWakes((await readReading($))?.wakes, now).length + open.peers.length + (one.watches ?? 0) === 0 && !overOf(one, await readTurns($), now)
   emptyFor = isEmpty ? emptyFor + 1 : 0
   if (emptyFor >= EMPTY_S) return closeDetail($, 'work')
   // one drawing a second: with the animations on, their clock has it, and the others are drawn here only as they change

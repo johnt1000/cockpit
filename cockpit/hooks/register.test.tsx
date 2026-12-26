@@ -1713,7 +1713,9 @@ test('the notice that an agent is over can come first: it still keeps the tokens
   }
   await $.session.append({ door: 'queue', origin: { kind: 'engine' }, uuid: 'q1', message: { type: 'user', role: 'user', content: [{ type: 'text', text: '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>' }] } } as never)
   await clock.advance(1)
-  expect(await text(/✓ 1 agent/)).toBe('  ✓ 1 agent · last message · 2k new')
+  // the row of the agent says that it finished, and no title counts it again
+  expect(await text(/last message/)).toBe('  last message · 2k new')
+  expect(await text(/^finished/)).toMatch(/^finished /)
   expect(await text(/^ +2k$/)).toBe('     2k')
   await ui.unmount()
 })
@@ -1888,10 +1890,10 @@ test('/cockpit demo plays every scene on the band, and leaves what the session h
     cold: [/^❄ cache 89k$/],
     tight: [/^⚠ ↓8k$/, /^83%$/],
     waiting: [/^✗ api 2m$/, /^⇄$/],
-    rows: [/^×2$/, /^ ⚠ 12m$/, /^✗1$/, /2 agents · 1 workflow · 1 other session at work/, /^Look/, /^4\/4/, /^Check/, /^0\/1/, /^Sum up/, /this message/, /^This session/, /^⚠$/, /^▪$/, /^◆$/, /^▸$/, /^✓$/, /asks for permission/, /Review the change/, /^Review-loop/, /storefront/, /^docs/, /^tools/],
+    rows: [/^×2$/, /^ ⚠ 12m$/, /^✗1$/, /^Look/, /^4\/4/, /^Check/, /^0\/1/, /^Sum up/, /this message/, /^This session/, /^⚠$/, /^▪$/, /^◆$/, /^▸$/, /^✓$/, /asks for permission/, /Review the change/, /^Review-loop/, /storefront/, /^docs/, /^tools/],
     lens: [/System tools ~14k/, /^┆$/, /↑38k/, /cache written again 2m ago: 238k · effort changed/, />200k/],
     spend: [/Opus 5\.5/, /6\.1M/, /↑12k/],
-    wake: [/^☾ ~/, /wakes by itself · repeats/],
+    wake: [/^☾ ~/, /wakes by itself · repeats/, /4 agents finished/],
     model: [/^Sonnet 5\.5$/, /^❄/],
   }
   let at = 0

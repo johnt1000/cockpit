@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Loop, Turns } from '../../types'
-import { AGAIN_MIN, NO_TURNS, OTHER, restarted, splitUsage, unheld, withLoop } from '../spend'
+import { AGAIN_MIN, NO_TURNS, OTHER, restarted, splitUsage, unheld, withLoop, withStopped } from '../spend'
 import { changeTurns, gauge, readTurns } from './state'
 
 // The tokens since the person's last message, of the conversation and of each agent, and those of an agent since it began. In memory, where a
@@ -71,8 +71,12 @@ export async function noteMiss($: EngineInterface, tokens: number): Promise<void
 }
 
 // One of an agent, or of a loop the engine opened for itself: the total has both, and only an agent has a row.
-export async function countAgent($: EngineInterface, id: string, usage: Usage, isAtWork: (id: string) => boolean): Promise<void> {
-  await keep($, withLoop(turns, id, splitUsage(usage, turns.loops[id]?.held), isAtWork))
+export async function countAgent($: EngineInterface, id: string, usage: Usage, isAtWork: (id: string) => boolean, isAgent: boolean): Promise<void> {
+  await keep($, withLoop(turns, id, splitUsage(usage, turns.loops[id]?.held), isAtWork, isAgent))
+}
+
+export async function noteStopped($: EngineInterface, id: string): Promise<void> {
+  await keep($, withStopped(turns, id))
 }
 
 // A summary reads the whole conversation it is made of. `isPlaced`: it takes the place of it, and is itself in no cache yet.

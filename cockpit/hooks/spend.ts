@@ -106,6 +106,8 @@ export const FOLDER_PREFIX = 'folder:'
 export const NO_TURNS: Turns = { loops: {} }
 // what the engine asks for itself: a summary of the conversation, and the agents of long ago in a message that started very many
 export const OTHER = 'other'
+// and the agents of long ago among them, told apart so that they are still counted as agents
+export const OLD_AGENTS = 'old-agents'
 const LOOPS_MAX = 200
 // of a size that is only estimated, a cache that falls short by less than this part of it was most likely found whole
 const GUESS_SLACK = 0.2
@@ -127,20 +129,30 @@ export function splitUsage(usage: Usage, held: number | undefined, isGuess = fal
 
 const plus = (a: Spending | undefined, b: Spending): Spending => ({ fresh: (a?.fresh ?? 0) + b.fresh, again: (a?.again ?? 0) + b.again, reread: (a?.reread ?? 0) + b.reread })
 
-export function withLoop(turns: Turns, id: string, one: Loop, isAtWork: (id: string) => boolean = () => true): Turns {
-  const loops = { ...turns.loops, [id]: { ...plus(turns.loops[id], one), held: one.held, all: (turns.loops[id]?.all ?? 0) + one.fresh } }
+export function withLoop(turns: Turns, id: string, one: Loop, isAtWork: (id: string) => boolean = () => true, isAgent = false): Turns {
+  const past = turns.loops[id]
+  const agents = isAgent ? 1 : past?.agents
+  const loops = { ...turns.loops, [id]: { ...plus(past, one), held: one.held, all: (past?.all ?? 0) + one.fresh, ...(agents ? { agents } : {}) } }
   // a message can start hundreds of agents: the first of those that are over are told as one
-  for (const old of Object.keys(loops).filter(name => name !== 'main' && name !== OTHER && name !== id && !isAtWork(name)).slice(0, Math.max(0, Object.keys(loops).length - LOOPS_MAX))) {
-    loops[OTHER] = plus(loops[OTHER], loops[old] as Loop)
+  const kept = ['main', OTHER, OLD_AGENTS, id]
+  for (const old of Object.keys(loops).filter(name => !kept.includes(name) && !isAtWork(name)).slice(0, Math.max(0, Object.keys(loops).length - LOOPS_MAX))) {
+    const gone = loops[old] as Loop
+    const into = gone.agents ? OLD_AGENTS : OTHER
+    loops[into] = { ...plus(loops[into], gone), ...(gone.agents ? { agents: (loops[into]?.agents ?? 0) + gone.agents } : {}) }
     delete loops[old]
   }
   return { ...turns, loops }
 }
 
+export function withStopped(turns: Turns, id: string): Turns {
+  const one = turns.loops[id]
+  return one ? { ...turns, loops: { ...turns.loops, [id]: { ...one, isStopped: true } } } : turns
+}
+
 // The person wrote: all of it starts over, but for what each one's cache should hold and what an agent took since it began. `stays`: those that
 // go on, where not all of them do.
-export const restarted = (turns: Turns, stays: (id: string) => boolean = id => id !== OTHER): Turns => ({
-  loops: Object.fromEntries(Object.entries(turns.loops).flatMap(([id, { held, all }]) => (stays(id) ? [[id, { fresh: 0, again: 0, reread: 0, held, all }]] : []))),
+export const restarted = (turns: Turns, stays: (id: string) => boolean = id => id !== OTHER && id !== OLD_AGENTS): Turns => ({
+  loops: Object.fromEntries(Object.entries(turns.loops).flatMap(([id, { held, all, agents }]) => (stays(id) ? [[id, { fresh: 0, again: 0, reread: 0, held, all, ...(agents ? { agents } : {}) }]] : []))),
 })
 
 // Another conversation, or a shorter one, took the place of this: what it sent last says nothing of what comes next.

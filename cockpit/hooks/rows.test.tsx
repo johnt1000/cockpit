@@ -163,11 +163,10 @@ const BUSY_PULSE = new Map([
   ['review:types', doing('Bash Run unit tests', NOW - 6 * MIN, 84_000)],
 ])
 
-test('the work rows: a title, failures, the quiet ones, the rest, and what has just finished', () => {
+test('the work rows: failures, the quiet ones, the rest, and what has just finished', () => {
   const view = workRows(BUSY, BUSY_PULSE, [], MESSAGES.en, NOW, 100, 10)
   const at = (ms: number) => timeLabel(ms, NOW, MESSAGES.en)
   expect(plain(view.rows)).toEqual([
-    '  3 agents · 1 shell',
     `  ✗ Check:api     Haiku 5.5  failed ${at(NOW)}                       1m     9k`,
     '  ⚠ Review:types  Opus 5.5   Bash   Run unit tests · 6m         9m    84k',
     '  ✶ Parent                   Agent  inner · 8m                 12m    12k',
@@ -176,19 +175,19 @@ test('the work rows: a title, failures, the quiet ones, the rest, and what has j
     `  ✓ Read the API  Haiku 5.5  finished ${at(NOW - 30_000)}                     1m    18k`,
   ])
   // what needs the person stands apart, where there is room to spare
-  expect(view.breaks).toEqual([0, 2, 1])
+  expect(view.breaks).toEqual([0, 1])
   const { rows } = view
-  expect(rows[2]?.find(one => one.text.includes('6m'))?.color).toBe('warning')
+  expect(rows[1]?.find(one => one.text.includes('6m'))?.color).toBe('warning')
   // one that waits for an agent of its own is not quiet
-  expect(rows[3]?.find(one => one.text.includes('8m'))?.color).toBe(undefined)
+  expect(rows[2]?.find(one => one.text.includes('8m'))?.color).toBe(undefined)
   // only a figure well above the others stands out
-  expect(rows.map(row => row.some(one => one.isBold))).toEqual([false, false, true, false, false, false, false])
+  expect(rows.map(row => row.some(one => one.isBold))).toEqual([false, true, false, false, false, false])
   const even = new Map(BUSY.jobs.map(j => [j.id, doing(null, NOW, 33_000)]))
   expect(workRows(BUSY, even, [], MESSAGES.en, NOW, 100, 10).rows.some(row => row.some(one => one.isBold))).toBe(false)
   expect(plain(workRows(NONE, BUSY_PULSE, [], MESSAGES.en, NOW, 90, 7).rows)).toEqual(['  nothing running'])
   // the model is the first to go
   const narrow = plain(workRows(BUSY, BUSY_PULSE, [], MESSAGES.en, NOW, 64, 10).rows)
-  expect(narrow[2]).toBe('  ⚠ Review:types  Bash   Run unit tests · 6m         9m    84k')
+  expect(narrow[1]).toBe('  ⚠ Review:types  Bash   Run unit tests · 6m         9m    84k')
 })
 
 const PEERS = [
@@ -201,12 +200,11 @@ test('the other sessions that wait for the person come before anything else, and
   const live = livePeers(PEERS, NOW)
   const view = workRows(NONE, new Map(), live, MESSAGES.en, NOW, 100, 10)
   expect(plain(view.rows)).toEqual([
-    '  2 other sessions at work',
     '  ◆ storefront  Opus 5.5    waiting for you                   12m',
     '  ▸ tools       Sonnet 5.5  Edit  search.ts · 2 agents         4m',
     '  ▸ cms         Opus 5.5    1 agent                            2m',
   ])
-  expect(view.breaks).toEqual([0, 2, 1])
+  expect(view.breaks).toEqual([0, 1])
   // with much to show, they still keep their rows
   const full = workRows(CROWD, CROWD_PULSE, live, MESSAGES.en, NOW, 120, 10)
   expect(full.rows.length).toBe(10)
@@ -329,7 +327,7 @@ test('a command left in the background by PowerShell, the shell of Windows, is f
   await ui.press({ key: 'work' })
   await clock.advance(5_000)
   // drawn once a second, by the clock of the animations: up to a second late
-  expect([await text(/shell/), await text(/^Local dev/), await text(/^ +[45]s$/)].map(one => one?.trim())).toEqual(['1 shell', 'Local dev server', expect.stringMatching(/^[45]s$/)])
+  expect([await text(/shell/), await text(/^Local dev/), await text(/^ +[45]s$/)].map(one => one?.trim())).toEqual(['shell', 'Local dev server', expect.stringMatching(/^[45]s$/)])
   await ui.unmount()
 })
 
@@ -376,11 +374,23 @@ test('the work rows open with a click, follow what runs, and give way to the con
   expect(await text(/^Local dev/)).toBe('Local dev server')
   await $.session.append({ door: 'queue', origin: { kind: 'engine' }, uuid: 'q1', message: { type: 'user', role: 'user', content: [{ type: 'text', text: '<task-notification>\n<task-id>sh1</task-id>\n<status>completed</status>' }] } } as never)
   await clock.advance(1)
-  expect(await text(/✓ 1/)).toBe('  ✓ 1 shell · last message · 2k new')
+  expect(await text(/last message/)).toBe('  last message · 2k new')
+  // the agent left its row: one of all that finished says so, with what they took
+  expect(await text(/agent finished/)).toBe('1 agent finished')
   // with nothing left to tell, the rows close by themselves
   await clock.advance(61_500)
   expect(await text(/nothing/)).toBe('  nothing running · last message · 2k new')
-  expect(await text(/×|✓/)).toBe(undefined)
+  expect(await text(/×/)).toBe(undefined)
+  expect(await text(/agent finished/)).toBe('1 agent finished')
+  // what the agent took is still to be read, however long ago it was over
+  await clock.advance(10 * 60_000)
+  expect(await text(/agent finished/)).toBe('1 agent finished')
+  // the next message takes that row along, and once its turn is over there is nothing left to tell
+  await $.prompt.submit({ text: 'go on', wait: false, origin: { kind: 'composer' } } as never)
+  await $.turn.start({ turnId: 't2', text: 'go on' } as never)
+  await clock.advance(1_000)
+  expect(await text(/agent finished/)).toBe(undefined)
+  await $.turn.complete({ turnId: 't2', reason: 'answer', isAborted: false, answer: '', durationMs: 1 })
   await clock.advance(6_000)
   expect(await text(/nothing/)).toBe(undefined)
   await ui.unmount()
@@ -417,13 +427,13 @@ test('an agent at work breathes with the band, one still for long stops, and onl
   // a stuck agent has a sign of its own: the breath of the others passes through every icon
   const view = workRows(BUSY, BUSY_PULSE, [], MESSAGES.en, NOW, 100, 10, '✻')
   const marks = view.rows.map(row => row[1])
-  expect(marks.map(one => one?.text)).toEqual([undefined, '✗', '⚠', '✻', '✻', '▪', '✓'])
-  expect(marks[2]?.color).toBe('warning')
+  expect(marks.map(one => one?.text)).toEqual(['✗', '⚠', '✻', '✻', '▪', '✓'])
+  expect(marks[1]?.color).toBe('warning')
   // what is alive is lit
-  expect([marks[3]?.color, marks[3]?.isDim]).toEqual([undefined, undefined])
-  expect(view.rows[2]?.find(one => one.text.includes('Opus'))?.isDim).toBe(true)
+  expect([marks[2]?.color, marks[2]?.isDim]).toEqual([undefined, undefined])
+  expect(view.rows[1]?.find(one => one.text.includes('Opus'))?.isDim).toBe(true)
   // a folder keeps its name as it is
-  expect(plain(workRows(NONE, new Map(), [peer('cms')], MESSAGES.en, NOW, 100, 10).rows)[1]).toMatch(/^ {2}▸ cms /)
+  expect(plain(workRows(NONE, new Map(), [peer('cms')], MESSAGES.en, NOW, 100, 10).rows)[0]).toMatch(/^ {2}▸ cms /)
 })
 
 test('the rows of the models stand side by side for both windows, and never ask for more room than there is', { timeoutMs: SLOW_MS }, () => {
@@ -460,8 +470,8 @@ test('how long an agent has been stuck outlasts its tokens and its age, and is n
   const others = [peer('tools', { doing: { tool: 'Edit', target: 'search.ts' }, agents: 2 })]
   const at = (columns: number) => plain(workRows(crew, steps, others, MESSAGES.en, NOW, columns, 10).rows)
   // a terminal of 60 columns, and one of 80
-  expect(at(55).slice(1)).toEqual(['  ⚠ Search the docs for t…  WebFetch  docs.examp… · 12m', '  ✶ Review the change       Read      checkout.ts', '  ▸ tools                   Edit      search.ts · ×2'])
-  expect(at(75)[1]).toBe('  ⚠ Search the docs for the lim…  WebFetch  docs.examp… · 12m    13m    90k')
+  expect(at(55)).toEqual(['  ⚠ Search the docs for t…  WebFetch  docs.examp… · 12m', '  ✶ Review the change       Read      checkout.ts', '  ▸ tools                   Edit      search.ts · ×2'])
+  expect(at(75)[0]).toBe('  ⚠ Search the docs for the lim…  WebFetch  docs.examp… · 12m    13m    90k')
   const cut: string[] = []
   for (let columns = 12; columns <= 120; columns++) for (const line of at(columns)) if (/ · (?!12m|2 agents|×2)/.test(line.replace(/^ {2}2 agents.*$/, '')) || cellWidth(line) > columns) cut.push(`${columns} ${line}`)
   expect(cut).toEqual([])

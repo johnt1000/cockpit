@@ -172,10 +172,12 @@ test('a workflow has a row of its own, so that nothing is never said to run whil
     { id: 'sh', type: 'shell', description: 'Dev server', command: 'npm run dev' },
   ]
   const between = settled(NONE, tasks, NOW)
-  expect(plain(workRows(between, new Map(), [], MESSAGES.en, NOW, 100, 10).rows)).toEqual(['  1 workflow · 1 shell', '  ▪ Review-loop  workflow', '  ▪ Dev server   shell'])
+  expect(plain(workRows(between, new Map(), [], MESSAGES.en, NOW, 100, 10).rows)).toEqual(['  ▪ Review-loop  workflow', '  ▪ Dev server   shell'])
   // its agents come and go beside it, and are not counted twice
   const busy = settled({ ...between, jobs: [...between.jobs, agent('review:types', NOW - MIN, { runId: 'wf_1' })] }, tasks, NOW)
-  expect(plain(workRows(busy, new Map(), [], MESSAGES.en, NOW, 100, 10).rows)[0]).toBe('  1 agent · 1 workflow · 1 shell')
+  // with a row left out they are counted
+  expect(plain(workRows(busy, new Map(), [], MESSAGES.en, NOW, 100, 3).rows)[0]).toMatch(/workflow/i)
+  expect(plain(workRows(busy, new Map(), [], MESSAGES.en, NOW, 100, 2).rows).length).toBe(2)
   expect(settled(busy, tasks.slice(1), NOW).jobs.map(j => j.id)).toEqual(['sh'])
   expect(settled(NONE, [{ id: 'run', type: 'workflow', description: 'Review the  changes' }], NOW).jobs[0]?.label).toBe('Review the changes')
 })
