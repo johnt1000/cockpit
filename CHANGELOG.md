@@ -2,7 +2,7 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
-## Unreleased
+## 0.27.0 (2026-12-26)
 
 - Agents that are over no longer vanish from the rows with what they took: once one of your last message has left its row, `✓ 4 of 5 agents finished` has all of them, with their new tokens, those of the last minute under it, and a `This session` row for the rest where the conversation has none. What the first row says your message took can now be followed down the rows.
 - The first row of what is at work no longer counts what already has its row, and the row of another session no longer counts what stands right under it. The counts are back wherever something does not fit.
