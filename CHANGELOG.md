@@ -4,11 +4,11 @@ What changed in each version of cockpit, newest first. Versions follow [semantic
 
 ## Unreleased
 
-- Agents that are over no longer vanish from the rows with what they took: once one of your last message has left its row, `✓ 4 of 5 agents finished` has all of them, with their new tokens, those of the last minute under it, and a `This session` row for the rest where the conversation has none. The figures of the rows add up to that of the first one.
+- Agents that are over no longer vanish from the rows with what they took: once one of your last message has left its row, `✓ 4 of 5 agents finished` has all of them, with their new tokens, those of the last minute under it, and a `This session` row for the rest where the conversation has none. What the first row says your message took can now be followed down the rows.
 - The first row of what is at work no longer counts what already has its row, and the row of another session no longer counts what stands right under it. The counts are back wherever something does not fit.
 - With other sessions in the rows, the first one starts with `this session`: what your message took read as theirs.
 - With that row of the agents that are over, the rows of what is at work no longer close by themselves: they stay until your next message.
-- A session in a worktree of Claude Code is told as `project/worktree`, where it went by the worktree alone. Where both do not fit on the band, it has the worktree. Both sessions need this version.
+- A session in a worktree of Claude Code is told as `project/worktree`, where it went by the worktree alone. Where both do not fit on the band, it has the worktree. It is the session in the worktree that needs this version.
 
 ## 0.26.1 (2026-12-26)
 
