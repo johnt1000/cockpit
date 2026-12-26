@@ -2,7 +2,7 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
-## Unreleased
+## 0.26.1 (2026-12-26)
 
 - The watch Claude Code keeps on an artifact the session published or edited is no longer a monitor of the band, where it looked stuck: it waits for hours with nothing to do. With the rows open, a single `☾` row says how many artifacts would wake the session with a comment.
 
