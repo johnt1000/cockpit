@@ -31,8 +31,11 @@ COMMAND = re.compile(r'^(say|limits|tokens|usage|slow|call|fail|over|look slowly
 
 def texts(content):
     if isinstance(content, str):
-        return [content]
-    return [one.get('text', '') for one in content or [] if one.get('type') == 'text']
+        found = [content]
+    else:
+        found = [one.get('text', '') for one in content or [] if one.get('type') == 'text']
+    # a long message is taken for a paste, and Claude Code writes around it
+    return [re.sub(r'</?pasted_content\b[^>]*>', '', one) for one in found]
 
 
 def asked(messages):

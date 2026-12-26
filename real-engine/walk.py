@@ -291,11 +291,42 @@ def agents(box, check):
     one.type(f"say hi ;; {limits(30)} ;; {call('Agent', description='Look around', prompt='look slowly', subagent_type='general-purpose', run_in_background=True)}")
     check.shows('an agent at work is counted', one, r'×1')
     one.click('×1')
-    check.shows('and has a row', one, r'1 agent\b.*Look around', one.flat)
+    check.shows('and has a row', one, r'Look around', one.flat)
+    check.lacks('which no title counts again', one, r'1 agent\b', one.flat)
     one.type('/clear')
     box.wait(2)
     check.shows('it goes on over a /clear', one, r'×1')
     check.shows('it leaves the band when it is over', one, r'^(?!.*×1).*5h', seconds=45)
+
+
+@part
+def team(box, check):
+    """Agents with names, run as a team, five at once: all are counted, and the four that leave stay as one row, with what they took."""
+    one = box.session(args=['--permission-mode', 'default', '--allowedTools', 'Agent', 'Bash'], CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS='1')
+    quick = [call('Agent', name=f'{who}-review', description=f'Review the {who}', prompt='look slowly', subagent_type='general-purpose', run_in_background=True) for who in ('bugs', 'design', 'docs', 'safety')]
+    long = call('Agent', name='speed-review', description='Review the speed', prompt=call('Bash', command=in_front(120), description='Measure for long'), subagent_type='general-purpose', run_in_background=True)
+    # typed well before Enter, or a text this long is taken for a paste with its end in it
+    one.key(f"say hi ;; {limits(30)} ;; {' ;; '.join(quick)} ;; {long}".encode(), 2)
+    one.key(b'\r')
+    check.shows('five agents with names, at work at once, are all counted', one, r'×5', seconds=40)
+    one.click('×5')
+    check.shows('and each has its row', one, r'✶ Review the bugs +Sonnet.*✶ Review the design +Sonnet|✶ Review the design +Sonnet.*✶ Review the bugs +Sonnet', one.flat)
+    check.shows('four over, one is counted', one, r'×1', seconds=60)
+    check.shows('and a minute on, one row has the four', one, r'4 of 5 agents finished +\d', one.flat, seconds=90)
+
+
+@part
+def worktree(box, check):
+    """A session in a worktree of Claude Code is told by its project as well."""
+    here = box.session('tools')
+    there = box.session('storefront/.claude/worktrees/checkout', args=['--permission-mode', 'default'])
+    there.type(f'say hi ;; {limits(30)}')
+    check.shows('a response in the worktree', there, r'5h \S+ 30%')
+    there.type(call('Bash', command='touch made-up-words', description='Words of the person'))
+    check.shows('it asks for a permission', there, r'made-up-words', there.flat)
+    check.shows('the band of another says which worktree waits', here, r'◆ checkout', seconds=40)
+    here.click('◆')
+    check.shows('and its row of which project', here, r'◆ storefront/checkout ', here.flat)
 
 
 @part
@@ -421,16 +452,16 @@ def tokens(box, check):
     one.type(f'say hi ;; {limits(30)} ;; tokens 34000 ;; usage [[10, 30000, 0, 10], [10, 4000, 30000, 10]] ;; {look}')
     check.shows('an agent at work is counted', one, r'×1')
     one.click('×1')
-    check.shows('the two requests: what is new, without what was read again', one, r'1 agent · this message · 34k new', one.flat)
+    check.shows('the two requests: what is new, without what was read again', one, r'this message · 34k new', one.flat)
     # with no file changed there is nothing to load again
     with open(f'{box.mod}/hooks/demo.ts', 'a', encoding='utf-8') as held:
         held.write('\n// changed by the walk\n')
     one.type('/reload-plugins')
     box.wait(3)
     one.click('×1')
-    check.shows('a reload leaves the count as it was', one, r'1 agent · this message · 34k new', one.flat)
+    check.shows('a reload leaves the count as it was', one, r'this message · 34k new', one.flat)
     # the request the agent had under way as the mod was loaded again is known to neither copy of it
-    check.shows('and the turn that its end brings adds to it', one, r'✓ 1 agent · last message · 34k new', one.flat, seconds=40)
+    check.shows('and the turn that its end brings adds to it', one, r'last message · 34k new', one.flat, seconds=40)
     one.type(f'say hi ;; tokens 35000 ;; usage [[10, 1000, 34000, 10]] ;; {look}')
     check.shows('another message and another agent, which adds what it took and has it in its row', one, r'message · 10k new.*Look around [^✓]* 9k', one.flat, seconds=40)
     box.wait(3)
@@ -504,8 +535,9 @@ def needs(box, check):
     check.shows('another response nobody saw', here, r'✓ api', seconds=30)
     api.type('say hi ;; slow 14')
     check.shows('it leaves with a message sent there', here, r'^(?!.*✓).*(5h|Quota)', seconds=20)
-    # with nothing left to tell the rows close by themselves
-    if 'other session' not in here.flat():
+    # with nothing left to tell the rows close by themselves: open ones have the session that answers, or say what they had
+    box.wait(4)
+    if not re.search(r'▸ api|✓ api|nothing running', here.flat().split('5h')[-1]):
         here.click('Sonnet')
     check.shows('while it responds its row is that of one at work', here, r'▸ api', here.flat)
     here.type('say hi ;; slow 8')
