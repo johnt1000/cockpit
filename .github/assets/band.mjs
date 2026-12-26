@@ -86,7 +86,7 @@ function workPieces(line, lines) {
   const said = rest.filter(one => one !== model && !AGE.test(one.text) && !TOKENS.test(one.text))
   // the one that spends much more than the next stands out
   // one of an agent, and not of a whole phase
-  const [first, second] = lines.filter(one => !/^ {4}✓/.test(one)).flatMap(one => fieldsOf(one).slice(1).filter(f => TOKENS.test(f.text)).map(f => amount(f.text))).sort((a, b) => b - a)
+  const [first, second] = lines.filter(one => !/^ {4}✓|^ {2}✓ \d/.test(one)).flatMap(one => fieldsOf(one).slice(1).filter(f => TOKENS.test(f.text)).map(f => amount(f.text))).sort((a, b) => b - a)
   return [
     { text: mark[1], col, color: tint, isBreathing: mark[1] === '✶' },
     { text: mark[2], col: col + 2, color: isOver ? HUE.dim : HUE.text },
