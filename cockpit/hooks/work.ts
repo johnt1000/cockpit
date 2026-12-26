@@ -119,9 +119,15 @@ export const rejoined = (w: Work, before: Work, isAlive: (job: Job) => boolean):
 
 export const forgiven = (w: Work): Work => (w.failed.length ? { ...w, failed: [] } : w)
 
+// Claude Code lists as a monitor the watch it keeps on an artifact the session published or edited. It waits, for hours, for someone else
+// to touch the page: no work of the session, and only its address tells it apart from a monitor of the session.
+const ARTIFACT_WATCH = /^Live updates for artifact https:\/\//
+type Task = { id: string; type: string; description: string; command?: string; name?: string; server?: string; tool?: string }
+
 // The list of background tasks, drawn up as a turn ends, has the last word: what it leaves out is over.
 // It names a workflow but not its agents, and may miss what began as it was drawn up.
-export function settled(w: Work, tasks: readonly { id: string; type: string; description: string; command?: string; name?: string; server?: string; tool?: string }[], now: number, alive: ReadonlySet<string> | null = null): Work {
+export function settled(w: Work, all: readonly Task[], now: number, alive: ReadonlySet<string> | null = null): Work {
+  const tasks = all.filter(task => !(task.type === 'monitor' && ARTIFACT_WATCH.test(task.description)))
   const listed = new Set(tasks.map(task => task.id))
   const hasRun = tasks.some(task => task.type === 'workflow')
   const stays = (job: Job | undefined, depth = 0): boolean =>

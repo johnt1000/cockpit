@@ -280,6 +280,21 @@ test('with a command left running the band says so by itself, at rest too, and f
   expect(await text(/▪/)).toBe('▪1 3m')
 })
 
+test('a watch Claude Code keeps on an artifact is no work of the session: no row, no count', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
+  storing(on)
+  const { text, complete } = await working($, on, { context: ROOM })
+  const watch = (id: string, why: string) => ({ id, type: 'monitor', description: `Live updates for artifact https://claude.ai/artifact/${id} (${why})` })
+  await $.turn.start({ turnId: 't1', text: 'hi' } as never)
+  await $.classic.Stop({ background_tasks: [watch('a', 'auto-armed on publish'), watch('b', 'armed when this session edited the page through an MCP tool')], session_crons: [] } as never)
+  await complete('answer')
+  await $.session.state({ status: 'idle' } as never)
+  expect(await text(/▪/)).toBe(undefined)
+  // one counted before this leaves at the next list, and a monitor of the session stays
+  const before = workOf([task('a', 'monitor', 'Live updates for artifact https://claude.ai/artifact/a (auto-armed on publish)', null)])
+  const after = settled(before, [watch('a', 'auto-armed on publish'), { id: 'm', type: 'monitor', description: 'Watch the log' }], NOW)
+  expect(after.jobs.map(one => one.id)).toEqual(['m'])
+})
+
 // ---------- over a /clear ----------
 
 // The kit keeps the state of a session over a /clear, and Claude Code does not: real-engine/walk.py looks at the whole of it.

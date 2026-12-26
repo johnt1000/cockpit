@@ -2,6 +2,10 @@
 
 What changed in each version of cockpit, newest first. Versions follow [semantic versioning](https://semver.org); until 1.0.0 a minor version may change what the band shows.
 
+## Unreleased
+
+- The watch Claude Code keeps on an artifact the session published or edited is no longer a monitor of the band. It waits for hours, with nothing to do, and its row looked stuck.
+
 ## 0.26.0 (2026-12-25)
 
 - A workflow has its phases under it, with its agents in the one they are of: a phase that is over in a single row, with its time and its tokens, the one at work with its agents, and those to come by name. With little room the phases go before the agents, and the workflow says which one it is at, as `workflow 4/5 · Check 0/1`.
