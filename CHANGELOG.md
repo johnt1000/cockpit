@@ -4,7 +4,7 @@ What changed in each version of cockpit, newest first. Versions follow [semantic
 
 ## Unreleased
 
-- The watch Claude Code keeps on an artifact the session published or edited is no longer a monitor of the band. It waits for hours, with nothing to do, and its row looked stuck.
+- The watch Claude Code keeps on an artifact the session published or edited is no longer a monitor of the band, where it looked stuck: it waits for hours with nothing to do. With the rows open, a single `☾` row says how many artifacts would wake the session with a comment.
 
 ## 0.26.0 (2026-12-25)
 

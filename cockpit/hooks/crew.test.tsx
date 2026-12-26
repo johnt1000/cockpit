@@ -280,19 +280,36 @@ test('with a command left running the band says so by itself, at rest too, and f
   expect(await text(/▪/)).toBe('▪1 3m')
 })
 
-test('a watch Claude Code keeps on an artifact is no work of the session: no row, no count', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
+test('a watch Claude Code keeps on an artifact is no work of the session: no count, and one row for all that would wake it', { options: { animations: false }, timeoutMs: SLOW_MS }, async ($, on) => {
   storing(on)
-  const { text, complete } = await working($, on, { context: ROOM })
+  const { text, complete, clock } = await working($, on, { context: ROOM })
   const watch = (id: string, why: string) => ({ id, type: 'monitor', description: `Live updates for artifact https://claude.ai/artifact/${id} (${why})` })
+  const listed = (tasks: object[]) => $.classic.Stop({ background_tasks: tasks, session_crons: [] } as never)
   await $.turn.start({ turnId: 't1', text: 'hi' } as never)
-  await $.classic.Stop({ background_tasks: [watch('a', 'auto-armed on publish'), watch('b', 'armed when this session edited the page through an MCP tool')], session_crons: [] } as never)
+  await listed([watch('a', 'auto-armed on publish'), watch('b', 'armed when this session edited the page through an MCP tool')])
   await complete('answer')
   await $.session.state({ status: 'idle' } as never)
   expect(await text(/▪/)).toBe(undefined)
-  // one counted before this leaves at the next list, and a monitor of the session stays
-  const before = workOf([task('a', 'monitor', 'Live updates for artifact https://claude.ai/artifact/a (auto-armed on publish)', null)])
-  const after = settled(before, [watch('a', 'auto-armed on publish'), { id: 'm', type: 'monitor', description: 'Watch the log' }], NOW)
-  expect(after.jobs.map(one => one.id)).toEqual(['m'])
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'work' })
+  // there is something to read in the rows, and they do not close by themselves
+  await clock.advance(20_000)
+  const rows = async () => (await screenOf(ui)).map(line => line.trim().replace(/ {2,}/g, ' | ')).filter(line => /^[▪☾]/.test(line))
+  expect(await rows()).toEqual(['☾ 2 artifacts | a comment wakes it'])
+  await listed([watch('a', 'auto-armed on publish'), { id: 'm', type: 'monitor', description: 'Watch the log' }])
+  await clock.advance(1_000)
+  expect(await rows()).toEqual(['▪ Watch the log | monitor', '☾ 1 artifact | a comment wakes it'])
+  await listed([])
+  await clock.advance(1_000)
+  expect(await rows()).toEqual([])
+  await ui.unmount()
+})
+
+test('a watch counted as a monitor, as before an update, leaves at the next list', () => {
+  const description = 'Live updates for artifact https://claude.ai/artifact/a (auto-armed on publish)'
+  const before = workOf([task('a', 'monitor', description, null)])
+  const after = settled(before, [{ id: 'a', type: 'monitor', description }, { id: 'm', type: 'monitor', description: 'Watch the log' }], NOW)
+  expect([after.jobs.map(one => one.id), after.watches]).toEqual([['m'], 1])
 })
 
 // ---------- over a /clear ----------

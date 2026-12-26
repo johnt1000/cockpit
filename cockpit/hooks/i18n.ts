@@ -41,11 +41,11 @@ export type Messages = {
   // under them: the cache of the conversation that had to be written again, why, and where plan mode goes with more than 200k tokens
   lensNotes: { missed: string; causes: { effort: string; model: string; tools: string }; planned: string }
   // the rows of what is at work
-  work: { empty: string; failed: string; thinking: string; agent: string; shell: string; monitor: string; workflow: string; task: string; done: string; waiting: string; others: string; wake: string; repeats: string; paused: string }
+  work: { empty: string; failed: string; thinking: string; agent: string; shell: string; monitor: string; workflow: string; task: string; done: string; waiting: string; others: string; wake: string; repeats: string; paused: string; commented: string }
   // what another session waits for; the row of this session; and, beside what failed or finished, that it was another session; one the quota stopped
   needs: { permission: string; answer: string; here: string; elsewhere: string; held: string; sessions: [string, string] }
   // one, and more than one
-  counts: { agent: [string, string]; shell: [string, string]; monitor: [string, string]; workflow: [string, string]; task: [string, string] }
+  counts: { agent: [string, string]; shell: [string, string]; monitor: [string, string]; workflow: [string, string]; task: [string, string]; artifact: [string, string] }
   // in the title of what is at work: the tokens since the person's last message, those that are new, sent again as the cache was lost, and
   // found in it
   message: { now: string; last: string; fresh: string; again: string }
@@ -85,9 +85,9 @@ export const MESSAGES: Record<Locale, Messages> = {
     effort: { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Max' },
     lens: { tools: 'tools', messages: 'messages', attachments: 'attachments', fixed: 'fixed' },
     lensNotes: { missed: 'cache written again {time} ago: {n}', causes: { effort: 'effort changed', model: 'model changed', tools: 'tools changed' }, planned: 'plan mode goes to Sonnet' },
-    work: { empty: 'nothing running', failed: 'failed', thinking: 'thinking', agent: 'agent', shell: 'shell', monitor: 'monitor', workflow: 'workflow', task: 'task', done: 'finished', waiting: 'waiting for you', others: 'other sessions', wake: 'wakes by itself', repeats: 'repeats', paused: 'paused' },
+    work: { empty: 'nothing running', failed: 'failed', thinking: 'thinking', agent: 'agent', shell: 'shell', monitor: 'monitor', workflow: 'workflow', task: 'task', done: 'finished', waiting: 'waiting for you', others: 'other sessions', wake: 'wakes by itself', repeats: 'repeats', paused: 'paused', commented: 'a comment wakes it' },
     needs: { permission: 'asks for permission', answer: 'waits for your answer', here: 'this session', elsewhere: 'another session', held: 'out of quota until {time}', sessions: ['{n} other session at work', '{n} other sessions at work'] },
-    counts: { agent: ['{n} agent', '{n} agents'], shell: ['{n} shell', '{n} shells'], monitor: ['{n} monitor', '{n} monitors'], workflow: ['{n} workflow', '{n} workflows'], task: ['{n} task', '{n} tasks'] },
+    counts: { agent: ['{n} agent', '{n} agents'], shell: ['{n} shell', '{n} shells'], monitor: ['{n} monitor', '{n} monitors'], workflow: ['{n} workflow', '{n} workflows'], task: ['{n} task', '{n} tasks'], artifact: ['{n} artifact', '{n} artifacts'] },
     message: { now: 'this message', last: 'last message', fresh: '{n} new', again: '+{n} cached again' },
     spend: { since: 'tokens by model since {time}, on this machine', empty: 'nothing recorded yet' },
     spoken: { resets: 'resets {time}', effort: 'effort {level}', left: '{n} left before compaction', cold: 'cache expired, {n}', silent: 'one silent for {time}', neighbor: 'another session at work in this folder', responding: 'responding', fresh: 'has just reset', rise: 'up by {n}', tight: 'less than the last response took', late: 'late by {time}', quiet: 'nothing for {time}', expired: 'the cache will have expired' },
@@ -134,9 +134,9 @@ export const MESSAGES: Record<Locale, Messages> = {
     effort: { low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Muito alto', max: 'Máximo' },
     lens: { tools: 'ferramentas', messages: 'mensagens', attachments: 'anexos', fixed: 'fixo' },
     lensNotes: { missed: 'cache refeito há {time}: {n}', causes: { effort: 'mudou o esforço', model: 'mudou o modelo', tools: 'mudaram as ferramentas' }, planned: 'o modo de planejamento usa o Sonnet' },
-    work: { empty: 'nada rodando', failed: 'falhou', thinking: 'pensando', agent: 'agente', shell: 'shell', monitor: 'monitor', workflow: 'workflow', task: 'tarefa', done: 'terminou', waiting: 'esperando você', others: 'outras sessões', wake: 'acorda sozinha', repeats: 'se repete', paused: 'em pausa' },
+    work: { empty: 'nada rodando', failed: 'falhou', thinking: 'pensando', agent: 'agente', shell: 'shell', monitor: 'monitor', workflow: 'workflow', task: 'tarefa', done: 'terminou', waiting: 'esperando você', others: 'outras sessões', wake: 'acorda sozinha', repeats: 'se repete', paused: 'em pausa', commented: 'acorda com um comentário' },
     needs: { permission: 'pede permissão', answer: 'espera sua resposta', here: 'esta sessão', elsewhere: 'outra sessão', held: 'sem cota até {time}', sessions: ['{n} outra sessão trabalhando', '{n} outras sessões trabalhando'] },
-    counts: { agent: ['{n} agente', '{n} agentes'], shell: ['{n} shell', '{n} shells'], monitor: ['{n} monitor', '{n} monitores'], workflow: ['{n} workflow', '{n} workflows'], task: ['{n} tarefa', '{n} tarefas'] },
+    counts: { agent: ['{n} agente', '{n} agentes'], shell: ['{n} shell', '{n} shells'], monitor: ['{n} monitor', '{n} monitores'], workflow: ['{n} workflow', '{n} workflows'], task: ['{n} tarefa', '{n} tarefas'], artifact: ['{n} artifact', '{n} artifacts'] },
     message: { now: 'esta mensagem', last: 'última mensagem', fresh: '{n} novos', again: '+{n} refeitos no cache' },
     spend: { since: 'tokens por modelo desde {time}, nesta máquina', empty: 'nada registrado ainda' },
     spoken: { resets: 'renova {time}', effort: 'esforço {level}', left: 'faltam {n} para compactar', cold: 'cache expirado, {n}', silent: 'um parado há {time}', neighbor: 'outra sessão trabalhando nesta pasta', responding: 'respondendo', fresh: 'acabou de renovar', rise: 'subiu {n}', tight: 'menos do que a última resposta usou', late: 'atraso de {time}', quiet: 'nada há {time}', expired: 'o cache já terá expirado' },
@@ -183,9 +183,9 @@ export const MESSAGES: Record<Locale, Messages> = {
     effort: { low: 'Bajo', medium: 'Medio', high: 'Alto', xhigh: 'Muy alto', max: 'Máximo' },
     lens: { tools: 'herramientas', messages: 'mensajes', attachments: 'adjuntos', fixed: 'fijo' },
     lensNotes: { missed: 'caché reescrita hace {time}: {n}', causes: { effort: 'cambió el esfuerzo', model: 'cambió el modelo', tools: 'cambiaron las herramientas' }, planned: 'el modo de planificación usa Sonnet' },
-    work: { empty: 'nada en curso', failed: 'falló', thinking: 'pensando', agent: 'agente', shell: 'shell', monitor: 'monitor', workflow: 'workflow', task: 'tarea', done: 'terminó', waiting: 'te espera', others: 'otras sesiones', wake: 'despierta sola', repeats: 'se repite', paused: 'en pausa' },
+    work: { empty: 'nada en curso', failed: 'falló', thinking: 'pensando', agent: 'agente', shell: 'shell', monitor: 'monitor', workflow: 'workflow', task: 'tarea', done: 'terminó', waiting: 'te espera', others: 'otras sesiones', wake: 'despierta sola', repeats: 'se repite', paused: 'en pausa', commented: 'despierta con un comentario' },
     needs: { permission: 'pide permiso', answer: 'espera tu respuesta', here: 'esta sesión', elsewhere: 'otra sesión', held: 'sin cuota hasta {time}', sessions: ['{n} otra sesión trabajando', '{n} otras sesiones trabajando'] },
-    counts: { agent: ['{n} agente', '{n} agentes'], shell: ['{n} shell', '{n} shells'], monitor: ['{n} monitor', '{n} monitores'], workflow: ['{n} workflow', '{n} workflows'], task: ['{n} tarea', '{n} tareas'] },
+    counts: { agent: ['{n} agente', '{n} agentes'], shell: ['{n} shell', '{n} shells'], monitor: ['{n} monitor', '{n} monitores'], workflow: ['{n} workflow', '{n} workflows'], task: ['{n} tarea', '{n} tareas'], artifact: ['{n} artifact', '{n} artifacts'] },
     message: { now: 'este mensaje', last: 'último mensaje', fresh: '{n} nuevos', again: '+{n} otra vez en caché' },
     spend: { since: 'tokens por modelo desde {time}, en esta máquina', empty: 'nada registrado aún' },
     spoken: { resets: 'se renueva {time}', effort: 'esfuerzo {level}', left: 'faltan {n} para compactar', cold: 'caché caducada, {n}', silent: 'uno parado desde hace {time}', neighbor: 'otra sesión trabajando en esta carpeta', responding: 'respondiendo', fresh: 'acaba de renovarse', rise: 'subió {n}', tight: 'menos de lo que usó la última respuesta', late: 'con {time} de retraso', quiet: 'nada desde hace {time}', expired: 'la caché ya habrá caducado' },
@@ -232,9 +232,9 @@ export const MESSAGES: Record<Locale, Messages> = {
     effort: { low: 'Faible', medium: 'Moyen', high: 'Élevé', xhigh: 'Très élevé', max: 'Maximal' },
     lens: { tools: 'outils', messages: 'messages', attachments: 'pièces jointes', fixed: 'fixe' },
     lensNotes: { missed: 'cache réécrit il y a {time} : {n}', causes: { effort: 'effort modifié', model: 'modèle modifié', tools: 'outils modifiés' }, planned: 'le mode plan utilise Sonnet' },
-    work: { empty: 'rien en cours', failed: 'échec', thinking: 'réfléchit', agent: 'agent', shell: 'shell', monitor: 'moniteur', workflow: 'workflow', task: 'tâche', done: 'terminé', waiting: 'vous attend', others: 'autres sessions', wake: 'se réveille seule', repeats: 'se répète', paused: 'en pause' },
+    work: { empty: 'rien en cours', failed: 'échec', thinking: 'réfléchit', agent: 'agent', shell: 'shell', monitor: 'moniteur', workflow: 'workflow', task: 'tâche', done: 'terminé', waiting: 'vous attend', others: 'autres sessions', wake: 'se réveille seule', repeats: 'se répète', paused: 'en pause', commented: 'un commentaire la réveille' },
     needs: { permission: 'demande une permission', answer: 'attend votre réponse', here: 'cette session', elsewhere: 'autre session', held: 'sans quota jusqu’à {time}', sessions: ['{n} autre session au travail', '{n} autres sessions au travail'] },
-    counts: { agent: ['{n} agent', '{n} agents'], shell: ['{n} shell', '{n} shells'], monitor: ['{n} moniteur', '{n} moniteurs'], workflow: ['{n} workflow', '{n} workflows'], task: ['{n} tâche', '{n} tâches'] },
+    counts: { agent: ['{n} agent', '{n} agents'], shell: ['{n} shell', '{n} shells'], monitor: ['{n} moniteur', '{n} moniteurs'], workflow: ['{n} workflow', '{n} workflows'], task: ['{n} tâche', '{n} tâches'], artifact: ['{n} artifact', '{n} artifacts'] },
     message: { now: 'ce message', last: 'dernier message', fresh: '{n} nouveaux', again: '+{n} remis en cache' },
     spend: { since: 'tokens par modèle depuis {time}, sur cet ordinateur', empty: 'rien d’enregistré' },
     spoken: { resets: 'réinitialisation {time}', effort: 'effort {level}', left: 'encore {n} avant le compactage', cold: 'cache expiré, {n}', silent: 'un muet depuis {time}', neighbor: 'une autre session travaille dans ce dossier', responding: 'réponse en cours', fresh: 'vient de se réinitialiser', rise: 'en hausse de {n}', tight: 'moins que n’en a pris la dernière réponse', late: 'en retard de {time}', quiet: 'rien depuis {time}', expired: 'le cache aura expiré' },
@@ -281,9 +281,9 @@ export const MESSAGES: Record<Locale, Messages> = {
     effort: { low: 'Niedrig', medium: 'Mittel', high: 'Hoch', xhigh: 'Sehr hoch', max: 'Maximal' },
     lens: { tools: 'Werkzeuge', messages: 'Nachrichten', attachments: 'Anhänge', fixed: 'fest' },
     lensNotes: { missed: 'Cache vor {time} neu geschrieben: {n}', causes: { effort: 'Effort geändert', model: 'Modell geändert', tools: 'Werkzeuge geändert' }, planned: 'der Planmodus nutzt Sonnet' },
-    work: { empty: 'nichts läuft', failed: 'fehlgeschlagen', thinking: 'denkt nach', agent: 'Agent', shell: 'Shell', monitor: 'Monitor', workflow: 'Workflow', task: 'Task', done: 'fertig', waiting: 'wartet auf dich', others: 'andere Sitzungen', wake: 'wacht von selbst auf', repeats: 'wiederholt sich', paused: 'pausiert' },
+    work: { empty: 'nichts läuft', failed: 'fehlgeschlagen', thinking: 'denkt nach', agent: 'Agent', shell: 'Shell', monitor: 'Monitor', workflow: 'Workflow', task: 'Task', done: 'fertig', waiting: 'wartet auf dich', others: 'andere Sitzungen', wake: 'wacht von selbst auf', repeats: 'wiederholt sich', paused: 'pausiert', commented: 'ein Kommentar weckt sie' },
     needs: { permission: 'bittet um Erlaubnis', answer: 'wartet auf Antwort', here: 'diese Sitzung', elsewhere: 'andere Sitzung', held: 'ohne Kontingent bis {time}', sessions: ['{n} andere Sitzung aktiv', '{n} andere Sitzungen aktiv'] },
-    counts: { agent: ['{n} Agent', '{n} Agenten'], shell: ['{n} Shell', '{n} Shells'], monitor: ['{n} Monitor', '{n} Monitore'], workflow: ['{n} Workflow', '{n} Workflows'], task: ['{n} Task', '{n} Tasks'] },
+    counts: { agent: ['{n} Agent', '{n} Agenten'], shell: ['{n} Shell', '{n} Shells'], monitor: ['{n} Monitor', '{n} Monitore'], workflow: ['{n} Workflow', '{n} Workflows'], task: ['{n} Task', '{n} Tasks'], artifact: ['{n} Artifact', '{n} Artifacts'] },
     message: { now: 'diese Nachricht', last: 'letzte Nachricht', fresh: '{n} neu', again: '+{n} erneut im Cache' },
     spend: { since: 'Tokens je Modell seit {time}, auf diesem Gerät', empty: 'noch nichts erfasst' },
     spoken: { resets: 'Zurücksetzung {time}', effort: 'Effort {level}', left: 'noch {n} bis zur Komprimierung', cold: 'Cache abgelaufen, {n}', silent: 'einer seit {time} still', neighbor: 'eine andere Sitzung arbeitet in diesem Ordner', responding: 'antwortet', fresh: 'gerade zurückgesetzt', rise: 'um {n} gestiegen', tight: 'weniger, als die letzte Antwort brauchte', late: '{time} verspätet', quiet: 'seit {time} nichts', expired: 'der Cache ist dann abgelaufen' },
@@ -330,9 +330,9 @@ export const MESSAGES: Record<Locale, Messages> = {
     effort: { low: '低', medium: '中', high: '高', xhigh: '非常に高い', max: '最大' },
     lens: { tools: 'ツール', messages: 'メッセージ', attachments: '添付', fixed: '固定' },
     lensNotes: { missed: '{time} 前にキャッシュを再作成：{n}', causes: { effort: 'effort を変更', model: 'モデルを変更', tools: 'ツールを変更' }, planned: 'プランモードは Sonnet を使用' },
-    work: { empty: '実行中なし', failed: '失敗', thinking: '思考中', agent: 'エージェント', shell: 'シェル', monitor: 'モニター', workflow: 'ワークフロー', task: 'タスク', done: '完了', waiting: '入力待ち', others: '他のセッション', wake: '自動で再開', repeats: '繰り返し', paused: '一時停止中' },
+    work: { empty: '実行中なし', failed: '失敗', thinking: '思考中', agent: 'エージェント', shell: 'シェル', monitor: 'モニター', workflow: 'ワークフロー', task: 'タスク', done: '完了', waiting: '入力待ち', others: '他のセッション', wake: '自動で再開', repeats: '繰り返し', paused: '一時停止中', commented: 'コメントで再開' },
     needs: { permission: '許可待ち', answer: '回答待ち', here: 'このセッション', elsewhere: '別のセッション', held: '{time} まで使用量の上限', sessions: ['作業中の他のセッション {n}', '作業中の他のセッション {n}'] },
-    counts: { agent: ['エージェント {n}', 'エージェント {n}'], shell: ['シェル {n}', 'シェル {n}'], monitor: ['モニター {n}', 'モニター {n}'], workflow: ['ワークフロー {n}', 'ワークフロー {n}'], task: ['タスク {n}', 'タスク {n}'] },
+    counts: { agent: ['エージェント {n}', 'エージェント {n}'], shell: ['シェル {n}', 'シェル {n}'], monitor: ['モニター {n}', 'モニター {n}'], workflow: ['ワークフロー {n}', 'ワークフロー {n}'], task: ['タスク {n}', 'タスク {n}'], artifact: ['アーティファクト {n}', 'アーティファクト {n}'] },
     message: { now: 'このメッセージ', last: '前回のメッセージ', fresh: '新規 {n}', again: '再キャッシュ +{n}' },
     spend: { since: 'モデル別トークン、{time} から、このマシンのみ', empty: 'まだ記録なし' },
     spoken: { resets: 'リセット {time}', effort: 'effort {level}', left: '圧縮まで残り {n}', cold: 'キャッシュ切れ、{n}', silent: '1 つは {time} 無反応', neighbor: 'このフォルダーで別のセッションが作業中', responding: '応答中', fresh: 'リセット直後', rise: '{n} 上昇', tight: '前回の応答の使用量より少ない', late: '{time} 遅れ', quiet: '{time} 応答なし', expired: 'キャッシュは期限切れ' },
@@ -379,9 +379,9 @@ export const MESSAGES: Record<Locale, Messages> = {
     effort: { low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' },
     lens: { tools: '工具', messages: '消息', attachments: '附件', fixed: '固定' },
     lensNotes: { missed: '{time} 前重新写入缓存：{n}', causes: { effort: 'effort 已更改', model: '模型已更改', tools: '工具已更改' }, planned: '计划模式使用 Sonnet' },
-    work: { empty: '没有运行中的任务', failed: '失败', thinking: '思考中', agent: '代理', shell: 'shell', monitor: '监视器', workflow: '工作流', task: '任务', done: '已完成', waiting: '等待你', others: '其他会话', wake: '自动唤醒', repeats: '重复', paused: '已暂停' },
+    work: { empty: '没有运行中的任务', failed: '失败', thinking: '思考中', agent: '代理', shell: 'shell', monitor: '监视器', workflow: '工作流', task: '任务', done: '已完成', waiting: '等待你', others: '其他会话', wake: '自动唤醒', repeats: '重复', paused: '已暂停', commented: '收到评论时唤醒' },
     needs: { permission: '请求权限', answer: '等待你的回答', here: '当前会话', elsewhere: '另一个会话', held: '额度用尽，{time} 恢复', sessions: ['{n} 个其他会话运行中', '{n} 个其他会话运行中'] },
-    counts: { agent: ['{n} 个代理', '{n} 个代理'], shell: ['{n} 个 shell', '{n} 个 shell'], monitor: ['{n} 个监视器', '{n} 个监视器'], workflow: ['{n} 个工作流', '{n} 个工作流'], task: ['{n} 个任务', '{n} 个任务'] },
+    counts: { agent: ['{n} 个代理', '{n} 个代理'], shell: ['{n} 个 shell', '{n} 个 shell'], monitor: ['{n} 个监视器', '{n} 个监视器'], workflow: ['{n} 个工作流', '{n} 个工作流'], task: ['{n} 个任务', '{n} 个任务'], artifact: ['{n} 个 artifact', '{n} 个 artifact'] },
     message: { now: '本条消息', last: '上条消息', fresh: '新增 {n}', again: '重新缓存 +{n}' },
     spend: { since: '各模型 token，{time} 起，仅本机', empty: '暂无记录' },
     spoken: { resets: '{time} 重置', effort: 'effort {level}', left: '距离压缩还剩 {n}', cold: '缓存已过期，{n}', silent: '其中一个 {time} 没有动静', neighbor: '另一个会话正在此文件夹中工作', responding: '正在回复', fresh: '刚刚重置', rise: '上升 {n}', tight: '少于上次回复的用量', late: '晚了 {time}', quiet: '{time} 没有新内容', expired: '届时缓存已过期' },
@@ -428,9 +428,9 @@ export const MESSAGES: Record<Locale, Messages> = {
     effort: { low: '낮음', medium: '보통', high: '높음', xhigh: '매우 높음', max: '최대' },
     lens: { tools: '도구', messages: '메시지', attachments: '첨부', fixed: '고정' },
     lensNotes: { missed: '{time} 전 캐시 다시 작성: {n}', causes: { effort: 'effort 변경', model: '모델 변경', tools: '도구 변경' }, planned: '계획 모드는 Sonnet 사용' },
-    work: { empty: '실행 중인 작업 없음', failed: '실패', thinking: '생각 중', agent: '에이전트', shell: '셸', monitor: '모니터', workflow: '워크플로', task: '작업', done: '완료', waiting: '입력 대기', others: '다른 세션', wake: '스스로 깨어남', repeats: '반복', paused: '일시 중지' },
+    work: { empty: '실행 중인 작업 없음', failed: '실패', thinking: '생각 중', agent: '에이전트', shell: '셸', monitor: '모니터', workflow: '워크플로', task: '작업', done: '완료', waiting: '입력 대기', others: '다른 세션', wake: '스스로 깨어남', repeats: '반복', paused: '일시 중지', commented: '댓글이 오면 깨어남' },
     needs: { permission: '권한 요청', answer: '답변 대기', here: '이 세션', elsewhere: '다른 세션', held: '사용량 소진, {time} 재개', sessions: ['작업 중인 다른 세션 {n}', '작업 중인 다른 세션 {n}'] },
-    counts: { agent: ['에이전트 {n}', '에이전트 {n}'], shell: ['셸 {n}', '셸 {n}'], monitor: ['모니터 {n}', '모니터 {n}'], workflow: ['워크플로 {n}', '워크플로 {n}'], task: ['작업 {n}', '작업 {n}'] },
+    counts: { agent: ['에이전트 {n}', '에이전트 {n}'], shell: ['셸 {n}', '셸 {n}'], monitor: ['모니터 {n}', '모니터 {n}'], workflow: ['워크플로 {n}', '워크플로 {n}'], task: ['작업 {n}', '작업 {n}'], artifact: ['아티팩트 {n}', '아티팩트 {n}'] },
     message: { now: '이 메시지', last: '지난 메시지', fresh: '새로 {n}', again: '다시 캐시 +{n}' },
     spend: { since: '모델별 토큰, {time}부터, 이 기기만', empty: '아직 기록 없음' },
     spoken: { resets: '{time} 초기화', effort: 'effort {level}', left: '압축까지 {n} 남음', cold: '캐시 만료, {n}', silent: '하나는 {time}째 조용함', neighbor: '다른 세션이 이 폴더에서 작업 중', responding: '응답 중', fresh: '방금 초기화됨', rise: '{n} 상승', tight: '지난 응답이 쓴 양보다 적음', late: '{time} 늦음', quiet: '{time}째 응답 없음', expired: '캐시가 만료된 뒤' },

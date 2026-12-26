@@ -123,6 +123,8 @@ export type Work = {
   from: UsageWindow[] | null
   // when the agents now at work began
   since: number
+  // the artifacts Claude Code watches for the session, by the last list of background tasks: no job of it
+  watches?: number
 }
 
 // what fills the context

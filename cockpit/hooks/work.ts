@@ -119,8 +119,8 @@ export const rejoined = (w: Work, before: Work, isAlive: (job: Job) => boolean):
 
 export const forgiven = (w: Work): Work => (w.failed.length ? { ...w, failed: [] } : w)
 
-// Claude Code lists as a monitor the watch it keeps on an artifact the session published or edited. It waits, for hours, for someone else
-// to touch the page: no work of the session, and only its address tells it apart from a monitor of the session.
+// Claude Code lists as a monitor the watch it keeps on an artifact the session published or edited. It waits, for hours, for a comment on
+// the page to wake the session: no work of it, and only its address tells it apart from a monitor of the session.
 const ARTIFACT_WATCH = /^Live updates for artifact https:\/\//
 type Task = { id: string; type: string; description: string; command?: string; name?: string; server?: string; tool?: string }
 
@@ -128,6 +128,7 @@ type Task = { id: string; type: string; description: string; command?: string; n
 // It names a workflow but not its agents, and may miss what began as it was drawn up.
 export function settled(w: Work, all: readonly Task[], now: number, alive: ReadonlySet<string> | null = null): Work {
   const tasks = all.filter(task => !(task.type === 'monitor' && ARTIFACT_WATCH.test(task.description)))
+  const watches = all.length - tasks.length
   const listed = new Set(tasks.map(task => task.id))
   const hasRun = tasks.some(task => task.type === 'workflow')
   const stays = (job: Job | undefined, depth = 0): boolean =>
@@ -146,7 +147,7 @@ export function settled(w: Work, all: readonly Task[], now: number, alive: Reado
     const label = kind === 'workflow' ? clean(name || description) : kind === 'task' ? clean([server, tool].filter(Boolean).join(' ')) || 'MCP' : shellLabel(description, command)
     jobs.push({ id, kind, label, startedAt: null, seenAt: now })
   }
-  return { ...w, jobs }
+  return { ...w, jobs, watches }
 }
 
 // The end of a background task, from the notice Claude gets. The event of a monitor has no status: it goes on.
@@ -396,6 +397,12 @@ function wakeRow(one: Wake, t: Messages, now: number): Row {
   return { ...BLANK, mark: { text: '☾', color: 'inactive' }, isName: true, isStill: true, label: `${one.isRecurring ? '~' : ''}${wakeLabel(one.at, now, t)}`, words: t.work.wake + (one.isRecurring ? ` · ${t.work.repeats}` : '') }
 }
 
+// One row for all the artifacts that would wake the session: what tells them apart is an address, too long to say anything.
+function watchRow(n: number, t: Messages): Row {
+  const label = t.counts.artifact[n === 1 ? 0 : 1].replace('{n}', String(n))
+  return { ...BLANK, mark: { text: '☾', color: 'inactive' }, isName: true, isStill: true, label, words: t.work.commented }
+}
+
 function peerRow(one: Peer, t: Messages, now: number): Row {
   const isWaiting = one.status === 'waiting'
   const row = { ...BLANK, isName: true, label: one.name, model: one.model ? modelName(one.model, t) : '', time: age(now - one.since) }
@@ -623,7 +630,7 @@ export function workRows(w: Work, pulse: ReadonlyMap<string, Pulse>, peers: read
   const [busy, held] = [quiet.filter(one => one.status === 'busy'), quiet.filter(one => one.status !== 'busy')]
   let sessions = 0
   const others: Told[] = [...groupsOf(busy, () => (rows >= ROOMY && sessions++ < PEERS_MIN ? 3 : 4)), ...groupsOf(held, row => (row.isStill ? 6 : 4))]
-  const waking = wakes.map(one => working(wakeRow(one, t, now)))
+  const waking = [...wakes.map(one => wakeRow(one, t, now)), ...(w.watches ? [watchRow(w.watches, t)] : [])].map(working)
   const over = doneOf(w, now).map(one => endedRow(one, false, t, now))
   const atWork = (hasOwn: boolean): Told[] => [...jobRows(jobs.filter(isStuck)), ...(hasOwn ? own : []), ...jobRows(jobs.filter(j => !isStuck(j))), ...waking, ...others]
 

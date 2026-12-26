@@ -141,7 +141,7 @@ async function followWork($: EngineInterface, isRead: boolean): Promise<void> {
   if (open?.kind !== 'work') return
   const one = await readWork($)
   const now = await $.clock.now()
-  const isEmpty = !mainTurn.isOpen && one.jobs.length + one.failed.length + doneOf(one, now).length + comingWakes((await readReading($))?.wakes, now).length + open.peers.length === 0
+  const isEmpty = !mainTurn.isOpen && one.jobs.length + one.failed.length + doneOf(one, now).length + comingWakes((await readReading($))?.wakes, now).length + open.peers.length + (one.watches ?? 0) === 0
   emptyFor = isEmpty ? emptyFor + 1 : 0
   if (emptyFor >= EMPTY_S) return closeDetail($, 'work')
   // one drawing a second: with the animations on, their clock has it, and the others are drawn here only as they change
